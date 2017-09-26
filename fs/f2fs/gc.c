@@ -177,6 +177,9 @@ int f2fs_start_gc_thread(struct f2fs_sb_info *sbi)
 	if (IS_ERR(gc_th->f2fs_gc_task)) {
 		err = PTR_ERR(gc_th->f2fs_gc_task);
 		gc_th->f2fs_gc_task = NULL;
+	} else {
+		set_task_ioprio(gc_th->f2fs_gc_task,
+				IOPRIO_PRIO_VALUE(IOPRIO_CLASS_IDLE, 0));
 	}
 	return err;
 }
