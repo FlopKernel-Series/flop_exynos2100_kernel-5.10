@@ -141,7 +141,11 @@ EXPORT_SYMBOL(devm_register_reboot_notifier);
  *	Notifier list for kernel code which wants to be called
  *	to restart the system.
  */
+#ifdef CONFIG_DEBUG_NOTIFIERS
+ATOMIC_NOTIFIER_HEAD(restart_handler_list);
+#else
 static ATOMIC_NOTIFIER_HEAD(restart_handler_list);
+#endif
 
 /**
  *	register_restart_handler - Register function to be called to reset
