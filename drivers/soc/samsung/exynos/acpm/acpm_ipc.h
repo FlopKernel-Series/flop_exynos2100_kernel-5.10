@@ -31,10 +31,9 @@ struct acpm_ipc_ch {
 	unsigned int seq_num;
 	u32 seq_num_flag[SEQUENCE_NUM_MAX];
 	unsigned int *cmd;
-	spinlock_t rx_lock;
-	spinlock_t tx_lock;
-	spinlock_t ch_lock;
-	struct mutex wait_lock;
+	struct mutex rx_lock;
+	struct mutex tx_lock;
+	struct mutex ch_lock;
 
 	struct completion wait;
 	bool polling;
