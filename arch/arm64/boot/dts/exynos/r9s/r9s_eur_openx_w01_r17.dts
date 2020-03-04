@@ -2399,18 +2399,6 @@
 				};
 			};
 
-			firmware {
-
-				android: android {
-					compatible = "android,firmware";
-
-					vbmeta {
-						compatible = "android,vbmeta";
-						parts = "vbmeta,boot,vendor_boot,system,vendor,product,odm,prism,optics,vbmeta_system,recovery,dtbo,keystorage,harx";
-					};
-				};
-			};
-
 			gpio_keys {
 				status = "okay";
 				compatible = "gpio-keys";
