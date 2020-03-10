@@ -63,7 +63,8 @@ struct platform_device;
 struct s3c64xx_spi_csinfo {
 	u8 fb_delay;
 	u8 cs_mode;
-	unsigned line;
+	unsigned int line;
+	unsigned int cs_delay;
 };
 
 /**
