@@ -19,6 +19,9 @@
 #include <linux/of_irq.h>
 #include <linux/of_address.h>
 #include <linux/clocksource.h>
+#include <linux/module.h>
+#include <linux/platform_device.h>
+#include <linux/sched/clock.h>
 
 #define EXYNOS4_MCTREG(x)		(x)
 #define EXYNOS4_MCT_G_CNT_L		EXYNOS4_MCTREG(0x100)
@@ -75,12 +78,19 @@ static void __iomem *reg_base;
 static unsigned long clk_rate;
 static unsigned int mct_int_type;
 static int mct_irqs[MCT_NR_IRQS];
+static u64 exynos_mct_start;
 
 struct mct_clock_event_device {
 	struct clock_event_device evt;
 	unsigned long base;
 	char name[10];
 };
+
+u64 exynos_get_mct_start(void)
+{
+	return exynos_mct_start;
+}
+EXPORT_SYMBOL_GPL(exynos_get_mct_start);
 
 static void exynos4_mct_write(unsigned int value, unsigned long offset)
 {
@@ -222,7 +232,7 @@ static cycles_t exynos4_read_current_timer(void)
 }
 #endif
 
-static int __init exynos4_clocksource_init(void)
+static int exynos4_clocksource_init(void)
 {
 	exynos4_mct_frc_start();
 
@@ -461,7 +471,11 @@ static int exynos4_mct_starting_cpu(unsigned int cpu)
 		if (evt->irq == -1)
 			return -EIO;
 
+#ifdef MODULE
+		irq_set_affinity_hint(evt->irq, cpumask_of(cpu));
+#else
 		irq_force_affinity(evt->irq, cpumask_of(cpu));
+#endif
 		enable_irq(evt->irq);
 	} else {
 		enable_percpu_irq(mct_irqs[MCT_L0_IRQ], 0);
@@ -489,13 +503,10 @@ static int exynos4_mct_dying_cpu(unsigned int cpu)
 	return 0;
 }
 
-static int __init exynos4_timer_resources(struct device_node *np)
+static int exynos4_timer_resources(struct device_node *np, void __iomem *base)
 {
+	int err, cpu;
 	struct clk *mct_clk, *tick_clk;
-
-	reg_base = of_iomap(np, 0);
-	if (!reg_base)
-		panic("%s: unable to ioremap mct address space\n", __func__);
 
 	tick_clk = of_clk_get_by_name(np, "fin_pll");
 	if (IS_ERR(tick_clk))
@@ -507,32 +518,9 @@ static int __init exynos4_timer_resources(struct device_node *np)
 		panic("%s: unable to retrieve mct clock instance\n", __func__);
 	clk_prepare_enable(mct_clk);
 
-	return 0;
-}
-
-static int __init exynos4_timer_interrupts(struct device_node *np,
-					   unsigned int int_type)
-{
-	int nr_irqs, i, err, cpu;
-
-	mct_int_type = int_type;
-
-	/* This driver uses only one global timer interrupt */
-	mct_irqs[MCT_G0_IRQ] = irq_of_parse_and_map(np, MCT_G0_IRQ);
-
-	/*
-	 * Find out the number of local irqs specified. The local
-	 * timer irqs are specified after the four global timer
-	 * irqs are specified.
-	 */
-	nr_irqs = of_irq_count(np);
-	if (nr_irqs > ARRAY_SIZE(mct_irqs)) {
-		pr_err("exynos-mct: too many (%d) interrupts configured in DT\n",
-			nr_irqs);
-		nr_irqs = ARRAY_SIZE(mct_irqs);
-	}
-	for (i = MCT_L0_IRQ; i < nr_irqs; i++)
-		mct_irqs[i] = irq_of_parse_and_map(np, i);
+	reg_base = base;
+	if (!reg_base)
+		panic("%s: unable to ioremap mct address space\n", __func__);
 
 	if (mct_int_type == MCT_INT_PPI) {
 
@@ -555,9 +543,8 @@ static int __init exynos4_timer_interrupts(struct device_node *np,
 			irq_set_status_flags(mct_irq, IRQ_NOAUTOEN);
 			if (request_irq(mct_irq,
 					exynos4_mct_tick_isr,
-					IRQF_TIMER | IRQF_NOBALANCING |
-					IRQF_PERCPU,
-					pcpu_mevt->name, pcpu_mevt)) {
+					IRQF_TIMER | IRQF_NOBALANCING | IRQF_PERCPU,
+					"exynos-mct", pcpu_mevt)) {
 				pr_err("exynos-mct: cannot register IRQ (cpu%d)\n",
 									cpu);
 
@@ -594,15 +581,35 @@ out_irq:
 	return err;
 }
 
-static int __init mct_init_dt(struct device_node *np, unsigned int int_type)
+static int mct_init_dt(struct device_node *np, unsigned int int_type)
 {
+	u32 nr_irqs = 0, i;
+	struct of_phandle_args irq;
 	int ret;
 
-	ret = exynos4_timer_resources(np);
-	if (ret)
-		return ret;
+	mct_int_type = int_type;
 
-	ret = exynos4_timer_interrupts(np, int_type);
+	/* This driver uses only one global timer interrupt */
+	mct_irqs[MCT_G0_IRQ] = irq_of_parse_and_map(np, MCT_G0_IRQ);
+
+	/*
+	 * Find out the number of local irqs specified. The local
+	 * timer irqs are specified after the four global timer
+	 * irqs are specified.
+	 */
+	while (of_irq_parse_one(np, nr_irqs, &irq) == 0)
+		nr_irqs++;
+
+	if (nr_irqs > ARRAY_SIZE(mct_irqs)) {
+		pr_err("exynos-mct: too many (%d) interrupts configured in DT\n",
+		       nr_irqs);
+		nr_irqs = ARRAY_SIZE(mct_irqs);
+	}
+
+	for (i = MCT_L0_IRQ; i < nr_irqs; i++)
+		mct_irqs[i] = irq_of_parse_and_map(np, i);
+
+	ret = exynos4_timer_resources(np, of_iomap(np, 0));
 	if (ret)
 		return ret;
 
@@ -613,15 +620,45 @@ static int __init mct_init_dt(struct device_node *np, unsigned int int_type)
 	return exynos4_clockevent_init();
 }
 
-
-static int __init mct_init_spi(struct device_node *np)
+static int mct_init_spi(struct device_node *np)
 {
 	return mct_init_dt(np, MCT_INT_SPI);
 }
 
-static int __init mct_init_ppi(struct device_node *np)
+static int mct_init_ppi(struct device_node *np)
 {
 	return mct_init_dt(np, MCT_INT_PPI);
 }
+
+#ifdef MODULE
+static int exynos4_mct_probe(struct platform_device *pdev)
+{
+	struct device_node *np = pdev->dev.of_node;
+
+	if (of_machine_is_compatible("samsung,exynos4412-mct"))
+		return mct_init_ppi(np);
+
+	return mct_init_spi(np);
+}
+
+static const struct of_device_id exynos4_mct_match_table[] = {
+	{ .compatible = "samsung,exynos4210-mct" },
+	{ .compatible = "samsung,exynos4412-mct" },
+	{ }
+};
+MODULE_DEVICE_TABLE(of, exynos4_mct_match_table);
+
+static struct platform_driver exynos4_mct_driver = {
+	.probe		= exynos4_mct_probe,
+	.driver		= {
+		.name	= "exynos-mct",
+		.of_match_table = exynos4_mct_match_table,
+	},
+};
+module_platform_driver(exynos4_mct_driver);
+
+#else
 TIMER_OF_DECLARE(exynos4210, "samsung,exynos4210-mct", mct_init_spi);
 TIMER_OF_DECLARE(exynos4412, "samsung,exynos4412-mct", mct_init_ppi);
+#endif
+MODULE_LICENSE("GPL v2");
