@@ -6,5 +6,5 @@ config VIDEO_EXYNOS_TSMUX
 	tristate "EXYNOS TSMUX Driver"
 	depends on VIDEO_EXYNOS
 	default n
-	---help---
+	help
 	  Tsmux driver for WFD

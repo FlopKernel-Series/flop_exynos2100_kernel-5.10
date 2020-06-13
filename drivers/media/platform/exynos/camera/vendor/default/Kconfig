@@ -6,5 +6,5 @@
 config SECURE_CAMERA_USE
 	depends on CAMERA_VENDER_DEFAULT
 	default n
-	---help---
+	help
 	  Use secure camera.
