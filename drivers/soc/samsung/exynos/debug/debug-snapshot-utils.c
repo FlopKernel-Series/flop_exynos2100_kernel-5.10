@@ -256,7 +256,10 @@ static void dbg_snapshot_dump_one_task_info(struct task_struct *tsk, bool is_mai
 	unsigned long wchan;
 	char symname[KSYM_NAME_LEN];
 
-	if ((tsk == NULL) || !try_get_task_stack(tsk))
+	if ((!tsk) || !try_get_task_stack(tsk) ||
+			!(tsk->state == TASK_RUNNING ||
+				tsk->state == TASK_UNINTERRUPTIBLE ||
+				tsk->state == TASK_KILLABLE))
 		return;
 
 	state = tsk->state | tsk->exit_state;
