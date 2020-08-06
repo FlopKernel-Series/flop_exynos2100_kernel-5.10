@@ -457,7 +457,7 @@ static int samsung_sysmmu_fault_notifier(struct device *dev, void *data)
 	struct sysmmu_clientdata *client;
 	struct sysmmu_drvdata *drvdata;
 	unsigned int i;
-	int ret, result = -EFAULT;
+	int ret, result = 0;
 
 	fi = (struct samsung_sysmmu_fault_info *)data;
 	drvdata = fi->drvdata;
