@@ -17,7 +17,7 @@
 #include <soc/samsung/cal-if.h>
 #include <linux/module.h>
 
-#ifdef CONFIG_SEC_DEBUG
+#if IS_ENABLED(CONFIG_SEC_DEBUG)
 #include <linux/sec_debug.h>
 #endif
 
@@ -123,7 +123,7 @@ static void exynos_pd_power_on_pre(struct exynos_pm_domain *pd)
 static void exynos_pd_power_on_post(struct exynos_pm_domain *pd)
 {
 	if (cal_pd_status(pd->cal_pdid)) {
-#if defined(CONFIG_EXYNOS_BCM)
+#if IS_ENABLED(CONFIG_EXYNOS_BCM)
 		if (pd->bcm)
 			bcm_pd_sync(pd->bcm, true);
 #endif
@@ -132,13 +132,13 @@ static void exynos_pd_power_on_post(struct exynos_pm_domain *pd)
 
 static void exynos_pd_power_off_pre(struct exynos_pm_domain *pd)
 {
-#ifdef CONFIG_EXYNOS_CL_DVFS_G3D
+#if IS_ENABLED(CONFIG_EXYNOS_CL_DVFS_G3D)
 	if (!strcmp(pd->name, "pd-g3d")) {
 		exynos_g3d_power_down_noti_apm();
 	}
 #endif /* CONFIG_EXYNOS_CL_DVFS_G3D */
 	if (cal_pd_status(pd->cal_pdid)) {
-#if defined(CONFIG_EXYNOS_BCM)
+#if IS_ENABLED(CONFIG_EXYNOS_BCM)
 		if (pd->bcm)
 			bcm_pd_sync(pd->bcm, false);
 #endif
@@ -271,7 +271,7 @@ static int of_get_devfreq_sync_volt_idx(const struct device_node *device)
 
 static bool exynos_pd_power_down_ok_aud(void)
 {
-#if defined(CONFIG_SND_SOC_SAMSUNG_ABOX) || defined(CONFIG_SND_SOC_SAMSUNG_ABOX_MODULE)
+#if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_ABOX)
 	return !abox_is_on();
 #else
 	return true;
@@ -280,8 +280,7 @@ static bool exynos_pd_power_down_ok_aud(void)
 
 static bool exynos_pd_power_down_ok_vts(void)
 {
-#if defined(CONFIG_SND_SOC_SAMSUNG_VTS) || defined(CONFIG_SND_SOC_SAMSUNG_VTS_MODULE)
-
+#if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_VTS)
 	return !vts_is_on();
 #else
 	return true;
@@ -290,7 +289,7 @@ static bool exynos_pd_power_down_ok_vts(void)
 
 static bool exynos_pd_power_down_ok_usb(void)
 {
-#ifdef CONFIG_USB_DWC3_EXYNOS
+#if IS_ENABLED(CONFIG_USB_DWC3_EXYNOS)
 	return !otg_is_connect();
 #else
 	return true;
@@ -496,7 +495,7 @@ static int exynos_pd_probe(struct platform_device *pdev)
 		}
 	}
 
-#ifdef CONFIG_DEBUG_FS
+#if IS_ENABLED(CONFIG_DEBUG_FS)
 	cal_register_pd_lookup_cmu_id(exynos_pd_lookup_cmu_id);
 #endif
 	dev_info(dev, EXYNOS_PD_PREFIX "PM Domain Initialize\n");
@@ -543,3 +542,4 @@ module_exit(exynos_pd_exit);
 
 MODULE_SOFTDEP("pre: clk_exynos");
 MODULE_LICENSE("GPL");
+MODULE_DESCRIPTION("Exynos PM domain Support");
