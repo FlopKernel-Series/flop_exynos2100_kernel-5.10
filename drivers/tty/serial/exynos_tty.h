@@ -95,6 +95,8 @@ struct exynos_uart_port {
 	struct list_head		node;
 	unsigned char			rx_claimed;
 	unsigned char			tx_claimed;
+	unsigned char			rx_enabled;
+	unsigned char			tx_enabled;
 	unsigned long			baudclk_rate;
 	unsigned int			min_dma_size;
 

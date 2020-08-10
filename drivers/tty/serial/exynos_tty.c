@@ -93,10 +93,6 @@
 #define BT_UART_TRACE 1
 #define PROC_DIR	"bluetooth/uart"
 #define BLUETOOTH_UART_PORT_LINE 1
-/* macros to change one thing to another */
-
-#define tx_enabled(port) ((port)->unused[0])
-#define rx_enabled(port) ((port)->unused[1])
 
 /* flag to ignore all characters coming in */
 #define RXSTAT_DUMMY_READ (0x10000000)
@@ -447,6 +443,7 @@ static int exynos_serial_has_interrupt_mask(struct uart_port *port)
 
 static void exynos_serial_rx_enable(struct uart_port *port)
 {
+	struct exynos_uart_port *ourport = to_ourport(port);
 	unsigned long flags;
 	unsigned int ucon, ufcon;
 	int count = 10000;
@@ -464,12 +461,13 @@ static void exynos_serial_rx_enable(struct uart_port *port)
 	ucon |= S3C2410_UCON_RXIRQMODE;
 	wr_regl(port, S3C2410_UCON, ucon);
 
-	rx_enabled(port) = 1;
+	ourport->rx_enabled = 1;
 	spin_unlock_irqrestore(&port->lock, flags);
 }
 
 static void exynos_serial_rx_disable(struct uart_port *port)
 {
+	struct exynos_uart_port *ourport = to_ourport(port);
 	unsigned long flags;
 	unsigned int ucon;
 
@@ -479,7 +477,7 @@ static void exynos_serial_rx_disable(struct uart_port *port)
 	ucon &= ~S3C2410_UCON_RXIRQMODE;
 	wr_regl(port, S3C2410_UCON, ucon);
 
-	rx_enabled(port) = 0;
+	ourport->rx_enabled = 0;
 	spin_unlock_irqrestore(&port->lock, flags);
 }
 
@@ -491,7 +489,7 @@ static void exynos_serial_stop_tx(struct uart_port *port)
 	struct dma_tx_state state;
 	int count;
 
-	if (!tx_enabled(port))
+	if (!ourport->tx_enabled)
 		return;
 
 	if (exynos_serial_has_interrupt_mask(port))
@@ -512,7 +510,7 @@ static void exynos_serial_stop_tx(struct uart_port *port)
 		port->icount.tx += count;
 	}
 
-	tx_enabled(port) = 0;
+	ourport->tx_enabled = 0;
 	ourport->tx_in_progress = 0;
 
 	if (port->flags & UPF_CONS_FLOW)
@@ -686,11 +684,11 @@ static void exynos_serial_start_tx(struct uart_port *port)
 			ourport->wake_peer_pended = 1;
 	}
 
-	if (!tx_enabled(port)) {
+	if (!ourport->tx_enabled) {
 		if (port->flags & UPF_CONS_FLOW)
 			exynos_serial_rx_disable(port);
 
-		tx_enabled(port) = 1;
+		ourport->tx_enabled = 1;
 		if (!ourport->dma || !ourport->dma->tx_chan)
 			exynos_serial_start_tx_pio(ourport);
 	}
@@ -780,14 +778,14 @@ static void exynos_serial_stop_rx(struct uart_port *port)
 	enum dma_status dma_status;
 	unsigned int received;
 
-	if (rx_enabled(port)) {
+	if (ourport->rx_enabled) {
 		pr_debug("exynos_serial_stop_rx: port=%p\n", port);
 		if (exynos_serial_has_interrupt_mask(port))
 			__set_bit(S3C64XX_UINTM_RXD,
 				portaddrl(port, S3C64XX_UINTM));
 		else
 			disable_irq_nosync(ourport->rx_irq);
-		rx_enabled(port) = 0;
+		ourport->rx_enabled = 0;
 	}
 	if (dma && dma->rx_chan) {
 		dmaengine_pause(dma->tx_chan);
@@ -1021,9 +1019,9 @@ static void exynos_serial_rx_drain_fifo(struct exynos_uart_port *ourport)
 		if (port->flags & UPF_CONS_FLOW) {
 			int txe = exynos_serial_txempty_nofifo(port);
 
-			if (rx_enabled(port)) {
+			if (ourport->rx_enabled) {
 				if (!txe) {
-					rx_enabled(port) = 0;
+					ourport->rx_enabled = 0;
 					continue;
 				}
 			} else {
@@ -1031,7 +1029,7 @@ static void exynos_serial_rx_drain_fifo(struct exynos_uart_port *ourport)
 					ufcon = rd_regl(port, S3C2410_UFCON);
 					ufcon |= S3C2410_UFCON_RESETRX;
 					wr_regl(port, S3C2410_UFCON, ufcon);
-					rx_enabled(port) = 1;
+					ourport->rx_enabled = 1;
 					goto out;
 				}
 				continue;
@@ -1468,7 +1466,7 @@ static void exynos_serial_shutdown(struct uart_port *port)
 	if (ourport->tx_claimed) {
 		if (!exynos_serial_has_interrupt_mask(port))
 			free_irq(ourport->tx_irq, ourport);
-		tx_enabled(port) = 0;
+		ourport->tx_enabled = 0;
 		ourport->tx_claimed = 0;
 		ourport->tx_mode = 0;
 	}
@@ -1477,7 +1475,7 @@ static void exynos_serial_shutdown(struct uart_port *port)
 		if (!exynos_serial_has_interrupt_mask(port))
 			free_irq(ourport->rx_irq, ourport);
 		ourport->rx_claimed = 0;
-		rx_enabled(port) = 0;
+		ourport->rx_enabled = 0;
 	}
 
 	/* Clear pending interrupts and mask all interrupts */
@@ -1504,8 +1502,7 @@ static int exynos_serial_startup(struct uart_port *port)
 
 	ourport->wake_peer_en = 1;
 	ourport->wake_peer_pended = 0;
-
-	rx_enabled(port) = 1;
+	ourport->rx_enabled = 1;
 
 	ret = request_irq(ourport->rx_irq, exynos_serial_rx_chars, 0,
 			  exynos_serial_portname(port), ourport);
@@ -1519,7 +1516,7 @@ static int exynos_serial_startup(struct uart_port *port)
 
 	pr_debug("requesting tx irq...\n");
 
-	tx_enabled(port) = 1;
+	ourport->tx_enabled = 1;
 
 	ret = request_irq(ourport->tx_irq, exynos_serial_tx_chars, 0,
 			  exynos_serial_portname(port), ourport);
@@ -1581,9 +1578,9 @@ static int s3c64xx_serial_startup(struct uart_port *port)
 	}
 
 	/* For compatibility with exynos Soc's */
-	rx_enabled(port) = 1;
+	ourport->rx_enabled = 1;
 	ourport->rx_claimed = 1;
-	tx_enabled(port) = 0;
+	ourport->tx_enabled = 0;
 	ourport->tx_claimed = 1;
 
 	spin_lock_irqsave(&port->lock, flags);
@@ -2445,7 +2442,7 @@ static void exynos_serial_rx_fifo_wait(struct exynos_uart_port *ourport)
 	fifo_count = exynos_serial_rx_fifocnt(ourport, fifo_stat);
 	if (fifo_count) {
 		__clear_bit(S3C64XX_UINTM_RXD, portaddrl(port, S3C64XX_UINTM));
-		rx_enabled(port) = 1;
+		ourport->rx_enabled = 1;
 
 		wait_time = jiffies + HZ;
 		do {
@@ -2455,7 +2452,7 @@ static void exynos_serial_rx_fifo_wait(struct exynos_uart_port *ourport)
 		} while (exynos_serial_rx_fifocnt(ourport, fifo_stat) && time_before(jiffies, wait_time));
 	}
 
-	if (rx_enabled(port))
+	if (ourport->rx_enabled)
 		exynos_serial_stop_rx(port);
 }
 
@@ -3054,8 +3051,8 @@ static int exynos_serial_suspend(struct device *dev)
 		exynos_usi_stop(port);
 		uart_clock_disable(ourport);
 
-		rx_enabled(port) = 0;
-		tx_enabled(port) = 0;
+		ourport->rx_enabled = 0;
+		ourport->tx_enabled = 0;
 #endif
 		if (ourport->dbg_mode & UART_DBG_MODE)
 			dev_err(dev, "UART suspend notification for tty framework.\n");
@@ -3115,9 +3112,9 @@ static int exynos_serial_resume_noirq(struct device *dev)
 		if (exynos_serial_has_interrupt_mask(port)) {
 			unsigned int uintm = 0xf;
 
-			if (tx_enabled(port))
+			if (ourport->tx_enabled)
 				uintm &= ~S3C64XX_UINTM_TXD_MSK;
-			if (rx_enabled(port))
+			if (ourport->rx_enabled)
 				uintm &= ~S3C64XX_UINTM_RXD_MSK;
 			uart_clock_enable(ourport);
 			wr_regl(port, S3C64XX_UINTM, uintm);
