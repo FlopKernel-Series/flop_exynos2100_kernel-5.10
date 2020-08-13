@@ -217,7 +217,7 @@ static struct samsung_pin_bank_data exynos2100_pin_vts[] = {
 	EXYNOS9_PIN_BANK_EINTG(bank_type_off, 7, 0x0, "gpv0", 0x00, 0x00),
 };
 
-static struct samsung_pin_ctrl exynos2100_pin_ctrl[] = {
+static const struct samsung_pin_ctrl exynos2100_pin_ctrl[] __initconst = {
 	{
 		/* pin-controller instance 0 ALIVE data */
 		.pin_banks	= exynos2100_pin_alive,
