@@ -1271,19 +1271,14 @@ static int ssp_suspend(struct device *dev)
 
 	func_dbg();
 
-	gpio_set_value(data->pin_ap_sleep, 0);
-	pr_err("[SSP]: status of suspend notifier: %d", gpio_get_value(data->pin_ap_sleep));
+	pr_err("[SSP]: status of suspend notifier: %d",
+		gpio_get_value(data->pin_ap_sleep));
 	gpio_set_value(data->pin_ap_sleep, 1);
-/*
-	if (ssp_send_cmd(data, MSG2SSP_AP_STATUS_SUSPEND, 0) != SUCCESS)
-		pr_err("[SSP]: %s MSG2SSP_AP_STATUS_SUSPEND failed\n",
-			__func__);
-*/
 	data->uLastResumeState = MSG2SSP_AP_STATUS_SUSPEND;
 	disable_debug_timer(data);
 
 	data->bTimeSyncing = false;
-        data->IsAPsuspend = true;
+	data->IsAPsuspend = true;
 
 	return 0;
 }
@@ -1302,11 +1297,21 @@ static int ssp_resume(struct device *dev)
 	gpio_set_value(data->pin_ap_sleep, 1);
 	pr_err("[SSP]: status of resume notifier: %d", gpio_get_value(data->pin_ap_sleep));
 
+	/*
+	 * Skip sending resume command if BBD MCU is down or disabled.
+	 * The MCU will be re-initialized cleanly by the 'lhd' daemon.
+	 */
+	if (data->bSspShutdown) {
+		goto out;
+	}
+
 	if (ssp_send_cmd(data, MSG2SSP_AP_STATUS_RESUME, 0) != SUCCESS)
 		pr_err("[SSP]: %s MSG2SSP_AP_STATUS_RESUME failed\n",
 			__func__);
+
+out:
 	data->uLastResumeState = MSG2SSP_AP_STATUS_RESUME;
-        data->IsAPsuspend = false;
+	data->IsAPsuspend = false;
 
 	return 0;
 }

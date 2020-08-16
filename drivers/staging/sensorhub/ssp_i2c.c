@@ -220,6 +220,11 @@ int send_instruction(struct ssp_data *data, u8 uInst,
 	u64 timestamp;
 #endif
 
+	/* Skip instruction if MCU BBD is down or disabled */
+	if (data->bSspShutdown) {
+		return FAIL;
+	}
+
 	if ((!(data->uSensorState & (1ULL << uSensorType)))
 		&& (uInst <= CHANGE_DELAY)) {
 		pr_err("[SSP]: %s - Bypass Inst Skip! - %u\n",
@@ -227,7 +232,8 @@ int send_instruction(struct ssp_data *data, u8 uInst,
 		return FAIL;
 	}
 
-	if (uSensorType >= SENSOR_MAX && (uInst == ADD_SENSOR || uInst == CHANGE_DELAY)){
+	if (uSensorType >= SENSOR_MAX &&
+			(uInst == ADD_SENSOR || uInst == CHANGE_DELAY)) {
 		pr_err("[SSP]: %s - Invalid SensorType! - %u\n",
 			__func__, uSensorType);
 		return FAIL;
@@ -241,7 +247,8 @@ int send_instruction(struct ssp_data *data, u8 uInst,
 		command = MSG2SSP_INST_BYPASS_SENSOR_ADD;
 #ifdef CONFIG_SENSORS_SSP_HIFI_BATCHING
 		timestamp = get_current_timestamp();
-		data->lastTimestamp[uSensorType] = data->LastSensorTimeforReset[uSensorType] = timestamp;
+		data->lastTimestamp[uSensorType] =
+			data->LastSensorTimeforReset[uSensorType] = timestamp;
 		data->ts_avg_buffer_idx[uSensorType] = 0;
 		data->ts_avg_buffer_cnt[uSensorType] = 0;
 		data->ts_avg_buffer_sum[uSensorType] = 0;
@@ -666,8 +673,12 @@ int set_magnetic_static_matrix(struct ssp_data *data)
 void set_proximity_threshold(struct ssp_data *data)
 {
 	int iRet = 0;
-
 	struct ssp_msg *msg;
+
+	/* Skip proximity threshold update if MCU is down */
+	if (data->bSspShutdown) {
+		return;
+	}
 
 	if (!(data->uSensorState & (1 << PROXIMITY_SENSOR))) {
 		pr_info("[SSP]: %s - Skip this function!!!,proximity sensor is not connected(0x%llx)\n",
