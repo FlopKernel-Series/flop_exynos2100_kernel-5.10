@@ -19,40 +19,16 @@
 #include <linux/version.h>
 #include <linux/pm_wakeup.h>
 
-/*
-#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 4, 0)
-    wakeup_source_init(ac_data->ws, "gps_geofence_wakelock");   // 4.19 R
-    if (!(ac_data->ws)) {
-        ac_data->ws = wakeup_source_create("gps_geofence_wakelock"); // 4.19 Q
-        if (ac_data->ws)
-            wakeup_source_add(ac_data->ws);
-    }
-#else
-    ac_data->ws = wakeup_source_register(NULL, "gps_geofence_wakelock"); // 5.4 R
-#endif
-*/
-
-#if (LINUX_VERSION_CODE  >= KERNEL_VERSION(5, 4, 0))
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
 #define wake_lock_init(wakeup_source, dev, name) \
 do { \
 	wakeup_source = wakeup_source_register(dev, name); \
-} while (0);
-#else
-#define wake_lock_init(wakeup_source, dev, name) \
-do { \
-    wakeup_source_init(wakeup_source, name);	\
-    if (!(wakeup_source)) {	\
-        wakeup_source = wakeup_source_create(name);	\
-        if (wakeup_source)	\
-            wakeup_source_add(wakeup_source);	\
-    }	\
 } while (0);
 #endif /* LINUX_VERSION >= 5.4.0 */
 
 #define wake_lock_destroy(wakeup_source) \
 do { \
-    wakeup_source_unregister(wakeup_source); \
-    (wakeup_source) = NULL; \
+	wakeup_source_unregister(wakeup_source); \
 } while (0);
 
 #define wake_lock(wakeup_source)			__pm_stay_awake(wakeup_source)
@@ -60,6 +36,4 @@ do { \
 #define wake_lock_active(wakeup_source)		((wakeup_source)->active)
 #define wake_lock_timeout(wakeup_source, timeout)	\
 	__pm_wakeup_event(wakeup_source, jiffies_to_msecs(timeout))
-
-
 #endif
