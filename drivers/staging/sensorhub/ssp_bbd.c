@@ -91,21 +91,18 @@ int bbd_do_transfer(struct ssp_data *data, struct ssp_msg *msg,
 
 	mutex_lock(&data->comm_mutex);
 
-	if (timeout)
-		wake_lock(data->ssp_comm_wake_lock);
-
 	ssp_down = data->bSspShutdown;
-
 	if (ssp_down) {
 		pr_err("[SSPBBD]: ssp_down == true. returning\n");
 		clean_msg(msg);
 		mdelay(5);
-		if (timeout)
-			wake_unlock(data->ssp_comm_wake_lock);
-
 		mutex_unlock(&data->comm_mutex);
 		return -1;
 	}
+
+	if (timeout)
+		wake_lock_timeout(data->ssp_comm_wake_lock,
+			msecs_to_jiffies(timeout + 500));
 
 	msg->dead_hook = &msg_dead;
 	msg->dead = false;
