@@ -416,6 +416,9 @@ static ssize_t bcm_spi_write(
 	struct circ_buf *circ = &priv->write_buf;
 	size_t wr_size = 0;
 
+	if (atomic_read(&priv->suspending))
+		return -EBUSY;
+
 	mutex_lock(&priv->wlock);
 	/*
 	 * Copy from user into circ buffer
@@ -1178,6 +1181,14 @@ static int bcm_spi_suspend(struct device *dev)
 	//pr_info("%s: called\n", __func__);
 
 	atomic_set(&priv->suspending, 1);
+
+	if (pm_suspend_target_state == PM_SUSPEND_MEM) {
+		bcm477x_bye(priv);
+		if (priv->irq_wakeup_enabled) {
+			disable_irq_wake(spi->irq);
+			priv->irq_wakeup_enabled = false;
+		}
+	}
 
 	/* Disable irq */
 	spin_lock_irqsave(&priv->irq_lock, flags);
