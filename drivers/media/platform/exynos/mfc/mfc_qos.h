@@ -28,13 +28,13 @@ void mfc_qos_update_last_framerate(struct mfc_ctx *ctx, u64 timestamp);
 void mfc_qos_update_bufq_framerate(struct mfc_ctx *ctx, int type);
 void mfc_qos_reset_bufq_framerate(struct mfc_ctx *ctx);
 
-static inline int __mfc_timeval_compare(const struct timeval *lhs, const struct timeval *rhs)
+static inline int __mfc_timespec64_compare(const struct timespec64 *lhs, const struct timespec64 *rhs)
 {
 	if (lhs->tv_sec < rhs->tv_sec)
 		return -1;
 	if (lhs->tv_sec > rhs->tv_sec)
 		return 1;
-	return lhs->tv_usec - rhs->tv_usec;
+	return lhs->tv_nsec - rhs->tv_nsec;
 }
 
 static inline void mfc_qos_reset_framerate(struct mfc_ctx *ctx)
