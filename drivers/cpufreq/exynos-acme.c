@@ -733,7 +733,7 @@ void exynos_cpufreq_ready_list_add(struct exynos_cpufreq_ready_block *rb)
 
 	list_add(&rb->list, &ready_list);
 }
-EXPORT_SYMBOL(exynos_cpufreq_ready_list_add);
+EXPORT_SYMBOL_GPL(exynos_cpufreq_ready_list_add);
 
 #if IS_ENABLED(CONFIG_SEC_BOOTSTAT)
 void sec_bootstat_get_cpuinfo(int *freq, int *online)
