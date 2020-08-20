@@ -456,58 +456,58 @@ void mfc_init_debugfs(struct mfc_dev *dev)
 	dev->debugfs.memlog_level = MFC_DEFAULT_MEMLOG_LEVEL;
 	dev->debugfs.logging_option = MFC_DEFAULT_LOGGING_OPTION;
 
-	debugfs->d_mfc_info = debugfs_create_file("mfc_info",
+	debugfs_create_file("mfc_info",
 			0444, debugfs->root, dev, &mfc_info_fops);
-	debugfs->d_debug_info = debugfs_create_file("debug_info",
+	debugfs_create_file("debug_info",
 			0444, debugfs->root, dev, &debug_info_fops);
 #ifdef CONFIG_MFC_REG_TEST
-	debugfs->d_reg_info = debugfs_create_file("reg_info",
+	debugfs_create_file("reg_info",
 			0644, debugfs->root, dev, &reg_info_fops);
-	debugfs->d_reg_test = debugfs_create_u32("reg_test",
+	debugfs_create_u32("reg_test",
 			0644, debugfs->root, &dev->debugfs.reg_test);
 #endif
-	debugfs->d_regression_option = debugfs_create_u32("regression_option",
+	debugfs_create_u32("regression_option",
 			0644, debugfs->root, &dev->debugfs.regression_option);
-	debugfs->d_regression_result = debugfs_create_file("regression_result",
+	debugfs_create_file("regression_result",
 			0444, debugfs->root, dev, &regression_result_fops);
-	debugfs->d_debug_level = debugfs_create_u32("debug",
+	debugfs_create_u32("debug",
 			0644, debugfs->root, &dev->debugfs.debug_level);
-	debugfs->d_debug_ts = debugfs_create_u32("debug_ts",
+	debugfs_create_u32("debug_ts",
 			0644, debugfs->root, &dev->debugfs.debug_ts);
-	debugfs->d_debug_mode_en = debugfs_create_u32("debug_mode_en",
+	debugfs_create_u32("debug_mode_en",
 			0644, debugfs->root, &dev->debugfs.debug_mode_en);
-	debugfs->d_dbg_enable = debugfs_create_u32("dbg_enable",
+	debugfs_create_u32("dbg_enable",
 			0644, debugfs->root, &dev->debugfs.dbg_enable);
-	debugfs->d_nal_q_dump = debugfs_create_u32("nal_q_dump",
+	debugfs_create_u32("nal_q_dump",
 			0644, debugfs->root, &dev->debugfs.nal_q_dump);
-	debugfs->d_nal_q_disable = debugfs_create_u32("nal_q_disable",
+	debugfs_create_u32("nal_q_disable",
 			0644, debugfs->root, &dev->debugfs.nal_q_disable);
-	debugfs->d_nal_q_parallel_disable = debugfs_create_u32("nal_q_parallel_disable",
+	debugfs_create_u32("nal_q_parallel_disable",
 			0644, debugfs->root, &dev->debugfs.nal_q_parallel_disable);
-	debugfs->d_otf_dump = debugfs_create_u32("otf_dump",
+	debugfs_create_u32("otf_dump",
 			0644, debugfs->root, &dev->debugfs.otf_dump);
-	debugfs->d_perf_measure_option = debugfs_create_u32("perf_measure_option",
+	debugfs_create_u32("perf_measure_option",
 			0644, debugfs->root, &dev->debugfs.perf_measure_option);
-	debugfs->d_sfr_dump = debugfs_create_u32("sfr_dump",
+	debugfs_create_u32("sfr_dump",
 			0644, debugfs->root, &dev->debugfs.sfr_dump);
-	debugfs->d_llc_disable = debugfs_create_u32("llc_disable",
+	debugfs_create_u32("llc_disable",
 			0644, debugfs->root, &dev->debugfs.llc_disable);
-	debugfs->d_perf_boost_mode = debugfs_create_u32("perf_boost_mode",
+	debugfs_create_u32("perf_boost_mode",
 			0644, debugfs->root, &dev->debugfs.perf_boost_mode);
-	debugfs->d_drm_predict_disable = debugfs_create_u32("drm_predict_disable",
+	debugfs_create_u32("drm_predict_disable",
 			0644, debugfs->root, &dev->debugfs.drm_predict_disable);
-	debugfs->d_meminfo = debugfs_create_file("meminfo",
+	debugfs_create_file("meminfo",
 			0444, debugfs->root, dev, &mfc_meminfo_fops);
-	debugfs->d_meminfo_enable = debugfs_create_u32("meminfo_enable",
+	debugfs_create_u32("meminfo_enable",
 			0644, debugfs->root, &dev->debugfs.meminfo_enable);
-	debugfs->d_feature_option = debugfs_create_u32("feature_option",
+	debugfs_create_u32("feature_option",
 			0644, debugfs->root, &dev->debugfs.feature_option);
-	debugfs->d_core_balance = debugfs_create_u32("core_balance",
+	debugfs_create_u32("core_balance",
 			0644, debugfs->root, &dev->debugfs.core_balance);
-	debugfs->d_memlog_level = debugfs_create_u32("memlog_level",
+	debugfs_create_u32("memlog_level",
 			0644, debugfs->root, &dev->debugfs.memlog_level);
-	debugfs->d_logging_option = debugfs_create_u32("logging_option",
+	debugfs_create_u32("logging_option",
 			0644, debugfs->root, &dev->debugfs.logging_option);
-	debugfs->d_sbwc_disable = debugfs_create_u32("sbwc_disable",
+	debugfs_create_u32("sbwc_disable",
 			0644, debugfs->root, &dev->debugfs.sbwc_disable);
 }

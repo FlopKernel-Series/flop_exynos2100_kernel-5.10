@@ -619,35 +619,34 @@ enum mfc_transfer_characteristics {
 
 struct mfc_debugfs {
 	struct dentry *root;
-	struct dentry *d_mfc_info;
-	struct dentry *d_debug_info;
+	unsigned int *d_mfc_info;
+	unsigned int *d_debug_info;
 #ifdef CONFIG_MFC_REG_TEST
-	struct dentry *d_reg_info;
-	struct dentry *d_reg_test;
+	unsigned int *d_reg_info;
+	unsigned int *d_reg_test;
 #endif
-	struct dentry *d_regression_option;
-	struct dentry *d_regression_result;
-	struct dentry *d_debug_level;
-	struct dentry *d_debug_ts;
-	struct dentry *d_debug_mode_en;
-	struct dentry *d_dbg_enable;
-	struct dentry *d_nal_q_dump;
-	struct dentry *d_nal_q_disable;
-	struct dentry *d_nal_q_parallel_disable;
-	struct dentry *d_otf_dump;
-	struct dentry *d_perf_measure_option;
-	struct dentry *d_sfr_dump;
-	struct dentry *d_llc_disable;
-	struct dentry *d_perf_boost_mode;
-	struct dentry *d_drm_predict_disable;
-	struct dentry *d_meminfo_enable;
-	struct dentry *d_meminfo;
-	struct dentry *d_memlog_level;
-	struct dentry *d_logging_option;
-	struct dentry *d_feature_option;
-	struct dentry *d_core_balance;
-	struct dentry *d_sbwc_disable;
-
+	unsigned int *d_regression_option;
+	unsigned int *d_regression_result;
+	unsigned int *d_debug_level;
+	unsigned int *d_debug_ts;
+	unsigned int *d_debug_mode_en;
+	unsigned int *d_dbg_enable;
+	unsigned int *d_nal_q_dump;
+	unsigned int *d_nal_q_disable;
+	unsigned int *d_nal_q_parallel_disable;
+	unsigned int *d_otf_dump;
+	unsigned int *d_perf_measure_option;
+	unsigned int *d_sfr_dump;
+	unsigned int *d_llc_disable;
+	unsigned int *d_perf_boost_mode;
+	unsigned int *d_drm_predict_disable;
+	unsigned int *d_meminfo_enable;
+	unsigned int *d_meminfo;
+	unsigned int *d_memlog_level;
+	unsigned int *d_logging_option;
+	unsigned int *d_feature_option;
+	unsigned int *d_core_balance;
+	unsigned int *d_sbwc_disable;
 	unsigned int debug_level;
 	unsigned int debug_ts;
 	unsigned int debug_mode_en;
