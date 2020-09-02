@@ -364,12 +364,12 @@ static ssize_t ipc_write(struct file *filp, const char __user *data,
 	int curr_init_end_cnt;
 	int retry = 0;
 #ifdef DEBUG_MODEM_IF
-	struct timespec ts;
+	struct timespec64 ts;
 #endif
 
 #ifdef DEBUG_MODEM_IF
 	/* Record the timestamp */
-	getnstimeofday(&ts);
+	ktime_get_ts64(&ts);
 #endif
 
 	if (iod->format <= IPC_RFS && iod->ch == 0)
@@ -483,7 +483,7 @@ static ssize_t ipc_write(struct file *filp, const char __user *data,
 
 #ifdef DEBUG_MODEM_IF
 		/* Copy the timestamp to the skb */
-		memcpy(&skbpriv(skb)->ts, &ts, sizeof(struct timespec));
+		skbpriv(skb)->ts = ts;
 #endif
 #ifdef DEBUG_MODEM_IF_IODEV_TX
 		mif_pkt(iod->ch, "IOD-TX", skb);
