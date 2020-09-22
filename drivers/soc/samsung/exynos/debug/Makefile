@@ -9,6 +9,7 @@ dss-y	+= debug-snapshot.o \
 		debug-snapshot-dpm.o cache.o
 
 obj-$(CONFIG_DEBUG_SNAPSHOT_BUILT_IN)	+= debug-snapshot-built.o
+obj-$(CONFIG_DEBUG_SNAPSHOT_DEBUG_KINFO)	+= debug-snapshot-debug-kinfo.o
 obj-$(CONFIG_DEBUG_SNAPSHOT_SFRDUMP)	+= debug-snapshot-sfrdump.o
 obj-$(CONFIG_DEBUG_SNAPSHOT_QUICKDUMP)	+= debug-snapshot-qd.o
 
