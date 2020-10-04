@@ -38,6 +38,16 @@
 			<&log_kevents>;
 	};
 
+	dss-debug-kinfo {
+		compatible = "google,debug-snapshot-debug-kinfo";
+		memory-region = <&debug_kinfo_reserved>;
+	};
+
+	debug-kinfo {
+		compatible = "google,debug-kinfo";
+		memory-region = <&debug_kinfo_reserved>;
+	};
+
 	hardlockup_debugger: hardlockup-debugger {
 		compatible = "samsung,hardlockup-debug";
 		use_multistage_wdt_irq = <974>;

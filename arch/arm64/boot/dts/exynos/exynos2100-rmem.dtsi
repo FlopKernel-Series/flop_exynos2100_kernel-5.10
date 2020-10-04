@@ -70,6 +70,11 @@
 			};
 		};
 
+		debug_kinfo_reserved: debug_kinfo_reserved@f3550000 {
+			reg = <0 0xf3550000 0x1000>;
+			no-map;
+		};
+
 		log_teegris: log_teegris {
 			reg = <0x00 0xf4b00000 0x10000>;
 		};
