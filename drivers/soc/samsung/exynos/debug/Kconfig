@@ -22,7 +22,7 @@ config DEBUG_SNAPSHOT_LOG_ITEM_SIZE
 config DEBUG_SNAPSHOT_BUILT_IN
 	bool "Debug SnapShot Built-In Support"
 	depends on DEBUG_SNAPSHOT
-	default y
+	default n
 
 config DEBUG_SNAPSHOT_SFRDUMP
 	tristate "Debug Snapshot SFRDUMP"
