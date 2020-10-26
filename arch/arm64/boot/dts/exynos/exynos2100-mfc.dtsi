@@ -17,6 +17,11 @@
 		iommus = <&sysmmu_d0_mfc0>, <&sysmmu_d1_mfc0>,
 				<&sysmmu_d0_mfc1>, <&sysmmu_d1_mfc1>;
 		samsung,iommu-group = <&iommu_group_mfc>;
+		samsung,iommu-reserved-map = <0x0 0x0 0x10000000>,
+				/* Normal MFC0 firmware */
+				<0x0 0x10000000 0x100000>,
+				/* Normal MFC1 firmware */
+				<0x0 0x10100000 0x100000>;
 		samsung,iommu-identity-map = <0x0 0x15e10000 0x10000>;
 		samsung,tzmp;
 
@@ -149,6 +154,7 @@
 			clocks = <&clock UMUX_CLKCMU_MFC0_MFC0>;
 			iommus = <&sysmmu_d0_mfc0>, <&sysmmu_d1_mfc0>;
 			samsung,iommu-group = <&iommu_group_mfc>;
+			samsung,iommu-reserved-map = <0x0 0x10000000 0x100000>;
 			samsung,iommu-identity-map = <0x0 0x15e10000 0x10000>;
 			samsung,tzmp;
 			samsung,imgloader-s2mpu-support;
@@ -351,6 +357,7 @@
 			clocks = <&clock GATE_ADM_APB_MFC0MFC1_QCH>;
 			iommus = <&sysmmu_d0_mfc1>, <&sysmmu_d1_mfc1>;
 			samsung,iommu-group = <&iommu_group_mfc>;
+			samsung,iommu-reserved-map = <0x0 0x10100000 0x100000>;
 			samsung,tzmp;
 			samsung,imgloader-s2mpu-support;
 
