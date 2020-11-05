@@ -33,6 +33,7 @@
 #include <dt-bindings/pci/pci.h>
 #include <linux/of_reserved_mem.h>
 #include <linux/of_fdt.h>
+#include <linux/dma-map-ops.h>
 #if IS_ENABLED(CONFIG_CPU_IDLE)
 //#include <soc/samsung/exynos-powermode.h>
 #include <soc/samsung/exynos_pm_qos.h>
@@ -1314,23 +1315,27 @@ void dw_pcie_prog_viewport_mem_outbound_index2(struct pcie_port *pp)
 
 static void exynos_pcie_prog_viewport_mem_outbound(struct pcie_port *pp)
 {
+	struct resource_entry *entry =
+			resource_list_first_type(&pp->bridge->windows, IORESOURCE_MEM);
+
 	/* Program viewport 0 : OUTBOUND : MEM */
 	exynos_pcie_wr_own_conf(pp, PCIE_ATU_VIEWPORT, 4,
 			    EXYNOS_PCIE_ATU_REGION_OUTBOUND | EXYNOS_PCIE_ATU_REGION_INDEX0);
 	exynos_pcie_wr_own_conf(pp, PCIE_ATU_CR1, 4, EXYNOS_PCIE_ATU_TYPE_MEM);
-	exynos_pcie_wr_own_conf(pp, PCIE_ATU_LOWER_BASE, 4, pp->mem_base);
+	exynos_pcie_wr_own_conf(pp, PCIE_ATU_LOWER_BASE, 4, entry->res->start);
 	exynos_pcie_wr_own_conf(pp, PCIE_ATU_UPPER_BASE, 4,
-					(pp->mem_base >> 32));
+					(entry->res->start >> 32));
 #if IS_ENABLED(CONFIG_SOC_EXYNOS8895)
 	exynos_pcie_wr_own_conf(pp, PCIE_ATU_LIMIT, 4,
-				pp->mem_base + pp->mem_size - 1 - SZ_1M);
+				entry->res->start + resource_size(entry->res) - 1 - SZ_1M);
 #else
 	exynos_pcie_wr_own_conf(pp, PCIE_ATU_LIMIT, 4,
-				pp->mem_base + pp->mem_size - 1);
+				entry->res->start + resource_size(entry->res) - 1);
 #endif
-	exynos_pcie_wr_own_conf(pp, PCIE_ATU_LOWER_TARGET, 4, pp->mem_bus_addr);
+	exynos_pcie_wr_own_conf(pp, PCIE_ATU_LOWER_TARGET, 4,
+			entry->res->start - entry->offset);
 	exynos_pcie_wr_own_conf(pp, PCIE_ATU_UPPER_TARGET, 4,
-					upper_32_bits(pp->mem_bus_addr));
+					upper_32_bits(entry->res->start - entry->offset));
 	exynos_pcie_wr_own_conf(pp, PCIE_ATU_CR2, 4, EXYNOS_PCIE_ATU_ENABLE);
 
 #if IS_ENABLED(CONFIG_SOC_EXYNOS8895)

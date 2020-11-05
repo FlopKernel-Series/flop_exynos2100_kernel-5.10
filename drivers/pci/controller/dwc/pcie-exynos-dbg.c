@@ -117,8 +117,8 @@ static int chk_epmem_access(struct exynos_pcie *exynos_pcie)
 	struct pcie_port *pp = &pci->pp;
 	struct exynos_pcie_ops *pcie_ops
 			= &exynos_pcie->exynos_pcie_ops;
-
 	struct pci_bus *ep_pci_bus;
+	struct resource_entry *tmp = NULL, *entry = NULL;
 	void __iomem *reg_addr;
 
 	if (!pcie_ops->rd_other_conf) {
@@ -131,14 +131,24 @@ static int chk_epmem_access(struct exynos_pcie *exynos_pcie)
 		return -1;
 	}
 
+	/* Get last memory resource entry */
+	resource_list_for_each_entry(tmp, &pp->bridge->windows)
+	if (resource_type(tmp->res) == IORESOURCE_MEM)
+		entry = tmp;
+
 	ep_pci_bus = pci_find_bus(exynos_pcie->pci_dev->bus->domain_nr, 1);
+	if (ep_pci_bus == NULL) {
+		pr_err("Can't find PCIe ep_pci_bus structure\n");
+		return -1;
+	}
+
 	pcie_ops->wr_other_conf(pp, ep_pci_bus, 0, PCI_BASE_ADDRESS_0,
-				4, lower_32_bits(pp->mem_base));
+				4, lower_32_bits(entry->res->start));
 	pcie_ops->rd_other_conf(pp, ep_pci_bus, 0, PCI_BASE_ADDRESS_0,
 				4, &val);
 	pr_info("Set BAR0 : 0x%x\n", val);
 
-	reg_addr = ioremap(pp->mem_base, SZ_4K);
+	reg_addr = ioremap(entry->res->start, SZ_4K);
 
 	val = readl(reg_addr);
 	iounmap(reg_addr);
