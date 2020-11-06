@@ -52,6 +52,7 @@ typedef int (*get_static_t)(cpumask_t *cpumask, int interval,
  * @node: list_head to link all exynos_cpufreq_cooling_device together.
  * @idle_time: idle time stats
  * @plat_get_static_power: callback to calculate the static power
+ * @tzd: &thermal zone device backing this cpu cooling device.
  *
  * This structure is required for keeping information of each registered
  * exynos_cpufreq_cooling_device.
@@ -72,6 +73,7 @@ struct exynos_cpufreq_cooling_device {
 	unsigned int var_volt_size;
 	unsigned int var_temp_size;
 	struct freq_qos_request qos_req;
+	struct thermal_zone_device *tzd;
 };
 
 #if defined(CONFIG_EXYNOS_CPU_THERMAL) || defined(CONFIG_EXYNOS_CPU_THERMAL_MODULE)
