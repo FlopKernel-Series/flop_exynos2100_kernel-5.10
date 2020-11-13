@@ -18,11 +18,11 @@ struct ufs_vs_handle {
 #define EXYNOS_UFS_MMIO_FUNC(name)					\
 static inline void name##_writel(struct ufs_vs_handle *handle, u32 val, u32 ofs)	\
 {									\
-	writel(val, handle->name + ofs);				\
+	writel(val, (u8 *)handle->name + ofs);				\
 }									\
 static inline u32 name##_readl(struct ufs_vs_handle *handle, u32 ofs)	\
 {									\
-	return readl(handle->name + ofs);				\
+	return readl((u8 *)handle->name + ofs);				\
 }
 
 EXYNOS_UFS_MMIO_FUNC(std);
@@ -41,21 +41,25 @@ EXYNOS_UFS_MMIO_FUNC(cport);
 
 static inline void pma_writel(struct ufs_vs_handle *handle, u32 val, u32 ofs)
 {
-	u32 clkstop_ctrl = readl(handle->hci + CLKSTOP_CTRL);
+	u32 clkstop_ctrl = readl((u8 *)handle->hci + CLKSTOP_CTRL);
 
-	writel(clkstop_ctrl & ~MPHY_APBCLK_STOP, handle->hci + CLKSTOP_CTRL);
-	writel(val, handle->pma + ofs);
-	writel(clkstop_ctrl | MPHY_APBCLK_STOP, handle->hci + CLKSTOP_CTRL);
+	writel(clkstop_ctrl & ~MPHY_APBCLK_STOP,
+	       (u8 *)handle->hci + CLKSTOP_CTRL);
+	writel(val, (u8 *)handle->pma + ofs);
+	writel(clkstop_ctrl | MPHY_APBCLK_STOP,
+	       (u8 *)handle->hci + CLKSTOP_CTRL);
 }
 
 static inline u32 pma_readl(struct ufs_vs_handle *handle, u32 ofs)
 {
-	u32 clkstop_ctrl = readl(handle->hci + CLKSTOP_CTRL);
+	u32 clkstop_ctrl = readl((u8 *)handle->hci + CLKSTOP_CTRL);
 	u32 val;
 
-	writel(clkstop_ctrl & ~MPHY_APBCLK_STOP, handle->hci + CLKSTOP_CTRL);
-	val = readl(handle->pma + ofs);
-	writel(clkstop_ctrl | MPHY_APBCLK_STOP, handle->hci + CLKSTOP_CTRL);
+	writel(clkstop_ctrl & ~MPHY_APBCLK_STOP,
+	       (u8 *)handle->hci + CLKSTOP_CTRL);
+	val = readl((u8 *)handle->pma + ofs);
+	writel(clkstop_ctrl | MPHY_APBCLK_STOP,
+	       (u8 *)handle->hci + CLKSTOP_CTRL);
 	return val;
 }
 #else

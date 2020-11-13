@@ -79,55 +79,6 @@ enum {
 	PMD_ALL,
 };
 
-enum {
-	__PMD_PWM_G1_L1,
-	__PMD_PWM_G1_L2,
-	__PMD_PWM_G2_L1,
-	__PMD_PWM_G2_L2,
-	__PMD_PWM_G3_L1,
-	__PMD_PWM_G3_L2,
-	__PMD_PWM_G4_L1,
-	__PMD_PWM_G4_L2,
-	__PMD_PWM_G5_L1,
-	__PMD_PWM_G5_L2,
-	__PMD_PWM_MAX,
-	__PMD_HS_G1_L1,
-	__PMD_HS_G1_L2,
-	__PMD_HS_G2_L1,
-	__PMD_HS_G2_L2,
-	__PMD_HS_G3_L1,
-	__PMD_HS_G3_L2,
-	__PMD_HS_G4_L1,
-	__PMD_HS_G4_L2,
-	__PMD_HS_MAX,
-};
-
-#define PMD_PWM_G1_L1	BIT(__PMD_PWM_G1_L1)
-#define PMD_PWM_G1_L2	BIT(__PMD_PWM_G1_L2)
-#define PMD_PWM_G2_L1	BIT(__PMD_PWM_G2_L1)
-#define PMD_PWM_G2_L2	BIT(__PMD_PWM_G2_L2)
-#define PMD_PWM_G3_L1	BIT(__PMD_PWM_G3_L1)
-#define PMD_PWM_G3_L2	BIT(__PMD_PWM_G3_L2)
-#define PMD_PWM_G4_L1	BIT(__PMD_PWM_G4_L1)
-#define PMD_PWM_G4_L2	BIT(__PMD_PWM_G4_L2)
-#define PMD_PWM_G5_L1	BIT(__PMD_PWM_G5_L1)
-#define PMD_PWM_G5_L2	BIT(__PMD_PWM_G5_L2)
-#define PMD_PWM_MAX	BIT(__PMD_PWM_MAX)
-
-#define PMD_HS_G1_L1	BIT(__PMD_HS_G1_L1)
-#define PMD_HS_G1_L2	BIT(__PMD_HS_G1_L2)
-#define PMD_HS_G2_L1	BIT(__PMD_HS_G2_L1)
-#define PMD_HS_G2_L2	BIT(__PMD_HS_G2_L2)
-#define PMD_HS_G3_L1	BIT(__PMD_HS_G3_L1)
-#define PMD_HS_G3_L2	BIT(__PMD_HS_G3_L2)
-#define PMD_HS_G4_L1	BIT(__PMD_HS_G4_L1)
-#define PMD_HS_G4_L2	BIT(__PMD_HS_G4_L2)
-#define PMD_HS_MAX	BIT(__PMD_HS_MAX)
-
-#define PMD_ALL		(PMD_HS_MAX - 1)
-#define PMD_PWM		(PMD_PWM_MAX - 1)
-#define PMD_HS		(PMD_ALL ^ PMD_PWM)
-
 /*
  * CAL table, project specifics
  *
@@ -266,12 +217,12 @@ static enum ufs_cal_errno __match_mode_by_cfg(struct uic_pwr_mode *pmd,
 	if (mode == PMD_ALL) {
 		match = UFS_CAL_NO_ERROR;
 	} else if (IS_PWR_MODE_HS(_m) && mode >= PMD_HS_G1 &&
-		   mode <= (int)PMD_HS) {
+		   mode <= PMD_HS) {
 		match = UFS_CAL_NO_ERROR;
 		if (mode != PMD_HS && _g != (mode - PMD_HS_G1 + 1))
 			match = UFS_CAL_ERROR;
 	} else if (IS_PWR_MODE_PWM(_m) && mode >= PMD_PWM_G1 &&
-		   mode <= (int)PMD_PWM) {
+		   mode <= PMD_PWM) {
 		match = UFS_CAL_NO_ERROR;
 		if (mode != PMD_PWM && _g != (mode - PMD_PWM_G1 + 1))
 			match = UFS_CAL_ERROR;
@@ -628,6 +579,41 @@ out:
 /*
  * public functions
  */
+#if defined(__UFS_CAL_FW__)
+enum ufs_cal_errno ufs_cal_loopback_init(struct ufs_cal_param *p)
+{
+	enum ufs_cal_errno ret = UFS_CAL_NO_ERROR;
+	static const struct ufs_cal_phy_cfg *cfg;
+
+	cfg = (p->tbl == HOST_CARD) ? loopback_init_card : loopback_init;
+	ret = ufs_cal_config_uic(p, cfg, NULL);
+
+	return ret;
+}
+
+enum ufs_cal_errno ufs_cal_loopback_set_1(struct ufs_cal_param *p)
+{
+	enum ufs_cal_errno ret = UFS_CAL_NO_ERROR;
+	static const struct ufs_cal_phy_cfg *cfg;
+
+	cfg = (p->tbl == HOST_CARD) ? loopback_set_1_card : loopback_set_1;
+	ret = ufs_cal_config_uic(p, cfg, NULL);
+
+	return ret;
+}
+
+enum ufs_cal_errno ufs_cal_loopback_set_2(struct ufs_cal_param *p)
+{
+	enum ufs_cal_errno ret = UFS_CAL_NO_ERROR;
+	static const struct ufs_cal_phy_cfg *cfg;
+
+	cfg = (p->tbl == HOST_CARD) ? loopback_set_2_card : loopback_set_2;
+	ret = ufs_cal_config_uic(p, cfg, NULL);
+
+	return ret;
+}
+#endif
+
 enum ufs_cal_errno ufs_cal_post_h8_enter(struct ufs_cal_param *p)
 {
 	enum ufs_cal_errno ret = UFS_CAL_NO_ERROR;
@@ -841,7 +827,7 @@ enum ufs_cal_errno ufs_cal_eom(struct ufs_cal_param *p)
 
 	ufs_cal_eom_prepare(p);
 
-	repeat = (p->max_gear <= GEAR_MAX) ? ufs_s_eom_repeat[p->max_gear] : 0;
+	repeat = (p->max_gear < GEAR_MAX) ? ufs_s_eom_repeat[p->max_gear] : 0;
 	if (repeat == 0) {
 		res = UFS_CAL_ERROR;
 		goto end;

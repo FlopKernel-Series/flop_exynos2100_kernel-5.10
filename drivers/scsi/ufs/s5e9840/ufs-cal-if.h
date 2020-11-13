@@ -5,11 +5,8 @@
 #define UFS_CAL_IF_VER 4
 #define UFS_CAL_IF_COMPAT_MMIO_VER 1
 
-#undef NULL
-#define NULL    0
-
 #undef BIT
-#define BIT(a)	(1U << (a))
+#define BIT(a)	(1UL << (a))
 
 struct uic_pwr_mode {
 	u8 lane;
