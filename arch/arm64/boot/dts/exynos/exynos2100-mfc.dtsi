@@ -57,6 +57,8 @@
 		sbwc_dec_max_inst_num = <1>;
 		max_hdr_win = <1>;
 		display_err_type = <2>;
+		/* FW base security ctrl */
+		security_ctrl = <0>;
 		display_framerate = <0>;
 		enc_param_num = <25>;
 
