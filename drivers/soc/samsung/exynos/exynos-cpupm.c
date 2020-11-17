@@ -18,6 +18,9 @@
 #include <linux/module.h>
 #include <linux/platform_device.h>
 
+#include <trace/hooks/cpuidle.h>
+#include <trace/events/power.h>
+
 #include <soc/samsung/exynos-cpupm.h>
 #include <soc/samsung/cal-if.h>
 #include <soc/samsung/exynos-pmu-if.h>
@@ -148,12 +151,18 @@ struct exynos_cpupm {
 	/* cpu state, BUSY or IDLE */
 	int			state;
 
+	/* CPU statistics */
+	struct cpupm_stats	stat[CPUIDLE_STATE_MAX];
+	struct cpupm_stats	stat_snapshot[CPUIDLE_STATE_MAX];
+	int			entered_state;
+
 	/* array to manage the power mode that contains the cpu */
 	struct power_mode *	modes[POWERMODE_TYPE_END];
 };
 
 static struct exynos_cpupm __percpu *cpupm;
 static bool __percpu *hotplug_ing;
+static int cpuidle_state_max;
 static int system_suspended;
 
 #define NSCODE_BASE		(0xBFFFF000)
@@ -369,7 +378,47 @@ EXPORT_SYMBOL_GPL(exynos_get_idle_ip_index);
 /******************************************************************************
  *                               CPUPM profiler                               *
  ******************************************************************************/
+static void cpuidle_profile_begin(struct cpupm_stats *stat)
+{
+	stat->entry_time = ktime_get();
+	stat->entry_count++;
+}
+
+static void cpuidle_profile_end(struct cpupm_stats *stat, int cancel)
+{
+	if (!stat->entry_time)
+		return;
+
+	if (cancel < 0) {
+		stat->cancel_count++;
+		return;
+	}
+
+	stat->residency_time +=
+		ktime_to_us(ktime_sub(ktime_get(), stat->entry_time));
+	stat->entry_time = 0;
+}
+
+static void vendor_hook_cpu_idle(void *data, int event, int state, int cpu)
+{
+	struct exynos_cpupm *pm = per_cpu_ptr(cpupm, cpu);
+
+	if (state > cpuidle_state_max)
+	       cpuidle_state_max = state;
+
+	switch (event) {
+	case PWR_EVENT_EXIT:
+		cpuidle_profile_end(&pm->stat[pm->entered_state], state);
+		break;
+	default:
+		pm->entered_state = state;
+		cpuidle_profile_begin(&pm->stat[state]);
+		break;
+	}
+}
+
 static ktime_t cpupm_init_time;
+
 static void cpupm_profile_begin(struct cpupm_stats *stat)
 {
 	stat->entry_time = ktime_get();
@@ -412,10 +461,11 @@ static ssize_t profile_show(struct device *dev,
 				struct device_attribute *attr,
 				char *buf)
 {
+	struct exynos_cpupm *pm;
 	struct power_mode *mode;
 	struct idle_ip *ip;
 	s64 total;
-	int ret = 0;
+	int i, cpu, ret = 0;
 
 	if (profiling)
 		return scnprintf(buf, PAGE_SIZE, "Profile is ongoing\n");
@@ -424,6 +474,22 @@ static ssize_t profile_show(struct device *dev,
 			 "format : [mode] [entry_count] [cancel_count] [time] [(ratio)]\n\n");
 
 	total = ktime_to_us(profile_time);
+
+	for (i = 0; i <= cpuidle_state_max; i++) {
+		ret += snprintf(buf + ret, PAGE_SIZE - ret, "[state%d]\n", i);
+		for_each_possible_cpu(cpu) {
+			pm = per_cpu_ptr(cpupm, cpu);
+			ret += snprintf(buf + ret, PAGE_SIZE - ret,
+					"cpu%d %d %d %lld (%d%%)\n",
+					cpu,
+					pm->stat_snapshot[i].entry_count,
+					pm->stat_snapshot[i].cancel_count,
+					pm->stat_snapshot[i].residency_time,
+					pm->stat_snapshot[i].residency_time * 100 / total);
+		}
+		ret += snprintf(buf + ret, PAGE_SIZE - ret, "\n");
+	}
+
 	list_for_each_entry(mode, &mode_list, list) {
 		ret += scnprintf(buf + ret, PAGE_SIZE - ret,
 				 "%s %d %d %lld (%d%%)\n",
@@ -457,9 +523,10 @@ static ssize_t profile_store(struct device *dev,
 				struct device_attribute *attr,
 				const char *buf, size_t count)
 {
+	struct exynos_cpupm *pm;
 	struct power_mode *mode;
 	struct idle_ip *ip;
-	int input;
+	int input, cpu, i;
 
 	if (!sscanf(buf, "%d", &input))
 		return -EINVAL;
@@ -477,6 +544,12 @@ static ssize_t profile_store(struct device *dev,
 	smp_call_function(do_nothing, NULL, 1);
 	preempt_enable();
 
+	for_each_possible_cpu(cpu) {
+		pm = per_cpu_ptr(cpupm, cpu);
+		for (i = 0; i <= cpuidle_state_max; i++)
+			pm->stat_snapshot[i] = pm->stat[i];
+	}
+
 	list_for_each_entry(mode, &mode_list, list)
 		mode->stat_snapshot = mode->stat;
 
@@ -489,13 +562,23 @@ static ssize_t profile_store(struct device *dev,
 	return count;
 
 stop_profile:
-#define delta(a, b)	(a = b - a)
-#define field_delta(field)			\
-	delta(mode->stat_snapshot.field, mode->stat.field);
+#define delta(a, b)	(a = (b) - a)
+#define field_delta(field)				\
+	delta(mode->stat_snapshot.field, mode->stat.field)
+#define state_delta(field)				\
+	for (i = 0; i <= cpuidle_state_max; i++)	\
+		delta(pm->stat_snapshot[i].field, pm->stat[i].field)
 
 	preempt_disable();
 	smp_call_function(do_nothing, NULL, 1);
 	preempt_enable();
+
+	for_each_possible_cpu(cpu) {
+		pm = per_cpu_ptr(cpupm, cpu);
+		state_delta(entry_count);
+		state_delta(cancel_count);
+		state_delta(residency_time);
+	}
 
 	list_for_each_entry(mode, &mode_list, list) {
 		field_delta(entry_count);
@@ -517,13 +600,29 @@ static ssize_t time_in_state_show(struct device *dev,
 				struct device_attribute *attr,
 				char *buf)
 {
+	struct exynos_cpupm *pm;
 	struct power_mode *mode;
 	struct idle_ip *ip;
 	s64 total = ktime_to_us(ktime_sub(ktime_get(), cpupm_init_time));
-	int ret = 0;
+	int i, cpu, ret = 0;
 
 	ret += scnprintf(buf + ret, PAGE_SIZE - ret,
 			"format : [mode] [entry_count] [cancel_count] [time] [(ratio)]\n\n");
+
+	for (i = 0; i <= cpuidle_state_max; i++) {
+		ret += snprintf(buf + ret, PAGE_SIZE - ret, "[state%d]\n", i);
+		for_each_possible_cpu(cpu) {
+			pm = per_cpu_ptr(cpupm, cpu);
+			ret += snprintf(buf + ret, PAGE_SIZE - ret,
+					"cpu%d %d %d %lld (%d%%)\n",
+					cpu,
+					pm->stat[i].entry_count,
+					pm->stat[i].cancel_count,
+					pm->stat[i].residency_time,
+					pm->stat[i].residency_time * 100 / total);
+		}
+		ret += snprintf(buf + ret, PAGE_SIZE - ret, "\n");
+	}
 
 	list_for_each_entry(mode, &mode_list, list) {
 		ret += scnprintf(buf + ret, PAGE_SIZE - ret,
@@ -1426,6 +1525,9 @@ static int exynos_cpupm_probe(struct platform_device *pdev)
 	ret = cpu_pm_register_notifier(&exynos_cpu_pm_notifier);
 	if (ret)
 		return ret;
+
+	ret = register_trace_android_vh_cpu_idle(vendor_hook_cpu_idle, NULL);
+	WARN_ON(ret);
 
 	/*
 	 * The power off sequence is executed after CPU_STATE_SPARE is filled.
