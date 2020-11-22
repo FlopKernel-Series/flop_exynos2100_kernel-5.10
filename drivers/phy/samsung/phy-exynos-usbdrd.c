@@ -1516,12 +1516,6 @@ static int exynos_usbdrd_phy_init(struct phy *phy)
 	return 0;
 }
 
-static void __exynos_usbdrd_phy_shutdown(struct exynos_usbdrd_phy *phy_drd)
-{
-	phy_exynos_usb_v3p1_disable(&phy_drd->usbphy_info);
-	phy_exynos_usbdp_g2_v4_disable(&phy_drd->usbphy_sub_info);
-}
-
 static void exynos_usbdrd_utmi_ilbk(struct exynos_usbdrd_phy *phy_drd)
 {
 	dev_info(phy_drd->dev, "%s\n", __func__);
@@ -1676,14 +1670,20 @@ void exynos_usbdrd_ldo_control(struct exynos_usbdrd_phy *phy_drd, int on)
 {
 	int ret1, ret2, ret3;
 
-	if (phy_drd->vdd085_usb == NULL || phy_drd->vdd18_usb == NULL || phy_drd->vdd33_usb == NULL) {
+	if (IS_ERR(phy_drd->vdd085_usb) ||
+			IS_ERR(phy_drd->vdd18_usb) ||
+			IS_ERR(phy_drd->vdd33_usb) ||
+			phy_drd->vdd085_usb == NULL ||
+			phy_drd->vdd18_usb == NULL ||
+			phy_drd->vdd33_usb == NULL) {
 		dev_err(phy_drd->dev, "%s: not define regulator\n", __func__);
-		return;
+		goto out;
 	}
 
-	dev_info(phy_drd->dev, "Turn %s LDO\n", on ? "on" : "off");
-
 	if (on) {
+		if (phy_drd->is_ldo_on) {
+			goto out;
+		}
 		ret1 = regulator_enable(phy_drd->vdd085_usb);
 		ret2 = regulator_enable(phy_drd->vdd18_usb);
 		ret3 = regulator_enable(phy_drd->vdd33_usb);
@@ -1691,7 +1691,11 @@ void exynos_usbdrd_ldo_control(struct exynos_usbdrd_phy *phy_drd, int on)
 			dev_err(phy_drd->dev, "Failed to enable USB LDOs: %d %d %d\n",
 					ret1, ret2, ret3);
 		}
+		phy_drd->is_ldo_on = 1;
 	} else {
+		if (!phy_drd->is_ldo_on) {
+			goto out;
+		}
 		ret1 = regulator_disable(phy_drd->vdd085_usb);
 		ret2 = regulator_disable(phy_drd->vdd18_usb);
 		ret3 = regulator_disable(phy_drd->vdd33_usb);
@@ -1699,7 +1703,10 @@ void exynos_usbdrd_ldo_control(struct exynos_usbdrd_phy *phy_drd, int on)
 			dev_err(phy_drd->dev, "Failed to disable USB LDOs: %d %d %d\n",
 					ret1, ret2, ret3);
 		}
+		phy_drd->is_ldo_on = 0;
 	}
+out:
+	return;
 }
 
 /*
@@ -1711,10 +1718,10 @@ void exynos_usbdrd_phy_conn(struct phy *phy, int is_conn)
 	struct phy_usb_instance *inst = phy_get_drvdata(phy);
 	struct exynos_usbdrd_phy *phy_drd = to_usbdrd_phy(inst);
 
+	/* ldo control is moved to power sw */
 	if (is_conn) {
 		if (phy_drd->is_conn == 0) {
 			dev_info(phy_drd->dev, "USB PHY Conn Set\n");
-			exynos_usbdrd_ldo_control(phy_drd, 1);
 			phy_drd->is_conn = 1;
 		} else
 			dev_info(phy_drd->dev, "USB PHY Conn already Setted!!\n");
@@ -1722,7 +1729,6 @@ void exynos_usbdrd_phy_conn(struct phy *phy, int is_conn)
 	} else {
 		if (phy_drd->is_conn == 1) {
 			dev_info(phy_drd->dev, "USB PHY Conn Clear\n");
-			exynos_usbdrd_ldo_control(phy_drd, 0);
 			phy_drd->is_conn = 0;
 		} else
 			dev_info(phy_drd->dev, "USB PHY Conn already cleared!!\n");
@@ -2380,37 +2386,10 @@ err1:
 #ifdef CONFIG_PM
 static int exynos_usbdrd_phy_resume(struct device *dev)
 {
-	int ret;
 	struct exynos_usbdrd_phy *phy_drd = dev_get_drvdata(dev);
 
-	/*
-	 * There is issue, when USB3.0 PHY is in active state
-	 * after resume. This leads to increased power consumption
-	 * if no USB drivers use the PHY.
-	 *
-	 * The following code shutdowns the PHY, so it is in defined
-	 * state (OFF) after resume. If any USB driver already got
-	 * the PHY at this time, we do nothing and just exit.
-	 */
-
-	dev_info(dev, "%s\n", __func__);
-
-	if (!phy_drd->is_conn) {
-		dev_info(dev, "USB wasn't connected\n");
-		pm_runtime_get_sync(dev);
-		ret = exynos_usbdrd_clk_enable(phy_drd, false);
-		if (ret) {
-			dev_err(phy_drd->dev, "%s: Failed to enable clk\n", __func__);
-			return ret;
-		}
-
-		__exynos_usbdrd_phy_shutdown(phy_drd);
-
-		exynos_usbdrd_clk_disable(phy_drd, false);
-		pm_runtime_put_sync(dev);
-	} else {
-		dev_info(dev, "USB was connected\n");
-	}
+	dev_info(dev, "%s, is_conn = %d\n",
+		 __func__, phy_drd->is_conn);
 
 	return 0;
 }
