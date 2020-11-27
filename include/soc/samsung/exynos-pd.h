@@ -39,6 +39,9 @@
 #define EXYNOS_PD_PREFIX	"EXYNOS-PD: "
 #define EXYNOS_PD_DBG_PREFIX	"EXYNOS-PD-DBG: "
 
+/* cal_id */
+#define HSI0_CAL_PDID	0xB138000A
+
 #ifndef pr_fmt
 #define pr_fmt(fmt) fmt
 #endif
@@ -115,10 +118,15 @@ extern bool abox_is_on(void);
 #endif
 #ifdef CONFIG_USB_DWC3_EXYNOS
 extern u32 otg_is_connect(void);
+extern void exynos_usbdrd_ldo_manual_control(bool);
 #else
 static inline u32 otg_is_connect(void)
 {
 	return 0;
+}
+static inline void exynos_usbdrd_ldo_manual_control(bool)
+{
+	return;
 }
 #endif
 
