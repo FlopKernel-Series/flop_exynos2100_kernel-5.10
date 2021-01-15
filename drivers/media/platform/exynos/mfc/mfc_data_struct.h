@@ -651,6 +651,8 @@ struct mfc_debugfs {
 	unsigned int *d_feature_option;
 	unsigned int *d_core_balance;
 	unsigned int *d_sbwc_disable;
+	unsigned int *d_sscd_report;
+
 	unsigned int debug_level;
 	unsigned int debug_ts;
 	unsigned int debug_mode_en;
@@ -672,6 +674,7 @@ struct mfc_debugfs {
 	unsigned int regression_option;
 	unsigned int core_balance;
 	unsigned int sbwc_disable;
+	unsigned int sscd_report;
 };
 
 /**
