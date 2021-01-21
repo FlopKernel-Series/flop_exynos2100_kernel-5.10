@@ -415,7 +415,7 @@ static void samsung_pinmux_setup(struct pinctrl_dev *pctldev, unsigned selector,
 		reg += 4;
 	}
 
-	spin_lock_irqsave(&bank->slock, flags);
+	raw_spin_lock_irqsave(&bank->slock, flags);
 
 	data = readl(reg + type->reg_offset[PINCFG_TYPE_FUNC]);
 	data &= ~(mask << shift);
@@ -425,7 +425,7 @@ static void samsung_pinmux_setup(struct pinctrl_dev *pctldev, unsigned selector,
 	drvdata->pin_groups[grp->pins[0] - drvdata->pin_base].state[PINCFG_TYPE_FUNC] =
 		((data >> shift) & mask);
 
-	spin_unlock_irqrestore(&bank->slock, flags);
+	raw_spin_unlock_irqrestore(&bank->slock, flags);
 }
 
 /* enable a specified pinmux by writing to registers */
@@ -469,7 +469,7 @@ static int samsung_pinconf_rw(struct pinctrl_dev *pctldev, unsigned int pin,
 	width = type->fld_width[cfg_type];
 	cfg_reg = type->reg_offset[cfg_type];
 
-	spin_lock_irqsave(&bank->slock, flags);
+	raw_spin_lock_irqsave(&bank->slock, flags);
 
 	mask = (1 << width) - 1;
 	shift = pin_offset * width;
@@ -488,7 +488,7 @@ static int samsung_pinconf_rw(struct pinctrl_dev *pctldev, unsigned int pin,
 		*config = PINCFG_PACK(cfg_type, data);
 	}
 
-	spin_unlock_irqrestore(&bank->slock, flags);
+	raw_spin_unlock_irqrestore(&bank->slock, flags);
 
 	return 0;
 }
@@ -601,7 +601,7 @@ static void samsung_pinconf_dbg_show(struct pinctrl_dev *pctldev,
 	pin_to_reg_bank(drvdata, pin - drvdata->pin_base, &reg_base,
 					&pin_offset, &bank);
 
-	spin_lock_irqsave(&bank->slock, flags);
+	raw_spin_lock_irqsave(&bank->slock, flags);
 
 	for (cfg_type = PINCFG_TYPE_PUD; cfg_type <= PINCFG_TYPE_PUD_PDN;
 								cfg_type++) {
@@ -609,7 +609,7 @@ static void samsung_pinconf_dbg_show(struct pinctrl_dev *pctldev,
 					pin_offset, s, pin, cfg_type);
 	}
 
-	spin_unlock_irqrestore(&bank->slock, flags);
+	raw_spin_unlock_irqrestore(&bank->slock, flags);
 }
 
 /* show group's PUD, DRV, CON_PDN and PUD_PDN register status */
@@ -746,9 +746,9 @@ static void samsung_gpio_set(struct gpio_chip *gc, unsigned offset, int value)
 	struct samsung_pin_bank *bank = gpiochip_get_data(gc);
 	unsigned long flags;
 
-	spin_lock_irqsave(&bank->slock, flags);
+	raw_spin_lock_irqsave(&bank->slock, flags);
 	samsung_gpio_set_value(gc, offset, value);
-	spin_unlock_irqrestore(&bank->slock, flags);
+	raw_spin_unlock_irqrestore(&bank->slock, flags);
 }
 
 /* gpiolib gpio_get callback function */
@@ -817,9 +817,9 @@ static int samsung_gpio_direction_input(struct gpio_chip *gc, unsigned offset)
 	unsigned long flags;
 	int ret;
 
-	spin_lock_irqsave(&bank->slock, flags);
+	raw_spin_lock_irqsave(&bank->slock, flags);
 	ret = samsung_gpio_set_direction(gc, offset, true);
-	spin_unlock_irqrestore(&bank->slock, flags);
+	raw_spin_unlock_irqrestore(&bank->slock, flags);
 	return ret;
 }
 
@@ -831,10 +831,10 @@ static int samsung_gpio_direction_output(struct gpio_chip *gc, unsigned offset,
 	unsigned long flags;
 	int ret;
 
-	spin_lock_irqsave(&bank->slock, flags);
+	raw_spin_lock_irqsave(&bank->slock, flags);
 	samsung_gpio_set_value(gc, offset, value);
 	ret = samsung_gpio_set_direction(gc, offset, false);
-	spin_unlock_irqrestore(&bank->slock, flags);
+	raw_spin_unlock_irqrestore(&bank->slock, flags);
 
 	return ret;
 }
@@ -1191,7 +1191,7 @@ static int samsung_pinctrl_debug_set(struct samsung_pinctrl_drv_data *drvdata)
 			if (!type->fld_width[cfg_type])
 				continue;
 
-			spin_lock_irqsave(&bank->slock, flags);
+			raw_spin_lock_irqsave(&bank->slock, flags);
 			width = type->fld_width[cfg_type];
 			cfg_reg = type->reg_offset[cfg_type];
 			mask = (1 << width) - 1;
@@ -1204,7 +1204,7 @@ static int samsung_pinctrl_debug_set(struct samsung_pinctrl_drv_data *drvdata)
 
 			drvdata->pin_groups[i].state[cfg_type] = data;
 			drvdata->pin_groups[i].state_num++;
-			spin_unlock_irqrestore(&bank->slock, flags);
+			raw_spin_unlock_irqrestore(&bank->slock, flags);
 		}
 	}
 
@@ -1302,7 +1302,7 @@ samsung_pinctrl_get_soc_data(struct samsung_pinctrl_drv_data *d,
 		bank->sysreg_cmgp_offs = bdata->sysreg_cmgp_offs;
 		bank->sysreg_cmgp_bit = bdata->sysreg_cmgp_bit;
 
-		spin_lock_init(&bank->slock);
+		raw_spin_lock_init(&bank->slock);
 		bank->drvdata = d;
 		bank->pin_base = d->nr_pins;
 		d->nr_pins += bank->nr_pins;
@@ -1836,10 +1836,10 @@ static void gpiodvs_check_init_gpio(struct samsung_pinctrl_drv_data *drvdata,
 		goto out;
 	}
 
-	spin_lock_irqsave(&bank->slock, flags);
+	raw_spin_lock_irqsave(&bank->slock, flags);
 	for (pt = PINCFG_TYPE_FUNC; pt <= PINCFG_TYPE_PUD; pt++)
 		data[pt] = gpiodvs_get_by_type(bank, reg_base, pin_offset, pt);
-	spin_unlock_irqrestore(&bank->slock, flags);
+	raw_spin_unlock_irqrestore(&bank->slock, flags);
 
 	gpiomap_result.init[init_gpio_idx++] =
 		gpiodvs_combine_data(data, PHONE_INIT);
@@ -1876,23 +1876,23 @@ static void gpiodvs_check_sleep_gpio(struct samsung_pinctrl_drv_data *drvdata,
 
 	widths = bank->type->fld_width;
 	if (widths[PINCFG_TYPE_CON_PDN]) {
-		spin_lock_irqsave(&bank->slock, flags);
+		raw_spin_lock_irqsave(&bank->slock, flags);
 		for (pt = PINCFG_TYPE_DAT; pt <= PINCFG_TYPE_PUD_PDN; pt++) {
 			if (sleep_type_mask & BIT(pt))
 				data[pt] = gpiodvs_get_by_type(bank, reg_base,
 						pin_offset, pt);
 		}
-		spin_unlock_irqrestore(&bank->slock, flags);
+		raw_spin_unlock_irqrestore(&bank->slock, flags);
 
 		gpiomap_result.sleep[sleep_gpio_idx++] =
 			gpiodvs_combine_data(data, PHONE_SLEEP);
 	} else {
 		/* Alive part */
-		spin_lock_irqsave(&bank->slock, flags);
+		raw_spin_lock_irqsave(&bank->slock, flags);
 		for (pt = PINCFG_TYPE_FUNC; pt <= PINCFG_TYPE_PUD; pt++)
 			data[pt] = gpiodvs_get_by_type(bank, reg_base,
 					pin_offset, pt);
-		spin_unlock_irqrestore(&bank->slock, flags);
+		raw_spin_unlock_irqrestore(&bank->slock, flags);
 
 		gpiomap_result.sleep[sleep_gpio_idx++] =
 			gpiodvs_combine_data(data, PHONE_INIT);
