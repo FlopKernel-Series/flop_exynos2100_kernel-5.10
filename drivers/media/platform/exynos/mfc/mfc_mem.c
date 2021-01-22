@@ -165,11 +165,9 @@ static int mfc_mem_dma_heap_alloc(struct mfc_dev *dev,
 	case MFCBUF_NORMAL:
 		heapname = "system-uncached";
 		break;
-#if IS_ENABLED(CONFIG_EXYNOS_CONTENT_PATH_PROTECTION)
 	case MFCBUF_DRM:
 		heapname = "vframe-secure";
 		break;
-#endif
 	default:
 		return -EINVAL;
 	}
