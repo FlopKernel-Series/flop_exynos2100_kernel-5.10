@@ -19,6 +19,10 @@
 #include <linux/dma-buf-container.h>
 #endif
 
+#if IS_ENABLED(CONFIG_EXYNOS_CONTENT_PATH_PROTECTION)
+#include <linux/samsung-secure-iova.h>
+#endif
+
 #include "mfc_common.h"
 
 #if IS_ENABLED(CONFIG_MFC_USE_DMA_SKIP_LAZY_UNMAP)
