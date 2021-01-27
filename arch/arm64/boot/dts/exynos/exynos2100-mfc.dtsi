@@ -17,6 +17,7 @@
 		iommus = <&sysmmu_d0_mfc0>, <&sysmmu_d1_mfc0>,
 				<&sysmmu_d0_mfc1>, <&sysmmu_d1_mfc1>;
 		samsung,iommu-group = <&iommu_group_mfc>;
+		samsung,iommu-identity-map = <0x0 0x15e10000 0x10000>;
 		samsung,tzmp;
 
 		/* MFC version */
@@ -143,6 +144,7 @@
 			clocks = <&clock UMUX_CLKCMU_MFC0_MFC0>;
 			iommus = <&sysmmu_d0_mfc0>, <&sysmmu_d1_mfc0>;
 			samsung,iommu-group = <&iommu_group_mfc>;
+			samsung,iommu-identity-map = <0x0 0x15e10000 0x10000>;
 			samsung,tzmp;
 			samsung,imgloader-s2mpu-support;
 
@@ -162,8 +164,8 @@
 			/* vOTF */
 			mfc_votf_base = <0x18700000>;
 			gdc_votf_base = <0x15e10000>;
-			votf_start_offset = <0xf000>;
-			votf_end_offset = <0x10000>;
+			/* votf_start_offset = <0xf000>; */
+			/* votf_end_offset = <0x10000>; */
 			num_default_qos_steps = <9>;
 			num_encoder_qos_steps = <8>;
 			max_mb = <5315425>;
