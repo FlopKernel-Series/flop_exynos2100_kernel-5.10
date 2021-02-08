@@ -11,9 +11,10 @@
 #include <linux/module.h>
 #include <linux/of_address.h>
 #include <linux/of_reserved_mem.h>
-#include <linux/debug_kinfo.h>
 
 #include <soc/samsung/debug-snapshot.h>
+
+#include "../../../../staging/android/debug_kinfo.h"
 
 static int debug_snapshot_debug_kinfo_probe(struct platform_device *pdev)
 {
