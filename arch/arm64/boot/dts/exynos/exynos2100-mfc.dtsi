@@ -54,9 +54,14 @@
 		support_rgb = <1>;
 		support_sbwc = <1>;
 		support_sbwcl = <1>;
+
+		/* SBWC decoder max resolution */
 		sbwc_dec_max_width = <1920>;
 		sbwc_dec_max_height = <1088>;
 		sbwc_dec_max_inst_num = <1>;
+		sbwc_dec_hdr10_off = <1>;
+
+		/* HDR10+ num max window */
 		max_hdr_win = <1>;
 		display_err_type = <2>;
 		/* FW base security ctrl */
