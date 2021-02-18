@@ -202,9 +202,11 @@
 			alloc-ranges = <0x00 0xc0000000 0x40000000>;
 		};
 
-		vfw_heap: vfw_heap {
-			size = <0x400000>;
+		mfc_fw_rmem: mfc_fw_rmem {
+			compatible = "shared-dma-pool";
+			reg = <0x08 0xa2400000 0x800000>;
 			alignment = <0x00 0x10000>;
+			reusable;
 		};
 	};
 };
