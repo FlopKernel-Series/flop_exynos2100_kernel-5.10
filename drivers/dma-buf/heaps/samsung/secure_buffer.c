@@ -13,8 +13,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/arm-smccc.h>
 #include <linux/dma-direct.h>
-
-#include "heap_private.h"
+#include <linux/samsung-dma-heap.h>
 
 #define SECURE_DMA_BASE	0x40000000
 #define SECURE_DMA_END	0xE0000000
@@ -58,7 +57,6 @@ static void secure_iova_free(unsigned long addr, unsigned long size)
 {
 	gen_pool_free(secure_iova_pool, addr, size);
 }
-
 #define SMC_DRM_PPMP_PROT		(0x82002110)
 #define SMC_DRM_PPMP_UNPROT		(0x82002111)
 
