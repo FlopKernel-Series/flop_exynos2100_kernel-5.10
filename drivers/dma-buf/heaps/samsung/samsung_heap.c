@@ -36,6 +36,20 @@ void heap_cache_flush(struct samsung_dma_buffer *buffer)
 	dma_unmap_sgtable(dev, &buffer->sg_table, DMA_FROM_DEVICE, 0);
 }
 
+void heap_sgtable_pages_clean(struct sg_table *sgt)
+{
+	struct sg_page_iter piter;
+	struct page *p;
+	void *vaddr;
+
+	for_each_sgtable_page(sgt, &piter, 0) {
+		p = sg_page_iter_page(&piter);
+		vaddr = kmap_atomic(p);
+		memset(vaddr, 0, PAGE_SIZE);
+		kunmap_atomic(vaddr);
+	}
+}
+
 /*
  * It should be called by physically contiguous buffer.
  */
@@ -244,6 +258,10 @@ static int __init samsung_dma_heap_init(void)
 	if (ret)
 		return ret;
 
+	ret = chunk_dma_heap_init();
+	if (ret)
+		goto err_chunk;
+
 	ret = cma_dma_heap_init();
 	if (ret)
 		goto err_cma;
@@ -262,6 +280,8 @@ err_system:
 err_carveout:
 	cma_dma_heap_exit();
 err_cma:
+	chunk_dma_heap_exit();
+err_chunk:
 	secure_iova_pool_destroy();
 
 	return ret;
@@ -272,7 +292,7 @@ static void __exit samsung_dma_heap_exit(void)
 	system_dma_heap_exit();
 	carveout_dma_heap_exit();
 	cma_dma_heap_exit();
-
+	chunk_dma_heap_exit();
 	secure_iova_pool_destroy();
 }
 
