@@ -17,7 +17,7 @@
 #include <dt-bindings/soc/samsung/exynos_pm_qos.h>
 #include "exynos2100-rmem.dtsi"
 #include "exynos2100-sysmmu.dtsi"
-#include "exynos2100-ion.dtsi"
+#include "exynos2100-dma-heap.dtsi"
 #include "exynos2100-usi.dtsi"
 #include "exynos2100-pm-domains.dtsi"
 #include "exynos2100-pinctrl.dtsi"
