@@ -750,7 +750,8 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 		 * we can extra work corresponding each functions by
 		 * the following function.
 		 */
-		if (exynos->config.is_not_vbus_pad)
+		if (exynos->config.is_not_vbus_pad &&
+				exynos_usbdrd_get_ldo_status())
 			dwc3_exynos_gadget_disconnect_proc(dwc);
 
 		extra_delay = dwc3_check_extra_work(dwc);
