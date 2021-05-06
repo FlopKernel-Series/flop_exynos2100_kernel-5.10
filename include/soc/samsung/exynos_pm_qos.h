@@ -118,10 +118,6 @@ enum exynos_pm_qos_flags_status {
 
 #define EXYNOS_PM_QOS_FLAG_NO_POWER_OFF	(1 << 0)
 
-#define exynos_pm_qos_add_request(arg...)	do {				\
-	exynos_pm_qos_add_request_trace((char *)__func__, __LINE__, ##arg);	\
-} while(0)
-
 struct exynos_pm_qos_request {
 	struct plist_node node;
 	int exynos_pm_qos_class;
@@ -171,6 +167,10 @@ enum exynos_pm_qos_req_action {
 	EXYNOS_PM_QOS_REMOVE_REQ	/* Remove an existing request */
 };
 
+#if IS_ENABLED(CONFIG_EXYNOS_PM_QOS)
+#define exynos_pm_qos_add_request(arg...)		\
+	exynos_pm_qos_add_request_trace((char *)__func__, __LINE__, ##arg);
+
 extern int exynos_pm_qos_update_target(struct exynos_pm_qos_constraints *c, struct plist_node *node,
 		enum exynos_pm_qos_req_action action, int value);
 extern void exynos_pm_qos_add_request_trace(char *func, unsigned int line,
@@ -195,5 +195,9 @@ extern void show_exynos_pm_qos_data(int index);
 extern void exynos_pm_qos_procfs_init(struct proc_dir_entry *parent);
 #else
 static inline void exynos_pm_qos_procfs_init(struct proc_dir_entry *parent) {}
+#define exynos_pm_qos_add_request(arg...)
+#define exynos_pm_qos_remove_request(a)
+#define exynos_pm_qos_update_request(a, b)
 #endif /* !CONFIG_SEC_PM_LOG */
+#endif
 #endif
