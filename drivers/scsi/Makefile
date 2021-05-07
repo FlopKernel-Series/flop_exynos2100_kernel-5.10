@@ -154,6 +154,9 @@ obj-$(CONFIG_SCSI_ENCLOSURE)	+= ses.o
 
 obj-$(CONFIG_SCSI_HISI_SAS) += hisi_sas/
 
+ifdef CONFIG_UFS_SRPMB
+ccflags-y += -I$(srctree)/drivers/scsi/ufs/s5e9840
+endif
 obj-$(CONFIG_UFS_SRPMB)		+= scsi_srpmb.o
 
 # This goes last, so that "real" scsi devices probe earlier

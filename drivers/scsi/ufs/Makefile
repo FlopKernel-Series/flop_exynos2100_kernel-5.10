@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0
 # UFSHCD makefile
 
+ifdef CONFIG_SCSI_UFS_EXYNOS
+ccflags-y += -I$(srctree)/drivers/scsi/ufs/s5e9840
+endif
+
 # The link order is important here. ufshcd-core must initialize
 # before vendor drivers.
 obj-$(CONFIG_SCSI_UFSHCD)		+= ufshcd-core.o
@@ -24,6 +28,6 @@ obj-$(CONFIG_SCSI_UFS_HISI) += ufs-hisi.o
 obj-$(CONFIG_SCSI_UFS_MEDIATEK) += ufs-mediatek.o
 obj-$(CONFIG_SCSI_UFS_TI_J721E) += ti-j721e-ufs.o
 obj-$(CONFIG_SCSI_UFS_EXYNOS) += ufs-exynos-core.o
-ufs-exynos-core-$(CONFIG_SCSI_UFS_EXYNOS) += ufs-exynos.o ufs-exynos-dbg.o ufs-exynos-perf.o ufs-cal-if.o
+ufs-exynos-core-$(CONFIG_SCSI_UFS_EXYNOS) += ufs-exynos.o ufs-exynos-dbg.o ufs-exynos-perf.o s5e9840/ufs-cal-if.o
 ufs-exynos-core-$(CONFIG_SCSI_UFS_EXYNOS_FMP) += ufs-exynos-fmp.o
 ufs-exynos-core-$(CONFIG_SCSI_UFS_EXYNOS_SRPMB) += ufs-exynos-srpmb.o
