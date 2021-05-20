@@ -508,8 +508,8 @@ static void exynos_ufs_set_features(struct ufs_hba *hba)
 	if (of_find_property(np, "fixed-prdt-req_list-ocs", NULL))
 		hba->quirks &= ~(UFSHCD_QUIRK_PRDT_BYTE_GRAN |
 				UFSHCI_QUIRK_BROKEN_REQ_LIST_CLR |
-				UFSHCD_QUIRK_BROKEN_OCS_FATAL_ERROR) |
-				UFSHCI_QUIRK_SKIP_RESET_INTR_AGGR;
+				UFSHCD_QUIRK_BROKEN_OCS_FATAL_ERROR |
+				UFSHCI_QUIRK_SKIP_RESET_INTR_AGGR);
 }
 
 static int exynos_ufs_device_reset(struct ufs_hba *hba)
