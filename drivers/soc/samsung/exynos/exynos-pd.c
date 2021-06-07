@@ -357,11 +357,15 @@ static int exynos_pd_suspend_late(struct device *dev)
 
 	if (IS_ERR(&data->genpd))
 		return 0;
+
 	/* Suspend callback function might be registered if necessary */
 	if (of_property_read_bool(dev->of_node, "pd-always-on")) {
 		data->genpd.flags = 0;
 		dev_info(dev, EXYNOS_PD_PREFIX "    %-9s flag set to 0\n", data->genpd.name);
 	}
+
+	dev->power.must_resume = true;
+
 	return 0;
 }
 
