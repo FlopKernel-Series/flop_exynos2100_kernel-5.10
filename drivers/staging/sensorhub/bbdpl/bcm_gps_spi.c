@@ -1479,22 +1479,19 @@ static const struct spi_device_id bcm_spi_id[] = {
 	{"ssp-spi", 0},
 	{}
 };
+MODULE_DEVICE_TABLE(spi, bcm_spi_id);
 
 #ifdef CONFIG_OF
-static struct of_device_id const match_table[] = {
+static const struct of_device_id match_table[] = {
 	{ .compatible = "ssp,BCM4773",},
 	{},
 };
-MODULE_DEVICE_TABLE(of, match_table);
-#else
-MODULE_DEVICE_TABLE(spi, bcm_spi_id);
 #endif
 
-const struct dev_pm_ops bcm_spi_pm_ops = {
-	SET_SYSTEM_SLEEP_PM_OPS(bcm_spi_suspend, bcm_spi_resume)
+static const struct dev_pm_ops bcm_spi_pm_ops = {
+	.suspend = bcm_spi_suspend,
+	.resume = bcm_spi_resume,
 };
-EXPORT_SYMBOL_GPL(bcm_spi_pm_ops);
-
 
 static struct spi_driver bcm_spi_driver = {
 	.id_table = bcm_spi_id,
@@ -1504,11 +1501,11 @@ static struct spi_driver bcm_spi_driver = {
 	.driver = {
 		.name = "brcm gps spi",
 		.owner = THIS_MODULE,
-		.pm = &bcm_spi_pm_ops,
 		.suppress_bind_attrs = true,
 #ifdef CONFIG_OF
-		.of_match_table = match_table
+		.of_match_table = match_table,
 #endif
+		.pm = &bcm_spi_pm_ops,
 	},
 };
 
