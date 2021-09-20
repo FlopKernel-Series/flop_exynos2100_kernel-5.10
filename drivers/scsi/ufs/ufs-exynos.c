@@ -1520,25 +1520,6 @@ static inline void exynos_ufs_sysfs_exit(struct exynos_ufs *ufs)
 
 static u64 exynos_ufs_dma_mask = DMA_BIT_MASK(32);
 
-static void __ufs_resume_async(struct work_struct *work)
-{
-	struct exynos_ufs *ufs =
-		container_of(work, struct exynos_ufs, resume_work);
-	struct ufs_hba *hba = ufs->hba;
-	int ret;
-
-	/* to block incoming commands prior to completion of resuming */
-	hba->ufshcd_state = UFSHCD_STATE_RESET;
-
-	/* adding delay to guarantee vcc discharge for abnormal wakeup case */
-	if (!ufs->deep_suspended)
-		msleep(8);
-
-	ret = ufshcd_system_resume(hba);
-	if (ret)
-		hba->ufshcd_state = UFSHCD_STATE_ERROR;
-}
-
 static int exynos_ufs_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -1615,9 +1596,6 @@ static int exynos_ufs_probe(struct platform_device *pdev)
 	ufs->h_state = H_DISABLED;
 	ufs->c_state = C_OFF;
 
-	/* async resume */
-	INIT_WORK(&ufs->resume_work, __ufs_resume_async);
-
 	/* go to core driver through the glue driver */
 	ret = ufshcd_pltfrm_init(pdev, &exynos_ufs_ops);
 out:
@@ -1646,51 +1624,6 @@ static int exynos_ufs_remove(struct platform_device *pdev)
 	return 0;
 }
 
-#ifdef CONFIG_PM_SLEEP
-static int exynos_ufs_suspend(struct device *dev)
-{
-	struct ufs_hba *hba = dev_get_drvdata(dev);
-	struct exynos_ufs *ufs = to_exynos_ufs(hba);
-	int ret = 0;
-
-	ufs->deep_suspended = false;
-
-	/* mainly for early wake-up cases */
-	if (work_busy(&ufs->resume_work) && work_pending(&ufs->resume_work))
-		flush_work(&ufs->resume_work);
-
-	ret = ufshcd_system_suspend(hba);
-	if (!ret)
-		hba->ufshcd_state = UFSHCD_STATE_RESET;
-
-	return ret;
-}
-
-static int exynos_ufs_suspend_noirq(struct device *dev)
-{
-	struct ufs_hba *hba = dev_get_drvdata(dev);
-	struct exynos_ufs *ufs = to_exynos_ufs(hba);
-
-	ufs->deep_suspended = true;
-
-	return 0;
-}
-
-static int exynos_ufs_resume(struct device *dev)
-{
-	struct ufs_hba *hba = dev_get_drvdata(dev);
-	struct exynos_ufs *ufs = to_exynos_ufs(hba);
-
-	schedule_work(&ufs->resume_work);
-
-	return 0;
-}
-#else
-#define exynos_ufs_suspend	NULL
-#define exynos_ufs_resume	NULL
-#define exynos_ufs_suspend_noirq	NULL
-#endif /* CONFIG_PM_SLEEP */
-
 static void exynos_ufs_shutdown(struct platform_device *pdev)
 {
 	struct exynos_ufs *ufs = dev_get_platdata(&pdev->dev);
@@ -1703,9 +1636,7 @@ static void exynos_ufs_shutdown(struct platform_device *pdev)
 }
 
 static const struct dev_pm_ops exynos_ufs_dev_pm_ops = {
-	.suspend		= exynos_ufs_suspend,
-	.resume			= exynos_ufs_resume,
-	.suspend_noirq		= exynos_ufs_suspend_noirq,
+	SET_SYSTEM_SLEEP_PM_OPS(ufshcd_system_suspend, ufshcd_system_resume)
 };
 
 static const struct of_device_id exynos_ufs_match[] = {

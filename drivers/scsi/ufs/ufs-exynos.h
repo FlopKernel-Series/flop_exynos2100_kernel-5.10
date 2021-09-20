@@ -155,11 +155,7 @@ struct exynos_ufs {
 	/* sysfs */
 	struct kobject sysfs_kobj;
 
-	/* async resume */
-	struct work_struct resume_work;
-
 	bool skip_flush;
-	bool deep_suspended;
 	unsigned int reset_cnt;
 };
 
