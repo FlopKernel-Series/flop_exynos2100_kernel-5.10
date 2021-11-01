@@ -1471,6 +1471,7 @@ static void exynos_usbdrd_utmi_init(struct exynos_usbdrd_phy *phy_drd)
 	u8 otp_index;
 	u8 i;
 #endif
+
 	pr_info("%s: +++\n", __func__);
 
 	exynos_usbdrd_utmi_phy_isol(&phy_drd->phys[0], 0,
@@ -1631,8 +1632,6 @@ static void exynos_usbdrd_pipe3_tune(struct exynos_usbdrd_phy *phy_drd,
 	struct exynos_usb_tune_param *ss_tune_param = phy_drd->usbphy_sub_info.tune_param;
 	int i;
 
-	dev_info(phy_drd->dev, "%s\n", __func__);
-
 	if (phy_state >= OTG_STATE_A_IDLE) {
 		/* for host mode */
 		for (i = 0; ss_tune_param[i].value != EXYNOS_USB_TUNE_LAST; i++) {
@@ -1656,8 +1655,6 @@ static void exynos_usbdrd_utmi_tune(struct exynos_usbdrd_phy *phy_drd,
 {
 	struct exynos_usb_tune_param *hs_tune_param = phy_drd->usbphy_info.tune_param;
 	int i;
-
-	dev_info(phy_drd->dev, "%s phy_state %d\n", __func__, phy_state);
 
 	if (phy_state >= OTG_STATE_A_IDLE) {
 		/* for host mode */
@@ -1920,9 +1917,6 @@ static struct exynos_usbdrd_phy *exynos_usbdrd_get_struct(void)
 		dev = &pdev->dev;
 		of_node_put(np);
 		if (pdev) {
-			pr_info("%s: get the %s platform_device\n",
-				__func__, pdev->name);
-
 			phy_drd = dev->driver_data;
 			return phy_drd;
 		}
@@ -1981,8 +1975,6 @@ static int exynos_usbdrd_phy_power_off(struct phy *phy)
 int exynos_usbdrd_ldo_manual_control(bool on)
 {
 	struct exynos_usbdrd_phy *phy_drd;
-
-	pr_info("%s ldo = %d\n", __func__, on);
 
 	phy_drd = exynos_usbdrd_get_struct();
 
