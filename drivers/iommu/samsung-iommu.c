@@ -858,6 +858,25 @@ static int samsung_sysmmu_of_xlate(struct device *dev,
 	return ret;
 }
 
+static int samsung_sysmmu_def_domain_type(struct device *dev)
+{
+	struct device_node *np;
+	int ret = 0;
+
+	np = of_parse_phandle(dev->of_node, "samsung,iommu-group", 0);
+	if (!np) {
+		dev_err(dev, "group is not registered\n");
+		return 0;
+	}
+
+	if (of_property_read_bool(np, "samsung,unmanaged-domain"))
+		ret = IOMMU_DOMAIN_UNMANAGED;
+
+	of_node_put(np);
+
+	return ret;
+}
+
 static struct iommu_ops samsung_sysmmu_ops = {
 	.capable		= samsung_sysmmu_capable,
 	.domain_alloc		= samsung_sysmmu_domain_alloc,
@@ -872,6 +891,7 @@ static struct iommu_ops samsung_sysmmu_ops = {
 	.add_device		= samsung_sysmmu_add_device,
 	.remove_device		= samsung_sysmmu_remove_device,
 	.device_group		= samsung_sysmmu_device_group,
+	.def_domain_type	= samsung_sysmmu_def_domain_type,
 	.of_xlate		= samsung_sysmmu_of_xlate,
 	.pgsize_bitmap		= SECT_SIZE | LPAGE_SIZE | SPAGE_SIZE,
 };
