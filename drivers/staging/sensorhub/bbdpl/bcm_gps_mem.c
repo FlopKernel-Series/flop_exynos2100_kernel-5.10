@@ -67,8 +67,8 @@ static const struct bcm_failsafe_data_recordlist g_bcm_failsafe_data_recordlist_
 void bcm_filsafe_reset_CPU(struct bcm_spi_priv *priv)
 {
 	// To reset the CPU you will need to write to the following CMU registers:
-	bcm_reg32Iwrite( priv, 0, 0x404100fc, 0xBCBC600D );  // unlock register
-	bcm_reg32Iwrite( priv, 0, 0x404100e4, 0xfffffffe );    // bit 0 is the CM4 reset, only 6 bits matter but more don't hurts
+	bcm_ireg_write( priv, 0, 0x404100fc, 0xBCBC600D );  // unlock register
+	bcm_ireg_write( priv, 0, 0x404100e4, 0xfffffffe );    // bit 0 is the CM4 reset, only 6 bits matter but more don't hurts
 }
 
 // void FailSafe::WriteToFile(plain_char *strType, GlIntU32 ulAddress, GlIntU16 usSize, GlIntU8* pucData)
@@ -175,7 +175,7 @@ void bcm_failsafe_mem_read(struct bcm_spi_priv *priv)
 			{   
 				unsigned reg_num_size = data_size >= MAX_REG_SIZE ? MAX_REG_SIZE: data_size;
 				reg_num_size &= ~3;  // aligned at 4 bytes because it is registers                           
-				bcm_reg32Iread( priv,0, data_start_addr, regval, (reg_num_size / 4) );
+				bcm_ireg_read( priv,0, data_start_addr, regval, (reg_num_size / 4) );
 				bcm_filsafe_write2log(0, data_start_addr, reg_num_size, (unsigned char *)regval);   
 				data_start_addr += reg_num_size;
 				data_size -= reg_num_size;          
@@ -235,12 +235,12 @@ bool bcm477x_data_dump(void *p)
 	// mdelay(15);
 
 	RegRead( priv,  "HSI_ERROR_STATUS(R) ", HSI_ERROR_STATUS, &regvalc, 1 );
-	bcm_reg32Iread( priv,"HSI_CTRL " ,HSI_CTRL, regval,4 );
-	bcm_reg32Iread( priv,"RNGDMA_RX" ,HSI_RNGDMA_RX_BASE_ADDR, regval,4 );
-	bcm_reg32Iread( priv,"ADDR_OFFS" ,HSI_RNGDMA_RX_SW_ADDR_OFFSET, regval,4 );
-	bcm_reg32Iread( priv,"RNGDMA_TX" ,HSI_RNGDMA_TX_BASE_ADDR, regval,4 );
-	bcm_reg32Iread( priv,"ADDR_OFFS" ,HSI_RNGDMA_TX_SW_ADDR_OFFSET, regval,4 );
-	bcm_reg32Iread( priv,"ADL_ABR  " ,HSI_ADL_ABR_CONTROL    , regval,4 );
+	bcm_ireg_read( priv,"HSI_CTRL " ,HSI_CTRL, regval,4 );
+	bcm_ireg_read( priv,"RNGDMA_RX" ,HSI_RNGDMA_RX_BASE_ADDR, regval,4 );
+	bcm_ireg_read( priv,"ADDR_OFFS" ,HSI_RNGDMA_RX_SW_ADDR_OFFSET, regval,4 );
+	bcm_ireg_read( priv,"RNGDMA_TX" ,HSI_RNGDMA_TX_BASE_ADDR, regval,4 );
+	bcm_ireg_read( priv,"ADDR_OFFS" ,HSI_RNGDMA_TX_SW_ADDR_OFFSET, regval,4 );
+	bcm_ireg_read( priv,"ADL_ABR  " ,HSI_ADL_ABR_CONTROL    , regval,4 );
 #endif     
 
 	delta = bcm_clock_get_ms() - start_time;

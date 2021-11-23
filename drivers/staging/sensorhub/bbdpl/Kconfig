@@ -1,5 +1,5 @@
 config BCM_GPS_SPI_DRIVER
-    bool "SPI"
+    tristate "BRCM GPS SPI driver"
     depends on SPI
     help
         Support for BRCM GPS SPI driver.

@@ -1,19 +1,11 @@
-/*
+/* SPDX-License-Identifier: GPL-2.0
  * Copyright 2015 Broadcom Corporation
  *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License, version 2, as
- * published by the Free Software Foundation (the "GPL").
+ * The Broadcom GPS SPI driver
  *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
- * General Public License for more details.
- *
- * The BBD (Broadcom Bridge Driver)
- *
- * tabstop = 8
  */
+
+#include <linux/miscdevice.h>
 
 #ifndef __BCM_GPS_SPI_H__
 #define __BCM_GPS_SPI_H__
@@ -60,9 +52,15 @@
 #define HSI_F_MOSI_CTRL_PE_MASK    0x40
 
 #define HSI_F_MOSI_CTRL_PZC_SHIFT   0
-#define HSI_F_MOSI_CTRL_PZC_SIZE    (HSI_F_MOSI_CTRL_CNT_SIZE + HSI_F_MOSI_CTRL_SZE_SIZE + HSI_F_MOSI_CTRL_PE_SIZE)
-#define HSI_F_MOSI_CTRL_PZC_MASK    (HSI_F_MOSI_CTRL_CNT_MASK | HSI_F_MOSI_CTRL_SZE_MASK | HSI_F_MOSI_CTRL_PE_MASK )
+#define HSI_F_MOSI_CTRL_PZC_SIZE    (HSI_F_MOSI_CTRL_CNT_SIZE + \
+		HSI_F_MOSI_CTRL_SZE_SIZE + HSI_F_MOSI_CTRL_PE_SIZE)
+#define HSI_F_MOSI_CTRL_PZC_MASK    (HSI_F_MOSI_CTRL_CNT_MASK | \
+		HSI_F_MOSI_CTRL_SZE_MASK | HSI_F_MOSI_CTRL_PE_MASK)
 
+/*
+ * Transport receive buffer size, bytes
+ * #define TRANSPORT_RX_BUFFER_SIZE 6144
+ */
 #define HSI_PZC_MAX_RX_BUFFER      0x10000
 
 #define CONFIG_MEM_CORRUPT_CHECK  4
@@ -72,12 +70,11 @@
 #define DEBUG_TIME_STAT
 #define CONFIG_TRANSFER_STAT
 #define CONFIG_REG_IO 1
-// unsigned long packet_received;
 #define CONFIG_PACKET_RECEIVED (31*1024)
 #define WORK_TYPE_RX 1
 #define WORK_TYPE_TX 2
 
-
+/* TODO: Use proper kernel type */
 struct bcm_spi_strm_protocol  {
 	int  pckt_len;
 	int  fc_len;
@@ -85,7 +82,6 @@ struct bcm_spi_strm_protocol  {
 	unsigned char  ctrl_byte;
 	unsigned short frame_len;
 } __attribute__((__packed__));
-
 
 #ifdef CONFIG_TRANSFER_STAT
 struct bcm_spi_transfer_stat  {
@@ -97,29 +93,34 @@ struct bcm_spi_transfer_stat  {
 	int  len_16K;
 	int  len_32K;
 	int  len_64K;
+	unsigned long len_total;
+	unsigned long len_max;
+	unsigned long len_min;
 } __attribute__((__packed__));
 #endif
 
-
-// v10/proprietary/deliverables/lhe2_dev/fail_safe/fail_safe.cpp & .h
-//   class FailSafe : struct DataRecordList
+/* class FailSafe : struct DataRecordList */
 struct bcm_failsafe_data_recordlist {
-     unsigned long  start_addr;
-     unsigned       size;
-     int            mem_type;
-};     
+	unsigned long start_addr;
+	unsigned int size;
+	int mem_type;
+};
 
-//--------------------------------------------------------------
-//
-//			   Structs
-//
-//--------------------------------------------------------------
 #define BCM_SPI_READ_BUF_SIZE	(16 * PAGE_SIZE)
 #define BCM_SPI_WRITE_BUF_SIZE	(16 * PAGE_SIZE)
 
-// TODO: limit max payload to 254 because of exynos3 bug
-#define MIN_SPI_FRAME_LEN 254
-#define MAX_SPI_FRAME_LEN (BCM_SPI_READ_BUF_SIZE / 4)  // TODO: MAX_SPI_FRAME_LEN = 8K should be less TRANSPORT_RX_BUFFER_SIZE, Now it is 12K (SWGNSSAND-1647)
+/* TODO: limit max payload to 254 because of exynos3 bug */
+#define MAX_SPI_DREG_FRAME_LEN 254
+
+/*
+ * TODO: MAX_SPI_FRAME_LEN = 8K should be less TRANSPORT_RX_BUFFER_SIZE,
+ * Now it is 12K (SWGNSSAND-1647)
+ * #define MAX_SPI_FRAME_LEN (BCM_SPI_READ_BUF_SIZE / 8)
+ *
+ * TODO : hardcoded because of Tizen has PAGE_SIZE == 8K not 4K
+ * as it is expected. Need to confirm.
+ */
+#define MAX_SPI_FRAME_LEN (1024 * 8)
 
 struct bcm_ssi_tx_frame {
 	unsigned char cmd;
@@ -139,6 +140,8 @@ struct bcm_rxtx_work {
 	struct bcm_spi_priv *priv;
 };
 
+struct bbd_device;
+
 struct bcm_spi_priv {
 	struct spi_device *spi;
 
@@ -153,33 +156,33 @@ struct bcm_spi_priv {
 	char _write_buf[BCM_SPI_WRITE_BUF_SIZE];
 	wait_queue_head_t poll_wait;		/* for poll */
 
-		/* GPIO pins */
+	/* GPIO pins */
 	int host_req;
 	int mcu_req;
 	int mcu_resp;
+	int nstandby;
 
-		/* IRQ and its control */
+	/* IRQ and its control */
 	atomic_t irq_enabled;
 	spinlock_t irq_lock;
 
 	/* Work */
-	struct bcm_rxtx_work tx_work;
-	struct bcm_rxtx_work rx_work;
+	struct work_struct rxtx_work;
 	struct workqueue_struct *serial_wq;
 	atomic_t suspending;
 
 	/* SPI tx/rx buf */
-#if CONFIG_MEM_CORRUPT_CHECK    
-    unsigned char *chk_mem_frame_1; 
-#endif    
+#if CONFIG_MEM_CORRUPT_CHECK
+	unsigned char *chk_mem_frame_1;
+#endif
 	struct bcm_ssi_tx_frame *tx_buf;
-#if CONFIG_MEM_CORRUPT_CHECK    
-    unsigned char *chk_mem_frame_2; 
-#endif    
+#if CONFIG_MEM_CORRUPT_CHECK
+	unsigned char *chk_mem_frame_2;
+#endif
 	struct bcm_ssi_rx_frame *rx_buf;
-#if CONFIG_MEM_CORRUPT_CHECK    
-    unsigned char *chk_mem_frame_3; 
-#endif    
+#if CONFIG_MEM_CORRUPT_CHECK
+	unsigned char *chk_mem_frame_3;
+#endif
 
 	/* 4775 SPI tx/rx strm protocol */
 	struct bcm_spi_strm_protocol tx_strm;
@@ -188,26 +191,54 @@ struct bcm_spi_priv {
 #ifdef CONFIG_TRANSFER_STAT
 	struct bcm_spi_transfer_stat trans_stat[2];
 #endif
+	struct pinctrl *ts_pinctrl;
+	struct pinctrl_state *gpio_state_active;
+	struct pinctrl_state *gpio_state_suspend;
 
-	struct wakeup_source *bcm_wake_lock;
+	/* Overrun counter */
+	unsigned long skip_count;
+	unsigned long last_tick;
+
+	/* Suspend/Resume semaphore */
+	int ssi_pm_semaphore;
+
+	bool irq_wakeup_enabled;
 
 	/* To make sure  that interface is detected on chip side !=0 */
 	unsigned long packet_received;
+
+	/*
+	 * Calculating TX transfer failure operation in bus driver,
+	 * reset in bcm_ssi_open()
+	 */
+	int ssi_tx_fail;
+	/* Calculating TX pzc retries, reset in bcm_ssi_open() */
+	int ssi_tx_pzc_retries;
+	/* Calculating TX pzc retry delays, reset in bcm_ssi_open() */
+	int ssi_tx_pzc_retry_delays;
+
+	/* Should be more MAX_SPI_FRAME_LEN. See below */
+	unsigned long rx_buffer_avail_bytes; // = HSI_PZC_MAX_RX_BUFFER;
+
+	struct bbd_device *bbd;
 };
+
+/*
+ * bbd_rpc_lh.c
+ */
+void bcm_on_packet_received(void *_priv, unsigned char *data, unsigned int size);
 
 /*
  * bcm_gps_regs.cpp
  */
-int bcm477x_rpc_get_version(void *prv, char *id);
-int RegWrite( struct bcm_spi_priv *priv, char *id, unsigned char cmdRegOffset, unsigned char *cmdRegData,  unsigned char cmdByteNum  );
-int RegRead( struct bcm_spi_priv *priv, char *id, unsigned char cmdRegOffset, unsigned char *cmdRegData,  unsigned char cmdByteNum  );
-int bcm_reg32Iwrite( struct bcm_spi_priv *priv, char *id, unsigned regaddr, unsigned regval );
-int bcm_reg32Iread( struct bcm_spi_priv *priv, char *id, unsigned regaddr, unsigned *regval, int n );
-
-/*
- * bcm_gps_mem.cpp
- */
-bool bcm477x_data_dump(void *);
+int bcm_dreg_write(struct bcm_spi_priv *priv, char *id, u8 offset, u8 *buf,
+	  u8 size);
+int bcm_dreg_read(struct bcm_spi_priv *priv, char *id, u8 offset, u8 *buf,
+	  u8 size);
+int bcm_ireg_write(struct bcm_spi_priv *priv, char *id, unsigned int regaddr,
+		unsigned int regval);
+int bcm_ireg_read(struct bcm_spi_priv *priv, char *id, unsigned int regaddr,
+		unsigned int *regval, int n);
 
 /*
  * bcm_gps_spi.cpp

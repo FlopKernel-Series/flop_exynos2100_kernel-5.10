@@ -1,18 +1,8 @@
-/*
- * Copyright 2015 Broadcom Corporation
+/* SPDX-License-Identifier: GPL-2.0
+ * Copyright 2014 Broadcom Corporation
  *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License, version 2, as
- * published by the Free Software Foundation (the "GPL").
+ * The BBD (Broadcom Bridge Driver)
  *
- * This program is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
- * General Public License for more details.
- *
- * Sensor RPC handler for 4773/4774
- *
- * tabstop = 8
  */
 
 #ifdef __KERNEL__
@@ -22,12 +12,14 @@
 #include <linux/types.h>
 #include <linux/bug.h>
 #include <linux/printk.h>
+
 #include "bbd.h"
-// function to inject sensor data into SHMD
-ssize_t bbd_sensor_write(const char *buf, unsigned int size);
-void bcm_on_packet_received(void *_priv, unsigned char *data, size_t size);
+#include "bcm_gps_spi.h"
+/* function to inject sensor data into SHMD */
+ssize_t bbd_sensor_write(struct bbd_device *bbd, const char *buf, unsigned int size);
+void bcm_on_packet_received(void *_priv, unsigned char *data, unsigned int size);
 #else
-//self-test with built-in main()
+/* self-test with built-in main() */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
@@ -40,7 +32,7 @@ void bcm_on_packet_received(void *_priv, unsigned char *data, size_t size);
 		if (x) \
 			printf("error in %s:%d\n", __func__, __LINE__); \
 	} while (0)
-ssize_t bbd_sensor_write(const unsigned char *buf, size_t size)
+ssize_t bbd_sensor_write(void *bbd, const unsigned char *buf, size_t size)
 {
 	int i = 0;
 
@@ -51,6 +43,7 @@ ssize_t bbd_sensor_write(const unsigned char *buf, size_t size)
 	return size;
 }
 #endif
+
 /*
  * ***************** CUSTOMIZATION FILE ********************
  * This file can be edited for your project,
@@ -247,13 +240,14 @@ static const unsigned char crc_table[] = {
 	0x5d, 0x10, 0xc7, 0x8a, 0x24, 0x69, 0xbe, 0xf3, 0xaf, 0xe2, 0x35, 0x78, 0xd6, 0x9b, 0x4c, 0x01,
 	0xf4, 0xb9, 0x6e, 0x23, 0x8d, 0xc0, 0x17, 0x5a, 0x06, 0x4b, 0x9c, 0xd1, 0x7f, 0x32, 0xe5, 0xa8
 };
+
 /**
  * crc_calc from GlUtlCrc::GlUtlCrcCalc
  *
  *
  */
-// update with new data byte and get result
-static inline unsigned char crc_calc(unsigned char *m_ucCrcState, unsigned char ucData)
+static inline unsigned char crc_calc(
+		unsigned char *m_ucCrcState, unsigned char ucData)
 {
 	*m_ucCrcState = crc_table[*m_ucCrcState ^ ucData];
 	return *m_ucCrcState;
@@ -263,7 +257,9 @@ static inline unsigned char crc_calc(unsigned char *m_ucCrcState, unsigned char 
  * crc_calc_many - from GlUtlCrc::GlUtlCrcCalc
  *
  */
-static unsigned char crc_calc_many(unsigned char *m_ucCrcState, const unsigned char *pucData, unsigned short usLen)
+static unsigned char crc_calc_many(
+		unsigned char *m_ucCrcState,
+		const unsigned char *pucData, unsigned short usLen)
 {
 	while (usLen--)
 		*m_ucCrcState =  crc_table[*m_ucCrcState ^ (*pucData++)];
@@ -275,28 +271,30 @@ static unsigned char crc_calc_many(unsigned char *m_ucCrcState, const unsigned c
  * BbdBridge_OnRpcReceived - copied from RpcEngine::OnRpcReceived
  *
  */
-static int BbdBridge_OnRpcReceived(unsigned short usRpcId, unsigned char *pRpcPayload, unsigned short usRpcLen)
+static int BbdBridge_OnRpcReceived(unsigned short usRpcId,
+		unsigned char *pRpcPayload, unsigned short usRpcLen, void *priv)
 {
 	if (usRpcId == RPC_DEFINITION(IRpcSensorResponse, Data)) {
+		struct bcm_spi_priv *bcm_priv = (struct bcm_spi_priv *)priv;
 		/* Read 2 byte size */
 		ssize_t result = 0;
 		unsigned short size = *pRpcPayload++;
 
 		size |= *pRpcPayload++ << 8;
-		result = bbd_sensor_write(pRpcPayload, size);
-
+		result = bbd_sensor_write(bcm_priv->bbd, pRpcPayload, size);
 		if (size != usRpcLen - 2 || (short) result != size)
 			pr_err("%s: size error(%d)", __func__, size);
-
 		return 1;
 	}
 	return 0;
 }
+
 /*
  * BbdBridge_CheckPacketSanity - copied from RpcEngine::OnPacketReceived
  *
  */
-static bool BbdBridge_CheckPacketSanity(unsigned char *pucData, unsigned short usSize)
+static bool BbdBridge_CheckPacketSanity(
+		unsigned char *pucData, unsigned short usSize)
 {
 	long lSize = (long) usSize;
 
@@ -321,13 +319,18 @@ static bool BbdBridge_CheckPacketSanity(unsigned char *pucData, unsigned short u
 	}
 	return lSize == 0;
 }
+
 /*
  * RpcEngine_OnPacketReceived - copied from RpcEngine::OnPacketReceived
  *
  */
-static int BbdBridge_OnPacketReceived(unsigned char *pucData, unsigned short usSize)
+static int BbdBridge_OnPacketReceived(unsigned char *pucData,
+		unsigned short usSize, void *priv)
 {
 	int sensor = 0, gnss = 0;
+#ifdef DEBUG_1HZ_STAT
+			struct bcm_spi_priv *bcm_priv = (struct bcm_spi_priv *)priv;
+#endif
 
 	if (BbdBridge_CheckPacketSanity(pucData, usSize)) {
 		long lSize = (long)usSize;
@@ -351,26 +354,30 @@ static int BbdBridge_OnPacketReceived(unsigned char *pucData, unsigned short usS
 				usRpcLen <<= 8;
 				usRpcLen |= *pucData++; lSize--;
 			}
-			if (BbdBridge_OnRpcReceived(usRpcId, pucData, usRpcLen))
+			if (BbdBridge_OnRpcReceived(usRpcId, pucData, usRpcLen, priv))
 				sensor++;
 			else
 				gnss++;
 #ifdef DEBUG_1HZ_STAT
-			bbd_update_stat(STAT_RX_RPC, usRpcLen+pucData-pucDataOrg);
+			bbd_update_stat(bcm_priv->bbd, STAT_RX_RPC,
+					usRpcLen + pucData - pucDataOrg);
 #endif
 			pucData += usRpcLen;
 			lSize -= usRpcLen;
 		}
 	} else {
-		pr_err("[SSPBBD] BbdBridge_CheckPacketSanity check fail\n");
+		pr_err("BbdBridge_CheckPacketSanity check fail\n");
 	}
-	//pr_info("[SSPBBD]: %s sensor:%d, gnss:%d\n", __func__, sensor, gnss);
 	return (sensor > 0);
 }
 
 static bool TransportLayer_PacketReceived(void *priv)
 {
 	unsigned char ucCrc = 0;
+#ifdef DEBUG_1HZ_STAT
+	struct bcm_spi_priv *bcm_priv = (struct bcm_spi_priv *)priv;
+#endif
+
 	/* minimum is seqId, payload size, flags, and Crc */
 	if (m_uiRxLen >= 4) {
 		/* compute CRC */
@@ -390,7 +397,7 @@ static bool TransportLayer_PacketReceived(void *priv)
 		return false;
 	}
 #ifdef DEBUG_1HZ_STAT
-	bbd_update_stat(STAT_RX_TL, m_uiRxLen);
+	bbd_update_stat(bcm_priv->bbd, STAT_RX_TL, m_uiRxLen);
 #endif
 	/* passed CRC check */
 	{
@@ -548,7 +555,7 @@ static bool TransportLayer_PacketReceived(void *priv)
 				if (bProcessPacket) {
 					if (bInternalPacket) {
 						bcm_on_packet_received(priv, m_aucRxEscapedBuf, m_uiEscLen);
-					} else if (!BbdBridge_OnPacketReceived(pucData, usLen)) {
+					} else if (!BbdBridge_OnPacketReceived(pucData, usLen, priv)) {
 						/* everything good, notify upper layer that we have
 						 * the payload of a packet available
 						 *  In case of sensor data, we don't want send it to lhd!
@@ -573,7 +580,8 @@ static bool TransportLayer_PacketReceived(void *priv)
  *
  */
 void bbd_parse_asic_data(unsigned char *pucData, unsigned short usLen,
-		void (*to_gpsd)(unsigned char *packet, unsigned short len, void *priv), void *priv)
+		void (*to_gpsd)(unsigned char *packet, unsigned short len, void *priv),
+		void *priv)
 {
 	unsigned short usIdx = 0;
 

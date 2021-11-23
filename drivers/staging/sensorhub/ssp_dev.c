@@ -407,7 +407,7 @@ out:
 	return iRet;
 }
 
-static bbd_callbacks ssp_bbd_callbacks = {
+static struct bbd_callbacks ssp_bbd_callbacks = {
 	.on_packet	   = callback_bbd_on_packet,
 	.on_packet_alarm = callback_bbd_on_packet_alarm,
 	.on_control	  = callback_bbd_on_control,
