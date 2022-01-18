@@ -1697,6 +1697,7 @@ static int dwc3_exynos_runtime_suspend(struct device *dev)
 	spin_lock_irqsave(&dwc->lock, flags);
 	if (pm_runtime_suspended(dev)) {
 		dev_info(dev, "%s, already suspended\n", __func__);
+		spin_unlock_irqrestore(&dwc->lock, flags);
 		return 0;
 	}
 
