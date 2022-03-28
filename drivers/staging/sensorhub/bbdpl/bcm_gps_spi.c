@@ -1326,17 +1326,6 @@ static int bcm_spi_probe(struct spi_device *spi)
 		goto free_mem;
 	}
 
-	/* Request IRQ */
-	ret = request_irq(spi->irq, bcm_irq_handler, IRQF_TRIGGER_HIGH, "ttyBCM", priv);
-	if (ret) {
-		pr_err("[SSPBBD]: Failed to register BCM477x SPI TTY IRQ %d.\n", spi->irq);
-		goto free_wq;
-	}
-
-	disable_irq(spi->irq);
-
-	pr_notice("[SSPBBD]: Probe OK. ssp-host-req=%d, irq=%d, priv=0x%pK\n", host_req, spi->irq, priv);
-
 	/* Register misc device */
 	priv->misc.minor = MISC_DYNAMIC_MINOR;
 	priv->misc.name = "ttyBCM";
@@ -1345,7 +1334,7 @@ static int bcm_spi_probe(struct spi_device *spi)
 	ret = misc_register(&priv->misc);
 	if (ret) {
 		pr_err("[SSPBBD]: Failed to register bcm_gps_spi's misc dev. err=%d\n", ret);
-		goto free_irq;
+		goto free_wq;
 	}
 
 	/* Set driver data */
@@ -1383,11 +1372,18 @@ static int bcm_spi_probe(struct spi_device *spi)
 	/* Init BBD & SSP */
 	bbd_init(&spi->dev);
 
+	/* Request IRQ */
+	ret = request_irq(spi->irq, bcm_irq_handler, IRQF_TRIGGER_HIGH, "ttyBCM", priv);
+	if (ret) {
+		pr_err("[SSPBBD]: Failed to register BCM477x SPI TTY IRQ %d.\n", spi->irq);
+		goto free_wq;
+	}
+	disable_irq(spi->irq);
+
+	pr_notice("[SSPBBD]: Probe OK. ssp-host-req=%d, irq=%d, priv=0x%pK\n", host_req, spi->irq, priv);
+
 	return 0;
 
-free_irq:
-	if (spi->irq)
-		free_irq(spi->irq, priv);
 free_wq:
 	if (priv->serial_wq) {
 		// SWGNSSAND-1735 : flush_workqueue(priv->serial_wq);
