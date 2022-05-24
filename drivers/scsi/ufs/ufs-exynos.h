@@ -157,6 +157,9 @@ struct exynos_ufs {
 
 	bool skip_flush;
 	unsigned int reset_cnt;
+
+	/* auto hibern8 */
+	u32 ah8_ahit;
 };
 
 static inline struct exynos_ufs *to_exynos_ufs(struct ufs_hba *hba)
