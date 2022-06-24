@@ -755,8 +755,6 @@ static int exynos_ufs_link_startup_notify(struct ufs_hba *hba,
 		hci_writel(&ufs->handle, DFES_ERR_EN | DFES_DEF_N_ERRS, HCI_ERROR_EN_N_LAYER);
 		hci_writel(&ufs->handle, DFES_ERR_EN | DFES_DEF_T_ERRS, HCI_ERROR_EN_T_LAYER);
 
-		ufs->mclk_rate = clk_get_rate(ufs->clk_unipro);
-
 		/* cal */
 		p->mclk_rate = ufs->mclk_rate;
 		p->available_lane = ufs->num_rx_lanes;
