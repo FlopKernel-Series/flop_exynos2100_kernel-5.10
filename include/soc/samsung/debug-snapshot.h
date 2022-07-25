@@ -55,8 +55,10 @@ extern int dbg_snapshot_kick_watchdog(void);
 extern unsigned int dbg_snapshot_get_val_offset(unsigned int offset);
 extern void dbg_snapshot_set_val_offset(unsigned int val, unsigned int offset);
 extern void register_dump_one_task_notifier(struct notifier_block *nb);
-extern void dbg_snapshot_register_wdt_ops(void *start, void *expire, void *stop);
-extern void dbg_snapshot_register_debug_ops(void *halt, void *arraydump, void *scandump);
+extern void dbg_snapshot_register_wdt_ops(int (*start)(bool, int, int),
+					  int (*expire)(unsigned int, int), int (*stop)(int));
+extern void dbg_snapshot_register_debug_ops(int (*halt)(void), int (*arraydump)(void),
+					    int (*scandump)(void));
 
 /* debug-snapshot-log functions */
 extern int dbg_snapshot_get_freq_idx(const char *name);
@@ -309,6 +311,6 @@ struct dbg_snapshot_helper_ops {
 	int (*stop_watchdog)(int);
 	int (*stop_all_cpus)(void);
 	int (*run_arraydump)(void);
-	void (*run_scandump_mode)(void);
+	int (*run_scandump_mode)(void);
 };
 #endif

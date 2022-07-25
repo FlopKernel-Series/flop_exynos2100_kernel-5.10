@@ -45,15 +45,17 @@ static int dbgsel_sw = -1;
 
 #define DONE_ARRYDUMP 0xADADADAD
 
-void adv_tracer_s2d_scandump(void)
+int adv_tracer_s2d_scandump(void)
 {
 	if (!pmu_burnin_ctrl || (sel_scanmode < 0) || (dbgsel_sw < 0)) {
 		dev_err(plugin_s2d.dev, "pmu offset no data\n");
-		return;
+		return -1;
 	}
 	exynos_pmu_update(pmu_burnin_ctrl, BIT(sel_scanmode), BIT(sel_scanmode));
 	dev_info(plugin_s2d.dev, "enter scandump mode!\n");
 	exynos_pmu_update(pmu_burnin_ctrl, BIT(dbgsel_sw), BIT(dbgsel_sw));
+
+	return 0;
 }
 
 int adv_tracer_s2d_arraydump(void)
@@ -233,8 +235,8 @@ static int adv_tracer_s2d_probe(struct platform_device *pdev)
 	}
 
 	dbg_snapshot_register_debug_ops(NULL,
-			(void *)adv_tracer_s2d_arraydump,
-			(void *)adv_tracer_s2d_scandump);
+					adv_tracer_s2d_arraydump,
+					adv_tracer_s2d_scandump);
 
 	dev_info(&pdev->dev, "%s successful.\n", __func__);
 	return 0;
