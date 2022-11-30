@@ -22,6 +22,7 @@
 #include <linux/of_gpio.h>
 #include <linux/pm_runtime.h>
 #include <linux/dma-mapping.h>
+#include <linux/dma-map-ops.h>
 #include <linux/iommu.h>
 #include <linux/firmware.h>
 #include <linux/regmap.h>
@@ -3696,6 +3697,7 @@ static int samsung_abox_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	dma_set_mask_and_coherent(dev, DMA_BIT_MASK(36));
+	set_dma_ops(dev, NULL); /* ABOX driver use manual iommu mapping */
 	platform_set_drvdata(pdev, data);
 	data->dev = dev;
 	p_abox_data = data;
@@ -3765,23 +3767,31 @@ static int samsung_abox_probe(struct platform_device *pdev)
 		return PTR_ERR(data->timer_base);
 
 	data->iommu_domain = iommu_get_domain_for_dev(dev);
-	if (IS_ERR(data->iommu_domain)) {
+	if (!data->iommu_domain) {
 		abox_err(dev, "Unable to get iommu domain\n");
-		return PTR_ERR(data->iommu_domain);
+		return -EPROBE_DEFER;
 	}
 
 	if (!abox_rmem) {
 		np_tmp = of_parse_phandle(np, "memory-region", 0);
-		if (!np_tmp)
-			return -ENODEV;
-		abox_rmem = of_reserved_mem_lookup(np_tmp);
+		if (np_tmp)
+			abox_rmem = of_reserved_mem_lookup(np_tmp);
 	}
-	if (!abox_rmem) {
-		abox_err(dev, "%s: no memory\n", "dram firmware");
-		return -ENOMEM;
+
+	if (abox_rmem) {
+		data->dram_phys = abox_rmem->base;
+		data->dram_base = rmem_vmap(abox_rmem);
+		abox_info(dev, "%s(%#x) alloc: rmem\n", "dram firmware", DRAM_FIRMWARE_SIZE);
+	} else {
+		data->dram_base = dmam_alloc_coherent(dev, DRAM_FIRMWARE_SIZE,
+				&data->dram_phys, GFP_KERNEL);
+		if (!data->dram_base) {
+			dev_err(dev, "%s: no memory\n", "dram firmware");
+			return -ENOMEM;
+		}
+		abox_info(dev, "%s(%#x) alloc: dmam_alloc_coherent\n", "dram firmware", DRAM_FIRMWARE_SIZE);
 	}
-	data->dram_phys = abox_rmem->base;
-	data->dram_base = rmem_vmap(abox_rmem);
+
 	abox_info(dev, "%s(%#x) alloc\n", "dram firmware", DRAM_FIRMWARE_SIZE);
 	abox_iommu_map(dev, IOVA_DRAM_FIRMWARE, data->dram_phys,
 			DRAM_FIRMWARE_SIZE, data->dram_base);
@@ -3823,8 +3833,10 @@ static int samsung_abox_probe(struct platform_device *pdev)
 		return PTR_ERR(data->clk_pll);
 
 	data->clk_pll1 = devm_clk_get_and_prepare(pdev, "pll1");
-	if (IS_ERR(data->clk_pll1))
-		return PTR_ERR(data->clk_pll1);
+	if (IS_ERR(data->clk_pll1)) {
+		data->clk_pll1 = NULL;
+		dev_info(dev, "failed to get pll1\n");
+	}
 
 	data->clk_audif = devm_clk_get_and_prepare(pdev, "audif");
 	if (IS_ERR(data->clk_audif))
@@ -3849,7 +3861,6 @@ static int samsung_abox_probe(struct platform_device *pdev)
 	data->clk_cnt = devm_clk_get_and_prepare(pdev, "cnt");
 	if (IS_ERR(data->clk_cnt))
 		data->clk_cnt = NULL;
-
 
 	ret = of_samsung_property_read_u32(dev, np, "uaif-max-div",
 			&data->uaif_max_div);
@@ -3921,11 +3932,11 @@ static int samsung_abox_probe(struct platform_device *pdev)
 
 	ret = abox_probe_sram_vts(data);
 	if (ret < 0)
-		return ret;
+		dev_info(dev, "failed to set sram vts: %d\n", ret);
 
 	ret = abox_probe_pcmc(data);
 	if (ret < 0)
-		return ret;
+		dev_info(dev, "failed to set pcmc: %d\n", ret);
 
 	abox_proc_probe();
 	abox_shm_init(data->shm_addr, data->shm_size);
