@@ -1,15 +1,23 @@
+// SPDX-License-Identifier: GPL-2.0
 /*
  * Samsung EXYNOS SoC series USB DRD PHY driver
  *
  * Phy provider for USB 3.0 DRD controller on Exynos SoC series
  *
- * Copyright (C) 2014 Samsung Electronics Co., Ltd.
+ * Copyright (c) 2021 Samsung Electronics Co., Ltd.
+ *        http://www.samsung.com
+ *
  * Author: Vivek Gautam <gautam.vivek@samsung.com>
  *	   Minho Lee <minho55.lee@samsung.com>
  *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 as
- * published by the Free Software Foundation.
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2  of
+ * the License as published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  */
 
 #include <linux/clk.h>
@@ -39,7 +47,7 @@
 #include "phy-exynos-usbdrd.h"
 //#include "phy-exynos-debug.h"
 
-//#include <soc/samsung/exynos-cpupm.h>
+#include <soc/samsung/exynos-cpupm.h>
 
 static void __iomem *usbdp_combo_phy_reg;
 void __iomem *phycon_base_addr;
@@ -271,34 +279,6 @@ exit:
 static DEVICE_ATTR(phy_tune, S_IWUSR | S_IRUSR | S_IRGRP,
 	exynos_usbdrd_phy_tune_show, exynos_usbdrd_phy_tune_store);
 
-static ssize_t reverse_phy_port_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	struct exynos_usbdrd_phy *phy_drd = dev_get_drvdata(dev);
-	int ret = 0;
-
-	ret = snprintf(buf, PAGE_SIZE, "%d\n", phy_drd->reverse_phy_port);
-
-	return ret;
-}
-
-static ssize_t reverse_phy_port_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t n)
-{
-	struct exynos_usbdrd_phy *phy_drd = dev_get_drvdata(dev);
-	int ret = 0, value = 0;
-
-	ret = kstrtoint(buf, 0, &value);
-	if (ret != 0)
-		return -EINVAL;
-
-	phy_drd->reverse_phy_port = !!value;
-
-	return n;
-}
-
-static DEVICE_ATTR_RW(reverse_phy_port);
-
 static int exynos_usbdrd_clk_prepare(struct exynos_usbdrd_phy *phy_drd)
 {
 	int i;
@@ -514,6 +494,9 @@ static int exynos_usbdrd_phyclk_get(struct exynos_usbdrd_phy *phy_drd)
 		dev_err(dev, "%s couldn't get ref_clk", __func__);
 		return -EINVAL;
 	}
+
+	devm_kfree(dev, phyclk_ids);
+	devm_kfree(dev, clk_ids);
 
 	return 0;
 
@@ -1397,6 +1380,11 @@ static void exynos_usbdrd_utmi_exit(struct exynos_usbdrd_phy *phy_drd)
 	phy_exynos_usbdp_g2_v4_disable(&phy_drd->usbphy_sub_info);
 
 	exynos_usbdrd_clk_disable(phy_drd, false);
+
+	exynos_usbdrd_utmi_phy_isol(&phy_drd->phys[0], 1,
+				    phy_drd->phys[0].pmu_mask);
+	exynos_usbdrd_pipe3_phy_isol(&phy_drd->phys[1], 1,
+				     phy_drd->phys[1].pmu_mask);
 }
 
 static int exynos_usbdrd_phy_exit(struct phy *phy)
@@ -1410,10 +1398,32 @@ static int exynos_usbdrd_phy_exit(struct phy *phy)
 	return 0;
 }
 
+#if IS_ENABLED(CONFIG_ERD_CHECK_CTYPE_SIDE)
+extern int usbpd_manager_get_side_check(void);
+#endif
+
 static void exynos_usbdrd_pipe3_init(struct exynos_usbdrd_phy *phy_drd)
 {
-	int value, ret;
+	int value;
 
+#if IS_ENABLED(CONFIG_ERD_CHECK_CTYPE_SIDE)
+	/* USE external function to check typec side */
+	value = usbpd_manager_get_side_check();
+	if (value == 1)
+		phy_drd->usbphy_info.used_phy_port =
+			phy_drd->usbphy_sub_info.used_phy_port = 0;
+	else if (value == 2)
+		phy_drd->usbphy_info.used_phy_port =
+			phy_drd->usbphy_sub_info.used_phy_port = 1;
+	else {
+		dev_err(phy_drd->dev, "Unexpected USB Typec side\n");
+		phy_drd->usbphy_info.used_phy_port =
+			phy_drd->usbphy_sub_info.used_phy_port = 0;
+	}
+
+	dev_info(phy_drd->dev, "%s: phy port[%d]\n", __func__,
+					phy_drd->usbphy_info.used_phy_port);
+#else
 	if (gpio_is_valid(phy_drd->phy_port)) {
 		if (phy_drd->reverse_phy_port)
 			value = !gpio_get_value(phy_drd->phy_port);
@@ -1429,9 +1439,8 @@ static void exynos_usbdrd_pipe3_init(struct exynos_usbdrd_phy *phy_drd)
 		if (gpio_is_valid(phy_drd->phy_port)) {
 			dev_err(phy_drd->dev, "PHY CON Selection OK\n");
 
-			ret = gpio_request(phy_drd->phy_port, "PHY_CON");
-			if (ret)
-				dev_err(phy_drd->dev, "fail to request gpio %s:%d\n", "PHY_CON", ret);
+			if (gpio_request(phy_drd->phy_port, "PHY_CON"))
+				dev_err(phy_drd->dev, "fail to request gpio %s\n", "PHY_CON");
 			else
 				gpio_direction_input(phy_drd->phy_port);
 
@@ -1446,10 +1455,11 @@ static void exynos_usbdrd_pipe3_init(struct exynos_usbdrd_phy *phy_drd)
 			dev_err(phy_drd->dev, "non-DT: PHY CON Selection\n");
 		}
 	}
+#endif
 
 	/* Fill USBDP Combo phy init */
 	phy_exynos_usb_v3p1_g2_pma_ready(&phy_drd->usbphy_info);
-	ret = phy_exynos_usbdp_g2_v4_enable(&phy_drd->usbphy_sub_info);
+	phy_exynos_usbdp_g2_v4_enable(&phy_drd->usbphy_sub_info);
 }
 
 static void exynos_usbdrd_utmi_init(struct exynos_usbdrd_phy *phy_drd)
@@ -1463,6 +1473,11 @@ static void exynos_usbdrd_utmi_init(struct exynos_usbdrd_phy *phy_drd)
 #endif
 	pr_info("%s: +++\n", __func__);
 
+	exynos_usbdrd_utmi_phy_isol(&phy_drd->phys[0], 0,
+				    phy_drd->phys[0].pmu_mask);
+	exynos_usbdrd_pipe3_phy_isol(&phy_drd->phys[1], 0,
+				     phy_drd->phys[1].pmu_mask);
+
 	ret = exynos_usbdrd_clk_enable(phy_drd, false);
 	if (ret) {
 		dev_err(phy_drd->dev, "%s: Failed to enable clk\n", __func__);
@@ -1470,7 +1485,14 @@ static void exynos_usbdrd_utmi_init(struct exynos_usbdrd_phy *phy_drd)
 	}
 
 	phy_exynos_usb_v3p1_enable(&phy_drd->usbphy_info);
+#if defined(CONFIG_OTG_CDP_SUPPORT)
+	if (phy_drd->cdp_check == 1) { /* We check CDP in only Host mode */
+		ret = phy_exynos_usb3p1_bc_operate_cdp(&phy_drd->usbphy_info);
+		if (ret)
+			pr_info("%s : This device supports bc1.2\n", __func__);
 
+	}
+#endif
 	phy_exynos_usb_v3p1_pipe_ovrd(&phy_drd->usbphy_info);
 
 	phy_exynos_usb3p1_set_fsv_out_en(&phy_drd->usbphy_info, 0);
@@ -1635,7 +1657,7 @@ static void exynos_usbdrd_utmi_tune(struct exynos_usbdrd_phy *phy_drd,
 	struct exynos_usb_tune_param *hs_tune_param = phy_drd->usbphy_info.tune_param;
 	int i;
 
-	dev_info(phy_drd->dev, "%s\n", __func__);
+	dev_info(phy_drd->dev, "%s phy_state %d\n", __func__, phy_state);
 
 	if (phy_state >= OTG_STATE_A_IDLE) {
 		/* for host mode */
@@ -1721,8 +1743,13 @@ void exynos_usbdrd_phy_conn(struct phy *phy, int is_conn)
 	/* ldo control is moved to power sw */
 	if (is_conn) {
 		if (phy_drd->is_conn == 0) {
+			dev_info(phy_drd->dev, "USB PHY isolation clear(ON)\n");
+			exynos_usbdrd_utmi_phy_isol(inst, 0, inst->pmu_mask);
+			exynos_usbdrd_pipe3_phy_isol(inst, 0, inst->pmu_mask);
+
 			dev_info(phy_drd->dev, "USB PHY Conn Set\n");
 			phy_drd->is_conn = 1;
+
 		} else
 			dev_info(phy_drd->dev, "USB PHY Conn already Setted!!\n");
 
@@ -1730,6 +1757,11 @@ void exynos_usbdrd_phy_conn(struct phy *phy, int is_conn)
 		if (phy_drd->is_conn == 1) {
 			dev_info(phy_drd->dev, "USB PHY Conn Clear\n");
 			phy_drd->is_conn = 0;
+
+			dev_info(phy_drd->dev, "USB PHY isolation set(OFF)\n");
+			exynos_usbdrd_utmi_phy_isol(inst, 1, inst->pmu_mask);
+			exynos_usbdrd_pipe3_phy_isol(inst, 1, inst->pmu_mask);
+
 		} else
 			dev_info(phy_drd->dev, "USB PHY Conn already cleared!!\n");
 	}
@@ -1822,9 +1854,24 @@ int exynos_usbdrd_phy_set(struct phy *phy, int option, void *info)
 }
 EXPORT_SYMBOL_GPL(exynos_usbdrd_phy_set);
 
+#if defined(CONFIG_OTG_CDP_SUPPORT)
+int exynos_usbdrd_cdp_set(struct phy *phy, int val)
+{
+	struct phy_usb_instance *inst = phy_get_drvdata(phy);
+	struct exynos_usbdrd_phy *phy_drd = to_usbdrd_phy(inst);
+
+	dev_dbg(phy_drd->dev, "Set CDP check flag to %d\n", val);
+	phy_drd->cdp_check = val;
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(exynos_usbdrd_cdp_set);
+#endif
+
 static int exynos_usbdrd_phy_power_on(struct phy *phy)
 {
-	int ret;
+	int ret = 0;
+#ifdef SKIP_DWC3_CORE_POWER_CONTROL
 	struct phy_usb_instance *inst = phy_get_drvdata(phy);
 	struct exynos_usbdrd_phy *phy_drd = to_usbdrd_phy(inst);
 
@@ -1840,8 +1887,9 @@ static int exynos_usbdrd_phy_power_on(struct phy *phy)
 	}
 
 	inst->phy_cfg->phy_isol(inst, 0, inst->pmu_mask);
+#endif
 
-	return 0;
+	return ret;
 }
 
 static struct device_node *exynos_usbdrd_parse_dt(void)
@@ -1884,7 +1932,7 @@ static struct exynos_usbdrd_phy *exynos_usbdrd_get_struct(void)
 	return NULL;
 }
 
-/*
+#if defined(PHY_IDLE_IP_SET)
 static int exynos_usbdrd_get_idle_ip(void)
 {
 	struct device_node *np = NULL;
@@ -1910,9 +1958,11 @@ static int exynos_usbdrd_get_idle_ip(void)
 	pr_err("%s: failed to get the platform_device\n", __func__);
 	return -1;
 }
-*/
+#endif
+
 static int exynos_usbdrd_phy_power_off(struct phy *phy)
 {
+#ifdef SKIP_DWC3_CORE_POWER_CONTROL
 	struct phy_usb_instance *inst = phy_get_drvdata(phy);
 	struct exynos_usbdrd_phy *phy_drd = to_usbdrd_phy(inst);
 
@@ -1923,6 +1973,7 @@ static int exynos_usbdrd_phy_power_off(struct phy *phy)
 	/* Disable VBUS supply */
 	if (phy_drd->vbus)
 		regulator_disable(phy_drd->vbus);
+#endif
 
 	return 0;
 }
@@ -2083,6 +2134,26 @@ static int exynos_usbdrd_phy_probe(struct platform_device *pdev)
 	if (!phy_drd)
 		return -ENOMEM;
 
+	dev_info(dev, "Get USB LDO!\n");
+	phy_drd->vdd085_usb = regulator_get(dev, "vdd085_usb");
+	if (IS_ERR(phy_drd->vdd085_usb) || phy_drd->vdd085_usb == NULL) {
+		dev_err(dev, "%s - vdd085_usb regulator_get fail %p %d\n",
+			__func__, phy_drd->vdd085_usb, IS_ERR(phy_drd->vdd085_usb));
+	}
+
+	phy_drd->vdd18_usb = regulator_get(dev, "vdd18_usb");
+	if (IS_ERR(phy_drd->vdd18_usb) || phy_drd->vdd18_usb == NULL) {
+		dev_err(dev, "%s - vdd18_usb regulator_get fail %p %d\n",
+			__func__, phy_drd->vdd18_usb, IS_ERR(phy_drd->vdd18_usb));
+	}
+
+	phy_drd->vdd33_usb = regulator_get(dev, "vdd33_usb");
+	if (IS_ERR(phy_drd->vdd33_usb) || phy_drd->vdd33_usb == NULL) {
+		dev_err(dev, "%s - vdd33_usb regulator_get fail %p %d\n",
+				__func__, phy_drd->vdd33_usb, IS_ERR(phy_drd->vdd33_usb));
+		return -EPROBE_DEFER;
+	}
+
 	dev_set_drvdata(dev, phy_drd);
 	phy_drd->dev = dev;
 
@@ -2155,7 +2226,7 @@ static int exynos_usbdrd_phy_probe(struct platform_device *pdev)
 	ret = exynos_usbdrd_clk_get(phy_drd);
 	if (ret) {
 		dev_err(dev, "%s: Failed to get clocks\n", __func__);
-		return ret;
+		goto skip_clock;
 	}
 
 	ret = exynos_usbdrd_clk_prepare(phy_drd);
@@ -2171,6 +2242,7 @@ static int exynos_usbdrd_phy_probe(struct platform_device *pdev)
 		goto err1;
 	}
 
+skip_clock:
 	reg_pmu = syscon_regmap_lookup_by_phandle(dev->of_node,
 						   "samsung,pmu-syscon");
 	if (IS_ERR(reg_pmu)) {
@@ -2329,28 +2401,6 @@ static int exynos_usbdrd_phy_probe(struct platform_device *pdev)
 
 	spin_lock_init(&phy_drd->lock);
 
-	dev_info(dev, "Get USB LDO!\n");
-	phy_drd->vdd085_usb = regulator_get(dev, "vdd085_usb");
-	if (IS_ERR(phy_drd->vdd085_usb) || phy_drd->vdd085_usb == NULL) {
-		dev_err(dev, "%s - vdd085_usb regulator_get fail %p %d\n",
-			__func__, phy_drd->vdd085_usb, IS_ERR(phy_drd->vdd085_usb));
-	}
-
-	phy_drd->vdd18_usb = regulator_get(dev, "vdd18_usb");
-	if (IS_ERR(phy_drd->vdd18_usb) || phy_drd->vdd18_usb == NULL) {
-		dev_err(dev, "%s - vdd18_usb regulator_get fail %p %d\n",
-			__func__, phy_drd->vdd18_usb, IS_ERR(phy_drd->vdd18_usb));
-	}
-
-	for (i = 0; i < 5; i++) {
-		phy_drd->vdd33_usb = regulator_get(dev, "vdd33_usb");
-		if (IS_ERR(phy_drd->vdd33_usb) || phy_drd->vdd33_usb == NULL) {
-			dev_err(dev, "%s - vdd33_usb regulator_get fail %p %d\n",
-					__func__, phy_drd->vdd33_usb, IS_ERR(phy_drd->vdd33_usb));
-			mdelay(100);
-		} else
-			break;
-	}
 
 	phy_drd->is_irq_enabled = 0;
 	pm_runtime_enable(dev);
@@ -2370,11 +2420,6 @@ static int exynos_usbdrd_phy_probe(struct platform_device *pdev)
 		dev_err(dev, "%s - Couldn't create sysfs for PHY EOM\n", __func__);
 	}
 
-	ret = sysfs_create_file(&dev->kobj, &dev_attr_reverse_phy_port.attr);
-	if (ret) {
-		dev_err(dev, "%s - Couldn't create sysfs for REVERSE PHY PORT\n", __func__);
-	}
-
 	pr_info("%s: ---\n", __func__);
 	return 0;
 err1:
@@ -2388,8 +2433,23 @@ static int exynos_usbdrd_phy_resume(struct device *dev)
 {
 	struct exynos_usbdrd_phy *phy_drd = dev_get_drvdata(dev);
 
-	dev_info(dev, "%s, is_conn = %d\n",
-		 __func__, phy_drd->is_conn);
+	/*
+	 * There is issue, when USB3.0 PHY is in active state
+	 * after resume. This leads to increased power consumption
+	 * if no USB drivers use the PHY.
+	 *
+	 * The following code shutdowns the PHY, so it is in defined
+	 * state (OFF) after resume. If any USB driver already got
+	 * the PHY at this time, we do nothing and just exit.
+	 */
+
+	dev_info(dev, "%s\n", __func__);
+
+	if ((!phy_drd->is_conn) &&
+			(phy_drd->is_irq_enabled == 0))
+		dev_info(dev, "USB wasn't connected\n");
+	else
+		dev_info(dev, "USB was connected\n");
 
 	return 0;
 }
