@@ -1373,12 +1373,12 @@ static int bcm_spi_probe(struct spi_device *spi)
 	bbd_init(&spi->dev);
 
 	/* Request IRQ */
-	ret = request_irq(spi->irq, bcm_irq_handler, IRQF_TRIGGER_HIGH, "ttyBCM", priv);
+	ret = devm_request_irq(&spi->dev, spi->irq, bcm_irq_handler,
+			IRQF_TRIGGER_HIGH | IRQF_NO_AUTOEN, "ttyBCM", priv);
 	if (ret) {
 		pr_err("[SSPBBD]: Failed to register BCM477x SPI TTY IRQ %d.\n", spi->irq);
 		goto free_wq;
 	}
-	disable_irq(spi->irq);
 
 	pr_notice("[SSPBBD]: Probe OK. ssp-host-req=%d, irq=%d, priv=0x%pK\n", host_req, spi->irq, priv);
 
