@@ -556,6 +556,7 @@ static void exynos_ufs_set_features(struct ufs_hba *hba)
 			UFSHCD_QUIRK_BROKEN_CRYPTO_ENABLE |
 			UFSHCD_QUIRK_BROKEN_OCS_FATAL_ERROR |
 			UFSHCI_QUIRK_SKIP_MANUAL_WB_FLUSH_CTRL |
+			UFSHCD_QUIRK_BROKEN_AUTO_HIBERN8 |
 			UFSHCD_QUIRK_SKIP_DEF_UNIPRO_TIMEOUT_SETTING;
 
 	if (of_find_property(np, "fixed-prdt-req_list-ocs", NULL))
