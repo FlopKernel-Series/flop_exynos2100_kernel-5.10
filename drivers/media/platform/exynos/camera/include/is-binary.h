@@ -57,13 +57,28 @@
 /* static reserved memory for libraries */
 #define CDH_SIZE		SZ_128K		/* CDH : Camera Debug Helper */
 
-#ifdef CONFIG_KASAN
-#define LIB_OFFSET		(VMALLOC_START + 0xF6000000 - 0x8000000)
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0))
+#if defined(BPF_JIT_REGION_SIZE)
+#define BPF_OFS		0
 #else
-#define LIB_OFFSET		(VMALLOC_START + 0x1000000000UL + 0xF6000000 - 0x8000000)
+#define BPF_OFS		SZ_128M
 #endif
+#if defined(CONFIG_KASAN_GENERIC)
+#define VMALLOC_OFS	BPF_OFS				/* KASAN: 64GB */
+#elif defined(CONFIG_KASAN_SW_TAGS)
+#define VMALLOC_OFS	(0x0800000000ULL + BPF_OFS)	/* KASAN: 32GB */
+#else
+#define VMALLOC_OFS	(0x1000000000ULL + BPF_OFS)
+#endif /* defined(CONFIG_KASAN_GENERIC) || defined(CONFIG_KASAN_SW_TAGS) */
+#else
+#ifdef CONFIG_KASAN
+#define VMALLOC_OFS	0				/* KASAN: 64GB */
+#else
+#define VMALLOC_OFS	0x1000000000ULL
+#endif /* CONFIG_KASAN */
+#endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)) */
 
-#define __LIB_START		(LIB_OFFSET + 0x04000000 - CDH_SIZE)
+#define __LIB_START		(VMALLOC_START + VMALLOC_OFS + 0xF2000000 - CDH_SIZE)
 #define LIB_START		(__LIB_START)
 
 #define VRA_LIB_ADDR		(LIB_START + CDH_SIZE)
