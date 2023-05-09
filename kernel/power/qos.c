@@ -37,6 +37,7 @@
 #include <linux/seq_file.h>
 #include <linux/irq.h>
 #include <linux/irqdesc.h>
+#include <linux/cpuidle.h>
 
 #include <linux/uaccess.h>
 #include <linux/export.h>
@@ -84,7 +85,8 @@ static void pm_qos_set_value(struct pm_qos_constraints *c, s32 value)
 	WRITE_ONCE(c->target_value, value);
 }
 
-static inline void pm_qos_set_value_for_cpus(struct pm_qos_constraints *c)
+static inline void pm_qos_set_value_for_cpus(struct pm_qos_constraints *c,
+					     unsigned long *cpus)
 {
 	struct pm_qos_request *req = NULL;
 	int cpu;
@@ -107,8 +109,13 @@ static inline void pm_qos_set_value_for_cpus(struct pm_qos_constraints *c)
 		}
 	}
 
-	for_each_possible_cpu(cpu)
-		c->target_per_cpu[cpu] = qos_val[cpu];
+	for_each_possible_cpu(cpu) {
+		if (c->target_per_cpu[cpu] != qos_val[cpu]) {
+			c->target_per_cpu[cpu] = qos_val[cpu];
+			if (cpus)
+				*cpus |= BIT(cpu);
+		}
+	}
 }
 
 static void pm_qos_update_list(struct pm_qos_constraints *c, struct plist_node *node,
@@ -159,8 +166,10 @@ static void pm_qos_update_list(struct pm_qos_constraints *c, struct plist_node *
  *
  * Return: 1 if the aggregate constraint value has changed, 0  otherwise.
  */
-int pm_qos_update_target(struct pm_qos_constraints *c, struct plist_node *node,
-			 enum pm_qos_req_action action, int value)
+static int pm_qos_update_target_cpus(struct pm_qos_constraints *c,
+				     struct plist_node *node,
+				     enum pm_qos_req_action action, int value,
+				     unsigned long *cpus)
 {
 	int prev_value, curr_value;
 	unsigned long flags;
@@ -172,7 +181,7 @@ int pm_qos_update_target(struct pm_qos_constraints *c, struct plist_node *node,
 
 	curr_value = pm_qos_get_value(c);
 	pm_qos_set_value(c, curr_value);
-	pm_qos_set_value_for_cpus(c);
+	pm_qos_set_value_for_cpus(c, cpus);
 
 	spin_unlock_irqrestore(&pm_qos_lock, flags);
 
@@ -185,6 +194,12 @@ int pm_qos_update_target(struct pm_qos_constraints *c, struct plist_node *node,
 		blocking_notifier_call_chain(c->notifiers, curr_value, NULL);
 
 	return 1;
+}
+
+int pm_qos_update_target(struct pm_qos_constraints *c, struct plist_node *node,
+			 enum pm_qos_req_action action, int value)
+{
+	return pm_qos_update_target_cpus(c, node, action, value, NULL);
 }
 
 /**
@@ -288,9 +303,11 @@ EXPORT_SYMBOL_GPL(cpu_latency_qos_request_active);
 static void cpu_latency_qos_apply(struct pm_qos_request *req,
 				  enum pm_qos_req_action action, s32 value)
 {
-	int ret = pm_qos_update_target(req->qos, &req->node, action, value);
-	if (ret > 0)
-		wake_up_all_idle_cpus();
+	unsigned long cpus = 0;
+
+	pm_qos_update_target_cpus(req->qos, &req->node, action, value, &cpus);
+	if (cpus)
+		wake_idle_cpus_in_mask(to_cpumask(&cpus));
 }
 
 #ifdef CONFIG_SMP

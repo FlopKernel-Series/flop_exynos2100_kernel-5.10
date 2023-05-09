@@ -100,6 +100,7 @@ static int __psci_enter_domain_idle_state(struct cpuidle_device *dev,
 
 	/* Clear the domain state to start fresh when back from idle. */
 	psci_set_domain_state(0);
+	cpuidle_clear_idle_cpu(dev->cpu);
 	return ret;
 }
 
@@ -158,8 +159,11 @@ static int psci_enter_idle_state(struct cpuidle_device *dev,
 				struct cpuidle_driver *drv, int idx)
 {
 	u32 *state = __this_cpu_read(psci_cpuidle_data.psci_states);
+	int ret;
 
-	return psci_enter_state(idx, state[idx]);
+	ret = psci_enter_state(idx, state[idx]);
+	cpuidle_clear_idle_cpu(dev->cpu);
+	return ret;
 }
 
 static const struct of_device_id psci_idle_state_match[] = {
