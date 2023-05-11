@@ -185,6 +185,8 @@ struct samsung_pin_bank {
 	raw_spinlock_t slock;
 
 	u32 pm_save[PINCFG_TYPE_NUM + 1]; /* +1 to handle double CON registers*/
+
+	struct exynos_weint_data *weint_data;
 };
 
 /**
