@@ -576,6 +576,8 @@ int sec_bat_parse_dt(struct device *dev,
 	}
 #endif
 
+	pdata->store_mode_buckoff = of_property_read_bool(np, "battery,store_mode_buckoff");
+
 	ret = of_property_read_u32(np,
 				   "battery,expired_time", &temp);
 	if (ret) {
@@ -2239,8 +2241,6 @@ void sec_bat_parse_mode_dt(struct sec_battery_info *battery)
 			pdata->siop_hv_wpc_icl = SIOP_STORE_HV_WIRELESS_CHARGING_LIMIT_CURRENT;
 		pr_info("%s: update siop_hv_wpc_icl(%d)\n",
 			__func__, pdata->siop_hv_wpc_icl);
-		pdata->store_mode_buckoff = of_property_read_bool(np, "battery,store_mode_buckoff");
-		pr_info("%s : battery,store_mode_buckoff: %d\n", __func__, pdata->store_mode_buckoff);
 	}
 }
 EXPORT_SYMBOL_KUNIT(sec_bat_parse_mode_dt);

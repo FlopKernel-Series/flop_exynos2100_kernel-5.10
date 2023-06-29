@@ -3652,6 +3652,25 @@ static int sec_bat_check_skip_monitor(struct sec_battery_info *battery)
 
 }
 
+static bool sec_bat_is_charging_suspended(struct sec_battery_info *battery)
+{
+	return !READ_ONCE(battery->charging_enabled) &&
+		!sec_bat_get_facmode() && !is_nocharge_type(battery->cable_type) &&
+		battery->capacity > 5;
+}
+
+static void sec_bat_apply_charging_enabled(struct sec_battery_info *battery)
+{
+	int chg_mode = SEC_BAT_CHG_MODE_CHARGING_OFF;
+
+	if (battery->capacity > battery->pdata->store_mode_charging_max ||
+	    battery->pdata->store_mode_buckoff)
+		chg_mode = SEC_BAT_CHG_MODE_BUCK_OFF;
+
+	sec_vote(battery->chgen_vote, VOTER_USER,
+		 sec_bat_is_charging_suspended(battery), chg_mode);
+}
+
 static void sec_bat_check_store_mode(struct sec_battery_info *battery)
 {
 
@@ -3820,6 +3839,7 @@ static void sec_bat_monitor_work(struct work_struct *work)
 		goto skip_monitor;
 
 	sec_bat_get_battery_info(battery);
+	sec_bat_apply_charging_enabled(battery);
 
 #if IS_ENABLED(CONFIG_DIRECT_CHARGING)
 	sec_bat_d2d_check(battery, battery->capacity, battery->temperature, battery->lrp);
@@ -4590,6 +4610,7 @@ static void cw_prev_cable_is_nocharge(struct sec_battery_info *battery)
 #endif
 	sec_bat_set_health(battery, POWER_SUPPLY_HEALTH_GOOD);
 
+	sec_bat_apply_charging_enabled(battery);
 	sec_vote(battery->chgen_vote, VOTER_CABLE, true, SEC_BAT_CHG_MODE_CHARGING);
 
 	if (battery->cable_type == SEC_BATTERY_CABLE_USB && !sec_bat_get_lpmode())
@@ -5391,6 +5412,8 @@ static int sec_bat_set_property(struct power_supply *psy,
 
 static int sec_bat_check_status(struct sec_battery_info *battery)
 {
+	int charger_mode = READ_ONCE(battery->charger_mode);
+
 	if ((battery->health == POWER_SUPPLY_HEALTH_OVERVOLTAGE) ||
 		(battery->health == POWER_SUPPLY_EXT_HEALTH_UNDERVOLTAGE))
 		return POWER_SUPPLY_STATUS_DISCHARGING;
@@ -5403,6 +5426,13 @@ static int sec_bat_check_status(struct sec_battery_info *battery)
 		case SEC_BATTERY_CABLE_USB_CDP:
 			return POWER_SUPPLY_STATUS_DISCHARGING;
 		}
+	}
+
+	if (sec_bat_is_charging_suspended(battery)) {
+		if (charger_mode == SEC_BAT_CHG_MODE_BUCK_OFF)
+			return POWER_SUPPLY_STATUS_DISCHARGING;
+		if (charger_mode == SEC_BAT_CHG_MODE_CHARGING_OFF)
+			return POWER_SUPPLY_STATUS_NOT_CHARGING;
 	}
 
 #if defined(CONFIG_STORE_MODE)
@@ -7946,6 +7976,7 @@ static int sec_battery_probe(struct platform_device *pdev)
 	battery->factory_mode = false;
 	battery->display_test = false;
 	battery->store_mode = false;
+	battery->charging_enabled = true;
 	battery->prev_usb_conf = USB_CURRENT_NONE;
 	battery->is_hc_usb = false;
 	battery->is_sysovlo = false;

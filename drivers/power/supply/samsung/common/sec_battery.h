@@ -1064,6 +1064,7 @@ struct sec_battery_info {
 	bool factory_mode;
 	bool display_test;
 	bool store_mode;
+	bool charging_enabled;
 
 	/* usb suspend */
 	int prev_usb_conf;
