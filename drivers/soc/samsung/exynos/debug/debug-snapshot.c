@@ -912,6 +912,8 @@ static int dbg_snapshot_probe(struct platform_device *pdev)
 	dbg_snapshot_init_log();
 	dbg_snapshot_init_utils();
 
+	dbg_snapshot_register_vh_log();
+
 	dbg_snapshot_set_enable(true);
 	dbg_snapshot_start_log();
 	dbg_snapshot_boot_cnt();
