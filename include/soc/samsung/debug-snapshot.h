@@ -59,12 +59,8 @@ extern void dbg_snapshot_register_debug_ops(void *halt, void *arraydump, void *s
 extern int dbg_snapshot_get_freq_idx(const char *name);
 
 #define dbg_snapshot_irq_var(v) do { v = local_clock(); } while (0)
-extern void dbg_snapshot_task(int cpu, void *v_task);
-extern void dbg_snapshot_work(void *worker, void *v_task, void *fn, int en);
 extern void dbg_snapshot_cpuidle(char *modes, unsigned int state, s64 diff, int en);
 extern void dbg_snapshot_cpuidle_mod(char *modes, unsigned int state, s64 diff, int en);
-extern void dbg_snapshot_irq(int irq, void *fn, void *val, unsigned long long time,
-				int en);
 extern void dbg_snapshot_clk(void *clock, const char *func_name, unsigned long arg,
 				int mode);
 extern void dbg_snapshot_regulator(unsigned long long timestamp, char *f_name,
@@ -74,7 +70,6 @@ extern void dbg_snapshot_acpm(unsigned long long timestamp, const char *log,
 				unsigned int data);
 extern void dbg_snapshot_thermal(void *data, unsigned int temp, char *name,
 				unsigned int max_cooling);
-extern void dbg_snapshot_hrtimer(void *timer, s64 *now, void *fn, int en);
 extern void dbg_snapshot_pmu(int id, const char *func_name, int mode);
 extern void dbg_snapshot_freq(int type, unsigned int old_freq,
 				unsigned int target_freq, int en);
@@ -107,19 +102,15 @@ extern unsigned long dss_get_vaddr_##item##_log(void)
 static inline void dbg_snapshot_spin_func(void) { do { wfi(); } while (1); }
 #else /* CONFIG_DEBUG_SNAPSHOT */
 #define dbg_snapshot_irq_var(v)			v = 0
-#define dbg_snapshot_task(a, b)			do { } while (0)
-#define dbg_snapshot_work(a, b, c, d)		do { } while (0)
 #define dbg_snapshot_cpuidle(a, b, c, d)	do { } while (0)
 #define dbg_snapshot_cpuidle_mod(a, b, c, d)	do { } while (0)
 #define dbg_snapshot_acpm(a, b, c)		do { } while (0)
 #define dbg_snapshot_regulator(a, b, c, d, e, f)	do { } while (0)
 #define dbg_snapshot_thermal(a, b, c, d)	do { } while (0)
-#define dbg_snapshot_irq(a, b, c, d, e)		do { } while (0)
 #define dbg_snapshot_spinlock(a, b)		do { } while (0)
 #define dbg_snapshot_clk(a, b, c, d)		do { } while (0)
 #define dbg_snapshot_pmu(a, b, c)		do { } while (0)
 #define dbg_snapshot_freq(a, b, c, d)		do { } while (0)
-#define dbg_snapshot_hrtimer(a, b, c, d)	do { } while (0)
 #define dbg_snapshot_dm(a, b, c, d, e)		do { } while (0)
 #define dbg_snapshot_printk(...)		do { } while (0)
 
