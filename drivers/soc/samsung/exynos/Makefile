@@ -5,6 +5,8 @@ ccflags-y += -I$(srctree)/drivers/cpufreq
 obj-$(CONFIG_EXYNOS_SEH)	+= exynos-seh.o
 
 obj-$(CONFIG_EXYNOS_PD_EL3)	+= exynos-pd_el3.o
+obj-$(CONFIG_EXYNOS_PD_HSI0)	+= exynos-pd_hsi0.o
+
 obj-$(CONFIG_EXYNOS_SECURE_LOG)	+= exynos-seclog.o
 
 obj-$(CONFIG_EXYNOS_TZASC_FAIL_DETECTOR) += exynos-tzasc.o
