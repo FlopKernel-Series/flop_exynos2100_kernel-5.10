@@ -32,7 +32,7 @@
 			clocks = <&clock UMUX_MIF_DDRPHY2X>;
 			clock-names = "DEVFREQ";
 			use_delay_time = "false";
-			freq_info = <3172000 421000 421000 421000 3172000 1014000>;
+			freq_info = <546000 546000 421000 546000 3172000 1014000>;
 			boot_info = <40 3172000>;
 			governor = <SIMPLE_INTERACTIVE>;
 			dfs_id = <ACPM_DVFS_MIF>;
