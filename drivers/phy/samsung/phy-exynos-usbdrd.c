@@ -1685,49 +1685,6 @@ int exynos_usbdrd_phy_tune(struct phy *phy, int phy_state)
 }
 EXPORT_SYMBOL_GPL(exynos_usbdrd_phy_tune);
 
-void exynos_usbdrd_ldo_control(struct exynos_usbdrd_phy *phy_drd, int on)
-{
-	int ret1, ret2, ret3;
-
-	if (IS_ERR(phy_drd->vdd085_usb) ||
-			IS_ERR(phy_drd->vdd18_usb) ||
-			IS_ERR(phy_drd->vdd33_usb) ||
-			phy_drd->vdd085_usb == NULL ||
-			phy_drd->vdd18_usb == NULL ||
-			phy_drd->vdd33_usb == NULL) {
-		dev_err(phy_drd->dev, "%s: not define regulator\n", __func__);
-		goto out;
-	}
-
-	if (on) {
-		if (phy_drd->is_ldo_on) {
-			goto out;
-		}
-		ret1 = regulator_enable(phy_drd->vdd085_usb);
-		ret2 = regulator_enable(phy_drd->vdd18_usb);
-		ret3 = regulator_enable(phy_drd->vdd33_usb);
-		if (ret1 || ret2 || ret3) {
-			dev_err(phy_drd->dev, "Failed to enable USB LDOs: %d %d %d\n",
-					ret1, ret2, ret3);
-		}
-		phy_drd->is_ldo_on = 1;
-	} else {
-		if (!phy_drd->is_ldo_on) {
-			goto out;
-		}
-		ret1 = regulator_disable(phy_drd->vdd085_usb);
-		ret2 = regulator_disable(phy_drd->vdd18_usb);
-		ret3 = regulator_disable(phy_drd->vdd33_usb);
-		if (ret1 || ret2 || ret3) {
-			dev_err(phy_drd->dev, "Failed to disable USB LDOs: %d %d %d\n",
-					ret1, ret2, ret3);
-		}
-		phy_drd->is_ldo_on = 0;
-	}
-out:
-	return;
-}
-
 /*
  * USB LDO control was moved to phy_conn API from OTG
  * without adding one more phy interface
@@ -1766,18 +1723,6 @@ void exynos_usbdrd_phy_conn(struct phy *phy, int is_conn)
 	return;
 }
 EXPORT_SYMBOL_GPL(exynos_usbdrd_phy_conn);
-
-void exynos_usbdrd_phy_vol_set(struct phy *phy, int voltage)
-{
-	struct phy_usb_instance *inst = phy_get_drvdata(phy);
-	struct exynos_usbdrd_phy *phy_drd = to_usbdrd_phy(inst);
-
-	regulator_set_voltage(phy_drd->vdd085_usb, voltage, voltage);
-	dev_info(phy_drd->dev, "USB 0.85 PHY: %dmV\n", voltage);
-
-	return;
-}
-EXPORT_SYMBOL_GPL(exynos_usbdrd_phy_vol_set);
 
 int exynos_usbdrd_dp_ilbk(struct phy *phy)
 {
@@ -1972,43 +1917,6 @@ static int exynos_usbdrd_phy_power_off(struct phy *phy)
 	return 0;
 }
 
-int exynos_usbdrd_ldo_manual_control(bool on)
-{
-	struct exynos_usbdrd_phy *phy_drd;
-
-	phy_drd = exynos_usbdrd_get_struct();
-
-	if (!phy_drd) {
-		pr_err("[%s] exynos_usbdrd_get_struct error\n", __func__);
-		return -ENODEV;
-	}
-	exynos_usbdrd_ldo_control(phy_drd, on);
-
-	return 0;
-}
-EXPORT_SYMBOL_GPL(exynos_usbdrd_ldo_manual_control);
-
-bool exynos_usbdrd_get_ldo_status(void)
-{
-	struct exynos_usbdrd_phy *phy_drd;
-	bool status = false;
-
-	phy_drd = exynos_usbdrd_get_struct();
-	if (!phy_drd) {
-		pr_err("[%s] exynos_usbdrd_get_struct error\n", __func__);
-		return status;
-	}
-
-	if (regulator_is_enabled(phy_drd->vdd085_usb) &&
-			regulator_is_enabled(phy_drd->vdd18_usb) &&
-			regulator_is_enabled(phy_drd->vdd33_usb)) {
-		status = true;
-	}
-
-	return status;
-}
-EXPORT_SYMBOL_GPL(exynos_usbdrd_get_ldo_status);
-
 int exynos_usbdrd_pipe3_enable(struct phy *phy)
 {
 	struct phy_usb_instance *inst = phy_get_drvdata(phy);
@@ -2159,30 +2067,15 @@ static int exynos_usbdrd_phy_probe(struct platform_device *pdev)
 	u32 pmu_offset, pmu_offset_dp, pmu_offset_tcxo, pmu_mask, pmu_mask_tcxo;
 	int i, ret;
 
+	if (!exynos_pd_hsi0_get_ldo_status()) {
+		dev_err(dev, "pd-hsi0 is not powered, deferred probe!");
+		return -EPROBE_DEFER;
+	}
+
 	pr_info("%s: +++ %s %s\n", __func__, dev->init_name, pdev->name);
 	phy_drd = devm_kzalloc(dev, sizeof(*phy_drd), GFP_KERNEL);
 	if (!phy_drd)
 		return -ENOMEM;
-
-	dev_info(dev, "Get USB LDO!\n");
-	phy_drd->vdd085_usb = regulator_get(dev, "vdd085_usb");
-	if (IS_ERR(phy_drd->vdd085_usb) || phy_drd->vdd085_usb == NULL) {
-		dev_err(dev, "%s - vdd085_usb regulator_get fail %p %d\n",
-			__func__, phy_drd->vdd085_usb, IS_ERR(phy_drd->vdd085_usb));
-	}
-
-	phy_drd->vdd18_usb = regulator_get(dev, "vdd18_usb");
-	if (IS_ERR(phy_drd->vdd18_usb) || phy_drd->vdd18_usb == NULL) {
-		dev_err(dev, "%s - vdd18_usb regulator_get fail %p %d\n",
-			__func__, phy_drd->vdd18_usb, IS_ERR(phy_drd->vdd18_usb));
-	}
-
-	phy_drd->vdd33_usb = regulator_get(dev, "vdd33_usb");
-	if (IS_ERR(phy_drd->vdd33_usb) || phy_drd->vdd33_usb == NULL) {
-		dev_err(dev, "%s - vdd33_usb regulator_get fail %p %d\n",
-				__func__, phy_drd->vdd33_usb, IS_ERR(phy_drd->vdd33_usb));
-		return -EPROBE_DEFER;
-	}
 
 	dev_set_drvdata(dev, phy_drd);
 	phy_drd->dev = dev;
@@ -2430,7 +2323,6 @@ skip_clock:
 	}
 
 	spin_lock_init(&phy_drd->lock);
-
 
 	phy_drd->is_irq_enabled = 0;
 	pm_runtime_enable(dev);

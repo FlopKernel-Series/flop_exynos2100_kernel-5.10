@@ -154,6 +154,4 @@ extern int exynos_usbdrd_pipe3_enable(struct phy *phy);
 extern int exynos_usbdrd_pipe3_disable(struct phy *phy);
 extern void usb_power_notify_control(int owner, int on);
 
-bool exynos_usbdrd_get_ldo_status(void);
-
 #endif /* __LINUX_USB_DWC3_OTG_H */

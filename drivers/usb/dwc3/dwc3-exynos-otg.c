@@ -56,6 +56,8 @@
 #include <linux/usb_notify.h>
 #endif
 
+#include <soc/samsung/exynos-pd_hsi0.h>
+
 #define OTG_NO_CONNECT		0
 #define OTG_CONNECT_ONLY	1
 #define OTG_DEVICE_CONNECT	2
@@ -751,7 +753,7 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 		 * the following function.
 		 */
 		if (exynos->config.is_not_vbus_pad &&
-				exynos_usbdrd_get_ldo_status())
+				exynos_pd_hsi0_get_ldo_status())
 			dwc3_exynos_gadget_disconnect_proc(dwc);
 
 		extra_delay = dwc3_check_extra_work(dwc);
