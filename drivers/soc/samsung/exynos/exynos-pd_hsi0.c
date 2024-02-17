@@ -26,6 +26,30 @@ static struct exynos_pd_hsi0_data *exynos_pd_hsi0_get_struct(void)
 	return NULL;
 }
 
+int exynos_pd_hsi0_set_voltage(int voltage)
+{
+	struct exynos_pd_hsi0_data *hsi0_data;
+	int ret;
+
+	hsi0_data = exynos_pd_hsi0_get_struct();
+	if (!hsi0_data)
+		return -ENODEV;
+
+	if (hsi0_data->vdd085_usb == NULL) {
+		dev_err(hsi0_data->dev, "not defined vdd085_usb regulator\n");
+		return -ENODEV;
+	}
+
+	ret = regulator_set_voltage(hsi0_data->vdd085_usb, voltage, voltage);
+	if (ret)
+		dev_err(hsi0_data->dev, "failed to set vdd085_usb voltage: %dmV\n", voltage);
+	else
+		dev_info(hsi0_data->dev, "USB 0.85 PHY: %dmV\n", voltage);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(exynos_pd_hsi0_set_voltage);
+
 static void exynos_pd_hsi0_ldo_control(struct exynos_pd_hsi0_data *hsi0_data, bool on)
 {
 	int ret1, ret2, ret3;

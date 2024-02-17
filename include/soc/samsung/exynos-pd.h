@@ -118,16 +118,13 @@ extern bool abox_is_on(void);
 #endif
 #ifdef CONFIG_USB_DWC3_EXYNOS
 extern u32 otg_is_connect(void);
-extern void exynos_usbdrd_ldo_manual_control(bool);
 #else
 static inline u32 otg_is_connect(void)
 {
 	return 0;
 }
-static inline void exynos_usbdrd_ldo_manual_control(bool)
-{
-	return;
-}
 #endif
+
+extern int exynos_pd_hsi0_ldo_manual_control(bool on);
 
 #endif /* __EXYNOS_PD_H */

@@ -120,7 +120,7 @@ static void exynos_pd_power_on_pre(struct exynos_pm_domain *pd)
 	}
 
 	if (pd->cal_pdid == HSI0_CAL_PDID)
-		exynos_usbdrd_ldo_manual_control(1);
+		exynos_pd_hsi0_ldo_manual_control(1);
 }
 
 static void exynos_pd_power_on_post(struct exynos_pm_domain *pd)
@@ -158,7 +158,7 @@ static void exynos_pd_power_off_post(struct exynos_pm_domain *pd)
 	}
 
 	if (pd->cal_pdid == HSI0_CAL_PDID)
-		exynos_usbdrd_ldo_manual_control(0);
+		exynos_pd_hsi0_ldo_manual_control(0);
 }
 
 static void exynos_pd_prepare_forced_off(struct exynos_pm_domain *pd)

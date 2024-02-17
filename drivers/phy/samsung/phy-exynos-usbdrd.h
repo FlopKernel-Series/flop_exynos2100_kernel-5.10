@@ -168,9 +168,6 @@ struct exynos_usbdrd_phy {
 	bool use_phy_umux;
 	struct clk *ref_clk;
 	struct regulator *vbus;
-	struct regulator	*vdd085_usb;
-	struct regulator	*vdd18_usb;
-	struct regulator	*vdd33_usb;
 	struct exynos_usbphy_info usbphy_info;
 	struct exynos_usbphy_info usbphy_sub_info;
 	struct exynos_usbphy_ss_tune ss_value[2];
@@ -198,12 +195,13 @@ struct exynos_usbdrd_phy {
 	spinlock_t lock;
 	u32 use_default_tune_val;
 	int in_shutdown;
-	int is_ldo_on;
 #if defined(CONFIG_OTG_CDP_SUPPORT)
 	int cdp_check;
 #endif
 };
 
+
 void __iomem *phy_exynos_usbdp_get_address(void);
+extern bool exynos_pd_hsi0_get_ldo_status(void);
 
 #endif	/* __PHY_EXYNOS_USBDRD_H__ */

@@ -121,8 +121,6 @@
 
 int exynos_usbdrd_phy_tune(struct phy *phy, int phy_state);
 void exynos_usbdrd_phy_conn(struct phy *phy, int is_conn);
-void exynos_usbdrd_phy_vol_set(struct phy *phy, int voltage);
-int exynos_usbdrd_ldo_manual_control(bool on);
 //int exynos_usbdrd_dp_ilbk(struct phy *phy);
 int exynos_usbdrd_phy_set(struct phy *phy, int option, void *info);
 #if IS_ENABLED(CONFIG_OTG_CDP_SUPPORT)

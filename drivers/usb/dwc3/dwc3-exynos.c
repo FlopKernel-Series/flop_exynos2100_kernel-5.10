@@ -55,6 +55,7 @@
 #endif
 
 #include <soc/samsung/exynos-cpupm.h>
+#include <soc/samsung/exynos-pd_hsi0.h>
 
 #if IS_ENABLED(CONFIG_SND_EXYNOS_USB_AUDIO_MODULE)
 #include <linux/usb/exynos_usb_audio.h>
@@ -763,7 +764,6 @@ int dwc3_exynos_set_sclk_clock(struct device *dev)
 int dwc3_exynos_set_bus_clock(struct device *dev, int clk_level)
 {
 	struct dwc3_exynos *exynos = dev_get_drvdata(dev);
-	struct dwc3 *dwc = exynos->dwc;
 	int phy_085_voltage = 0;
 
 	if (!IS_ERR_OR_NULL(exynos->bus_clock)) {
@@ -793,7 +793,7 @@ int dwc3_exynos_set_bus_clock(struct device *dev, int clk_level)
 			dev_info(dev, "Unsupported clock level");
 		}
 
-		exynos_usbdrd_phy_vol_set(dwc->usb2_generic_phy, phy_085_voltage);
+		exynos_pd_hsi0_set_voltage(phy_085_voltage);
 		dev_info(dev, "Changed USB Bus clock %d phy_085: %dmV\n",
 				clk_get_rate(exynos->bus_clock), phy_085_voltage);
 	}
@@ -1485,6 +1485,11 @@ static int dwc3_exynos_probe(struct platform_device *pdev)
 		return  -EPROBE_DEFER;
 	}
 
+	if (!exynos_pd_hsi0_get_ldo_status()) {
+		dev_err(dev, "pd-hsi0 is not powered, deferred probe!");
+		return -EPROBE_DEFER;
+	}
+
 	exynos = devm_kzalloc(dev, sizeof(*exynos), GFP_KERNEL);
 	if (!exynos)
 		return -ENOMEM;
@@ -1549,7 +1554,6 @@ static int dwc3_exynos_probe(struct platform_device *pdev)
 	}
 
 	/* PHY enable for configurations */
-	exynos_usbdrd_ldo_manual_control(1);
 	exynos_usbdrd_phy_conn(temp_usb_phy, 1);
 
 	if (node) {
@@ -1612,7 +1616,6 @@ static int dwc3_exynos_probe(struct platform_device *pdev)
 
 	/* PHY disable */
 	exynos_usbdrd_phy_conn(temp_usb_phy, 0);
-	exynos_usbdrd_ldo_manual_control(0);
 
 	/* USB host initialization. */
 	ret = dwc3_exynos_host_init(exynos);

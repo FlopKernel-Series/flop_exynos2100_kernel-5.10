@@ -268,7 +268,7 @@ static void usb_dp_regulator_onoff(struct usb_notifier_platform_data *pdata,
 	regulator_put(vdd3p3_dp);
 }
 
-extern int exynos_usbdrd_ldo_manual_control(bool on);
+extern int exynos_pd_hsi0_ldo_manual_control(bool on);
 static void usb_regulator_onoff(void *data, unsigned int onoff)
 {
 	struct usb_notifier_platform_data *pdata =
@@ -300,7 +300,7 @@ static void usb_regulator_onoff(void *data, unsigned int onoff)
 		}
 		pdata->usb_ldo_onoff = onoff;
 	} else if (pdata->usb_ldocontrol >= USB_LDOCONTROL_EXYNOS9820) {
-		exynos_usbdrd_ldo_manual_control(onoff);
+		exynos_pd_hsi0_ldo_manual_control(onoff);
 	} else {
 		pr_err("%s: can't control\n", __func__);
 	}

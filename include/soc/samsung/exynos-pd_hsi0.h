@@ -17,4 +17,7 @@ struct exynos_pd_hsi0_data {
 	int is_ldo_on;
 };
 
+extern int exynos_pd_hsi0_set_voltage(int voltage);
+extern bool exynos_pd_hsi0_get_ldo_status(void);
+
 #endif  /* __EXYNOS_PD_HSI0_H */
