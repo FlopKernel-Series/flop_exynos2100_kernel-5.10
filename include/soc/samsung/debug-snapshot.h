@@ -18,6 +18,9 @@
 #if IS_ENABLED(CONFIG_DEBUG_SNAPSHOT)
 #include <linux/sched/clock.h>
 
+#define DSS_FREQ_MAX_SIZE		SZ_32
+#define DSS_FREQ_MAX_NAME_SIZE		SZ_8
+
 struct clk;
 struct dbg_snapshot_helper_ops;
 struct notifier_block;

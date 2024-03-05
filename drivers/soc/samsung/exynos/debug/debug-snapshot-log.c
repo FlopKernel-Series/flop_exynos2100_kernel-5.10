@@ -51,7 +51,7 @@ struct dbg_snapshot_log_item dss_log_items[] = {
 
 /*  Internal interface variable */
 struct dbg_snapshot_log_misc dss_log_misc;
-static char dss_freq_name[SZ_32][SZ_8];
+static char dss_freq_name[DSS_FREQ_MAX_SIZE][DSS_FREQ_MAX_NAME_SIZE];
 static unsigned int dss_freq_size = 0;
 
 #define dss_get_log(item)						\
@@ -754,6 +754,18 @@ static void dbg_snapshot_print_lastinfo(void)
 {
 	int cpu;
 
+	if (!dss_log)
+		return;
+
+	if (dss_log_items[DSS_LOG_TASK_ID].entry.enabled ||
+	    dss_log_items[DSS_LOG_WORK_ID].entry.enabled ||
+	    dss_log_items[DSS_LOG_IRQ_ID].entry.enabled ||
+	    dss_log_items[DSS_LOG_CPUIDLE_ID].entry.enabled)
+		goto print_last_info;
+
+	return;
+
+print_last_info:
 	pr_info("<last info>\n");
 	for (cpu = 0; cpu < DSS_NR_CPUS; cpu++) {
 		pr_info("CPU ID: %d ----------------------------------\n", cpu);
