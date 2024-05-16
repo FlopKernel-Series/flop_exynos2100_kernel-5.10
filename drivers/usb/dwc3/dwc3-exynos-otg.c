@@ -760,8 +760,8 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 		if (extra_delay)
 			mdelay(100);
 
-		pm_runtime_put_sync_suspend(dev);
-		pm_runtime_put_sync_suspend(exynos_dev);
+		pm_runtime_put_sync(dev);
+		pm_runtime_put_sync(exynos_dev);
 		__pm_relax(dotg->wakelock);
 	}
 
