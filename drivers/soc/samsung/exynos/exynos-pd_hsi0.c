@@ -108,13 +108,13 @@ int exynos_pd_hsi0_ldo_manual_control(bool on)
 {
 	struct exynos_pd_hsi0_data *hsi0_data;
 
-	pr_info("%s ldo = %d\n", __func__, on);
-
 	hsi0_data = exynos_pd_hsi0_get_struct();
 	if (!hsi0_data)
 		return -ENODEV;
 
+	mutex_lock(&hsi0_data->power_lock);
 	exynos_pd_hsi0_ldo_control(hsi0_data, on);
+	mutex_unlock(&hsi0_data->power_lock);
 
 	return 0;
 
@@ -137,6 +137,34 @@ bool exynos_pd_hsi0_get_ldo_status(void)
 	return false;
 }
 EXPORT_SYMBOL_GPL(exynos_pd_hsi0_get_ldo_status);
+
+void exynos_pd_hsi0_write_lock(void)
+{
+	struct exynos_pd_hsi0_data *hsi0_data;
+
+	hsi0_data = exynos_pd_hsi0_get_struct();
+	if (!hsi0_data)
+		return;
+
+	mutex_lock(&hsi0_data->power_lock);
+
+	return;
+}
+EXPORT_SYMBOL_GPL(exynos_pd_hsi0_write_lock);
+
+void exynos_pd_hsi0_write_unlock(void)
+{
+	struct exynos_pd_hsi0_data *hsi0_data;
+
+	hsi0_data = exynos_pd_hsi0_get_struct();
+	if (!hsi0_data)
+		return;
+
+	mutex_unlock(&hsi0_data->power_lock);
+
+	return;
+}
+EXPORT_SYMBOL_GPL(exynos_pd_hsi0_write_unlock);
 
 static int exynos_pd_hsi0_probe(struct platform_device *pdev)
 {
@@ -170,6 +198,7 @@ static int exynos_pd_hsi0_probe(struct platform_device *pdev)
 				PTR_ERR(hsi0_data->vdd085_usb));
 		return PTR_ERR(hsi0_data->vdd085_usb);
 	}
+	mutex_init(&hsi0_data->power_lock);
 
 	/* vote on due to the regulators already turned on */
 	exynos_pd_hsi0_ldo_manual_control(true);
