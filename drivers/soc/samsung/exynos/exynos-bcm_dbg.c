@@ -107,7 +107,11 @@ static int __nocfi __exynos_bcm_dbg_ipc_send_data(enum exynos_bcm_dbg_ipc_type i
 	int i = 0;
 	struct cmd_data config;
 #endif
-	enum exynos_bcm_err_code ipc_err;
+#if IS_ENABLED(CONFIG_EXYNOS_ADV_TRACER) || IS_ENABLED(CONFIG_EXYNOS_BCM_DBG_GNR)
+    enum exynos_bcm_err_code ipc_err;
+#else
+    enum exynos_bcm_err_code ipc_err = E_OK;
+#endif
 	unsigned int *bcm_cmd;
 
 	if ((ipc_type < IPC_BCM_DBG_EVENT) ||
