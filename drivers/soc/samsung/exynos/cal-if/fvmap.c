@@ -5,6 +5,7 @@
 #include <linux/debugfs.h>
 #include <linux/uaccess.h>
 #include <linux/kobject.h>
+#include <linux/sysfs.h>
 #include <soc/samsung/cal-if.h>
 #include <linux/module.h>
 #include <linux/moduleparam.h>
@@ -119,12 +120,23 @@ static int get_vclk_id_from_margin_id(int margin_id)
 	for (i = 0; i < size; i++) {
 		vclk = cmucal_get_node(ACPM_VCLK_TYPE | i);
 
-		if (vclk->margin_id == margin_id)
+		if (vclk && vclk->margin_id == margin_id)
 			return i;
 	}
 
 	return -EINVAL;
 }
+
+struct fvmap_attribute {
+	struct kobj_attribute kattr;
+	int margin_id;
+};
+
+#define FVMAP_ATTR(_name, _mode, _show, _store, _domain)	\
+	static struct fvmap_attribute _name = {			\
+		.kattr = __ATTR(_name, _mode, _show, _store),	\
+		.margin_id = MARGIN_##_domain,			\
+	}
 
 #define attr_percent(margin_id, type)								\
 static ssize_t show_##type##_percent								\
@@ -204,6 +216,48 @@ static struct attribute *percent_margin_attrs[] = {
 
 static const struct attribute_group percent_margin_group = {
 	.attrs = percent_margin_attrs,
+};
+
+static ssize_t show_fv_table(struct kobject *kobj, struct kobj_attribute *attr,
+			     char *buf)
+{
+	int margin_id = container_of(attr, struct fvmap_attribute, kattr)->margin_id;
+	const struct fvmap_header *header = fvmap_base;
+	const struct rate_volt_header *table;
+	int idx, i;
+	ssize_t len;
+
+	idx = get_vclk_id_from_margin_id(margin_id);
+	if (idx < 0)
+		return idx;
+
+	if (!header[idx].num_of_lv)
+		return -ENODATA;
+
+	table = fvmap_base + header[idx].o_ratevolt;
+
+	len = sysfs_emit(buf, "Freq(kHz)\tVolt(uV)\n");
+	for (i = 0; i < header[idx].num_of_lv && len < PAGE_SIZE - 30; i++)
+		len += sysfs_emit_at(buf, len, "%-10u\t%-10u\n",
+				     table->table[i].rate, table->table[i].volt * STEP_UV);
+
+	return len;
+}
+
+FVMAP_ATTR(cpucl0_fv_table, 0444, show_fv_table, NULL, CPUCL0);
+FVMAP_ATTR(cpucl1_fv_table, 0444, show_fv_table, NULL, CPUCL1);
+FVMAP_ATTR(intg3d_fv_table, 0444, show_fv_table, NULL, G3D);
+
+static struct attribute *fvmap_attrs[] = {
+	&cpucl0_fv_table.kattr.attr,
+	&cpucl1_fv_table.kattr.attr,
+	&intg3d_fv_table.kattr.attr,
+	NULL,
+};
+
+static const struct attribute_group fvmap_group = {
+	.name = "fv_tables",
+	.attrs = fvmap_attrs,
 };
 
 #ifdef CONFIG_SEC_FACTORY
@@ -581,10 +635,27 @@ static int fvmap_copy_from_sram(void *map_base, void __iomem *sram_base)
 	return 0;
 }
 
+static void fvmap_create_group(const char *name, const struct attribute_group *group)
+{
+	struct kobject *kobj;
+	int ret;
+
+	kobj = kobject_create_and_add(name, kernel_kobj);
+	if (!kobj) {
+		pr_err("fvmap: failed to create %s kobject\n", name);
+		return;
+	}
+
+	ret = sysfs_create_group(kobj, group);
+	if (ret) {
+		pr_err("fvmap: failed to create %s sysfs group: %d\n", name, ret);
+		kobject_put(kobj);
+	}
+}
+
 int fvmap_init(void __iomem *sram_base)
 {
 	void *map_base;
-	struct kobject *kobj;
 	int ret;
 
 	if (fvmap_base)
@@ -611,22 +682,11 @@ int fvmap_init(void __iomem *sram_base)
 
 	fvmap_base = map_base;
 	sram_fvmap_base = sram_base;
-	/* percent margin for each doamin at runtime */
-	kobj = kobject_create_and_add("percent_margin", kernel_kobj);
-	if (!kobj)
-		pr_err("Fail to create percent_margin kboject\n");
-
-	if (sysfs_create_group(kobj, &percent_margin_group))
-		pr_err("Fail to create percent_margin group\n");
-
+	fvmap_create_group("percent_margin", &percent_margin_group);
 #ifdef CONFIG_SEC_FACTORY
-	kobj = kobject_create_and_add("asv-g", kernel_kobj);
-	if (!kobj)
-		pr_err("Fail to create asv-g kboject\n");
-
-	if (sysfs_create_group(kobj, &asv_g_spec_grp))
-		pr_err("Fail to create asv_g_spec group\n");
+	fvmap_create_group("asv-g", &asv_g_spec_grp);
 #endif
+	fvmap_create_group("fvmap", &fvmap_group);
 
 	return 0;
 }
