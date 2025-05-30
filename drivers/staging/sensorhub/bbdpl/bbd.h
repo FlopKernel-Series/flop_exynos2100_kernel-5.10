@@ -12,6 +12,7 @@
 #include <linux/cdev.h>
 #include <linux/circ_buf.h>
 #include <linux/firmware.h>
+#include <linux/sec_detect.h>
 
 #pragma pack(4)
 //typedef unsigned char   uint8_t;
