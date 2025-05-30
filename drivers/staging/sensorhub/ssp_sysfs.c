@@ -822,25 +822,41 @@ static ssize_t set_ssp_control(struct device *dev,
 
 #if defined(CONFIG_SENSORS_SSP_UNBOUND)	
 		int thd[2] = {200, 1000000};
-		int index = 0;
+		size_t thd_len = sizeof(thd[0]);
 
-		char *str = (char *)(buf + strlen(SSP_LIGHT_SEAMLESS_THD));
-		char *token = strsep(&str, ",");
+		if (sec_get_feat(SEC_FEAT_USES_SSP_UNBOUND)) {
+			int index = 0;
+			char *str = (char *)(buf + strlen(SSP_LIGHT_SEAMLESS_THD));
+			char *token = strsep(&str, ",");
 
-		while (token != NULL && index < 2) {
-			iRet = kstrtoint(token, 10, &thd[index++]);
-			if (iRet < 0) {
-				pr_err("[SSP]: %s - kstrtoint failed.(%d)\n", __func__, iRet);
+			while (token != NULL && index < 2) {
+				iRet = kstrtoint(token, 10, &thd[index++]);
+				if (iRet < 0) {
+					pr_err("[SSP]: %s - kstrtoint failed.(%d)\n", __func__, iRet);
+					if (msg != NULL)
+						kfree(msg);
+					return iRet;
+				}
+				token = strsep(&str, ",");
+			}
+
+			thd_len = sizeof(thd);
+			pr_err("set light_seamless threshold = %d,%d", thd[0], thd[1]);
+		} else {
+			int ret = kstrtoint(buf + strlen(SSP_LIGHT_SEAMLESS_THD), 10, &thd[0]);
+
+			if (ret < 0) {
+				pr_err("[SSP]: %s - kstrtoint failed.(%d)\n", __func__, ret);
 				if (msg != NULL)
 					kfree(msg);
-				return iRet;
+				return ret;
 			}
-			token = strsep(&str, ",");
-		}
 
-		pr_err("set light_seamless threshold = %d,%d", thd[0], thd[1]);
+			pr_err("set light_seamless threshold = %d", thd[0]);
+		}
 #else
 		int thd = 200;
+		size_t thd_len = sizeof(thd);
 		int ret = kstrtoint(buf + strlen(SSP_LIGHT_SEAMLESS_THD), 10, &thd);
 
 		if (ret < 0) {
@@ -860,7 +876,7 @@ static ssize_t set_ssp_control(struct device *dev,
 			return iRet;
 		}
 		msg->cmd = MSG2SSP_AP_LIGHT_SEAMLESS_THD;
-		msg->length = sizeof(thd);
+		msg->length = thd_len;
 		msg->options = AP2HUB_WRITE;
 		msg->buffer = (char *)&thd;
 		msg->free_buffer = 0;
