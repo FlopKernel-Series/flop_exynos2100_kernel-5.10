@@ -19,6 +19,7 @@
 #include <linux/kthread.h>
 #include <linux/freezer.h>
 #include <linux/memblock.h>
+#include <linux/sec_detect.h>
 
 #include "rbinregion.h"
 #include "heap_private.h"
@@ -517,10 +518,15 @@ static struct platform_driver rbin_heap_driver = {
 
 int __init rbin_dma_heap_init(void)
 {
+	if (!sec_get_feat(SEC_FEAT_USES_RBIN)) {
+		SEC_DETECT_LOG("This device cannot use rbin heap, disabling it\n");
+		return 0;
+	}
 	return platform_driver_register(&rbin_heap_driver);
 }
 
 void rbin_dma_heap_exit(void)
 {
-	platform_driver_unregister(&rbin_heap_driver);
+	if (sec_get_feat(SEC_FEAT_USES_RBIN))
+		platform_driver_unregister(&rbin_heap_driver);
 }

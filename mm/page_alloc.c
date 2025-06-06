@@ -72,6 +72,7 @@
 #include <linux/psi.h>
 #include <linux/padata.h>
 #include <linux/khugepaged.h>
+#include <linux/sec_detect.h>
 #include <trace/hooks/mm.h>
 
 #include <asm/sections.h>
@@ -5770,8 +5771,10 @@ long si_mem_available(void)
 #if IS_ENABLED(CONFIG_ION_RBIN_HEAP)
 	available += atomic_read(&rbin_cached_pages);
 #elif IS_ENABLED(CONFIG_RBIN)
-	rbin_oem_func(GET_RBIN_STATS, stats);
-	available += stats[RBIN_CACHED];
+	if (sec_get_feat(SEC_FEAT_USES_RBIN)) {
+		rbin_oem_func(GET_RBIN_STATS, stats);
+		available += stats[RBIN_CACHED];
+	}
 #endif
 
 	if (available < 0)
@@ -5786,7 +5789,8 @@ void si_meminfo(struct sysinfo *val)
 #if IS_ENABLED(CONFIG_ION_RBIN_HEAP)
 	val->totalram += totalrbin_pages;
 #elif IS_ENABLED(CONFIG_RBIN)
-	val->totalram += rbin_total;
+	if (sec_get_feat(SEC_FEAT_USES_RBIN))
+		val->totalram += rbin_total;
 #endif
 	val->sharedram = global_node_page_state(NR_SHMEM);
 	val->freeram = global_zone_page_state(NR_FREE_PAGES);

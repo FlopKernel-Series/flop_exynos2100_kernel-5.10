@@ -14,6 +14,7 @@
 #include <linux/spinlock.h>
 #include <linux/swap.h>
 #include <linux/sched/signal.h>
+#include <linux/sec_detect.h>
 #include "page_pool.h"
 
 struct dmabuf_page_pool_with_spinlock {
@@ -107,7 +108,12 @@ EXPORT_SYMBOL_GPL(dmabuf_page_pool_alloc);
 
 void dmabuf_page_pool_free(struct dmabuf_page_pool *pool, struct page *page)
 {
-#ifndef CONFIG_RBIN
+#if IS_ENABLED(CONFIG_RBIN)
+	if (!sec_get_feat(SEC_FEAT_USES_RBIN)) {
+		if (WARN_ON(pool->order != compound_order(page)))
+			return;
+	}
+#else
 	if (WARN_ON(pool->order != compound_order(page)))
 		return;
 #endif

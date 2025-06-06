@@ -13,6 +13,7 @@
 #include <linux/vmstat.h>
 #include <linux/atomic.h>
 #include <linux/vmalloc.h>
+#include <linux/sec_detect.h>
 #ifdef CONFIG_CMA
 #include <linux/cma.h>
 #endif
@@ -60,8 +61,10 @@ static int meminfo_proc_show(struct seq_file *m, void *v)
 	rbinfree = atomic_read(&rbin_free_pages);
 	cached += atomic_read(&rbin_cached_pages);
 #elif IS_ENABLED(CONFIG_RBIN)
-	rbin_oem_func(GET_RBIN_STATS, stats);
-	cached += stats[RBIN_CACHED];
+	if (sec_get_feat(SEC_FEAT_USES_RBIN)) {
+		rbin_oem_func(GET_RBIN_STATS, stats);
+		cached += stats[RBIN_CACHED];
+	}
 #endif
 	if (cached < 0)
 		cached = 0;
@@ -78,8 +81,13 @@ static int meminfo_proc_show(struct seq_file *m, void *v)
 	show_val_kb(m, "MemFree:        ", i.freeram + rbinfree);
 	show_val_kb(m, "MemAvailable:   ", available + rbinfree);
 #elif IS_ENABLED(CONFIG_RBIN)
-	show_val_kb(m, "MemFree:        ", i.freeram + stats[RBIN_FREE]);
-	show_val_kb(m, "MemAvailable:   ", available + stats[RBIN_FREE]);
+	if (sec_get_feat(SEC_FEAT_USES_RBIN)) {
+		show_val_kb(m, "MemFree:        ", i.freeram + stats[RBIN_FREE]);
+		show_val_kb(m, "MemAvailable:   ", available + stats[RBIN_FREE]);
+	} else {
+		show_val_kb(m, "MemFree:        ", i.freeram);
+		show_val_kb(m, "MemAvailable:   ", available);
+	}
 #else
 	show_val_kb(m, "MemFree:        ", i.freeram);
 	show_val_kb(m, "MemAvailable:   ", available);
@@ -120,11 +128,13 @@ static int meminfo_proc_show(struct seq_file *m, void *v)
 	show_val_kb(m, "RbinCached:     ",
 		    atomic_read(&rbin_cached_pages));
 #elif IS_ENABLED(CONFIG_RBIN)
-	show_val_kb(m, "RbinTotal:      ", rbin_total);
-	show_val_kb(m, "RbinAlloced:    ", stats[RBIN_ALLOCATED] + stats[RBIN_POOL]);
-	show_val_kb(m, "RbinPool:       ", stats[RBIN_POOL]);
-	show_val_kb(m, "RbinFree:       ", stats[RBIN_FREE]);
-	show_val_kb(m, "RbinCached:     ", stats[RBIN_CACHED]);
+	if (sec_get_feat(SEC_FEAT_USES_RBIN)) {
+		show_val_kb(m, "RbinTotal:      ", rbin_total);
+		show_val_kb(m, "RbinAlloced:    ", stats[RBIN_ALLOCATED] + stats[RBIN_POOL]);
+		show_val_kb(m, "RbinPool:       ", stats[RBIN_POOL]);
+		show_val_kb(m, "RbinFree:       ", stats[RBIN_FREE]);
+		show_val_kb(m, "RbinCached:     ", stats[RBIN_CACHED]);
+	}
 #endif
 
 	show_val_kb(m, "SwapTotal:      ", i.totalswap);
