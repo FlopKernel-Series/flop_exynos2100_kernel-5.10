@@ -19,6 +19,7 @@
 #include <linux/types.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
+#include <linux/workqueue.h>
 #include <dt-bindings/soc/samsung/exynos-bts.h>
 #include <soc/samsung/exynos-pd.h>
 #include <soc/samsung/bts.h>
@@ -81,6 +82,9 @@ struct bts_device {
 
 	spinlock_t		lock;
 	struct mutex		mutex_lock;
+
+	struct work_struct	qos_update_work;
+	struct workqueue_struct	*qos_update_wq;
 
 	unsigned int		num_bts;
 	unsigned int		num_scen;
