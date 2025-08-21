@@ -9,3 +9,4 @@ pinctrl-samsung-core-$(CONFIG_PINCTRL_EXYNOS_ARM64)	+= pinctrl-exynos-arm64.o
 pinctrl-samsung-core-$(CONFIG_PINCTRL_EXYNOS2100)	+= pinctrl-exynos2100.o
 pinctrl-samsung-core-$(CONFIG_PINCTRL_S3C24XX)	+= pinctrl-s3c24xx.o
 pinctrl-samsung-core-$(CONFIG_PINCTRL_S3C64XX)	+= pinctrl-s3c64xx.o
+obj-$(CONFIG_PINCTRL_SEC_GPIO_DVS)	+= secgpio_dvs.o

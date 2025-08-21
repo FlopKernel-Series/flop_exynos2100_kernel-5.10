@@ -32,6 +32,10 @@
 #include "../core.h"
 #include "pinctrl-samsung.h"
 
+#if IS_ENABLED(CONFIG_PINCTRL_SEC_GPIO_DVS)
+#include "secgpio_dvs.h"
+#endif /* CONFIG_PINCTRL_SEC_GPIO_DVS */
+
 /* maximum number of the memory resources */
 #define	SAMSUNG_PINCTRL_NUM_RESOURCES	2
 
@@ -285,12 +289,12 @@ static int samsung_dt_node_to_map(struct pinctrl_dev *pctldev,
 	return 0;
 }
 
+static const char * const reg_names[] = {"CON", "DAT", "PUD", "DRV",
+		"CON_PDN", "PUD_PDN"};
 #ifdef CONFIG_DEBUG_FS
 /* Forward declaration which can be used by samsung_pin_dbg_show */
 static int samsung_pinconf_get(struct pinctrl_dev *pctldev, unsigned int pin,
 					unsigned long *config);
-static const char * const reg_names[] = {"CON", "DAT", "PUD", "DRV", "CON_PDN",
-					 "PUD_PDN"};
 
 static void samsung_pin_dbg_show(struct pinctrl_dev *pctldev,
 				struct seq_file *s, unsigned int pin)
@@ -418,6 +422,9 @@ static void samsung_pinmux_setup(struct pinctrl_dev *pctldev, unsigned selector,
 	data |= func->val << shift;
 	writel(data, reg + type->reg_offset[PINCFG_TYPE_FUNC]);
 
+	drvdata->pin_groups[grp->pins[0] - drvdata->pin_base].state[PINCFG_TYPE_FUNC] =
+		((data >> shift) & mask);
+
 	spin_unlock_irqrestore(&bank->slock, flags);
 }
 
@@ -473,6 +480,8 @@ static int samsung_pinconf_rw(struct pinctrl_dev *pctldev, unsigned int pin,
 		data &= ~(mask << shift);
 		data |= (cfg_value << shift);
 		writel(data, reg_base + cfg_reg);
+		drvdata->pin_groups[pin - drvdata->pin_base].state[cfg_type] =
+			((data >> shift) & mask);
 	} else {
 		data >>= shift;
 		data &= mask;
@@ -621,6 +630,80 @@ static void samsung_pinconf_group_dbg_show(struct pinctrl_dev *pctldev,
 }
 #endif
 
+static int exynos_pin_get_drvdata(unsigned int pin, const char *pin_str,
+		struct samsung_pinctrl_drv_data **drvdata_dbg)
+{
+	struct samsung_pinctrl_drv_data *drvdata;
+	struct samsung_pin_bank *pbank;
+	unsigned int i;
+	int ret = -1;
+
+	if (pin_str == NULL)
+		return ret;
+
+	drvdata = list_first_entry(&drvdata_list,
+			struct samsung_pinctrl_drv_data, node);
+
+	list_for_each_entry(drvdata, &drvdata_list, node) {
+		/* Do not access off block pinctrl drvdata */
+		if (!drvdata->resume)
+			continue;
+
+		for (i = 0; i < drvdata->nr_banks; i++) {
+			pbank = &drvdata->pin_banks[i];
+			if (!strncmp(pbank->name, pin_str,
+					strlen(pbank->name))) {
+				*drvdata_dbg = drvdata;
+				ret = 0;
+			}
+		}
+	}
+
+	return ret;
+}
+
+void exynos_pin_dbg_show(unsigned int pin, const char *pin_str)
+{
+	struct samsung_pinctrl_drv_data *drvdata_dbg = NULL;
+	unsigned long config;
+	enum pincfg_type cfg_type;
+	int ret = 0;
+
+	if (!exynos_pin_get_drvdata(pin, pin_str, &drvdata_dbg)) {
+		struct pin_desc *desc;
+		char str[sizeof(" CON_PDN(0x00)") * PINCFG_TYPE_NUM + 1];
+
+		desc = pin_desc_get(drvdata_dbg->pctl_dev, pin);
+		if (desc == NULL) {
+			pr_err("%s: Cannot find %d [%s] desc\n",
+				__func__, pin, pin_str);
+			return;
+		}
+
+		memset(str, ' ', sizeof(str));
+		str[sizeof(str) - 1] = '\0';
+
+		for (cfg_type = 0; cfg_type < PINCFG_TYPE_NUM; cfg_type++) {
+			config = PINCFG_PACK(cfg_type, 0);
+			ret = samsung_pinconf_get(drvdata_dbg->pctl_dev,
+					pin, &config);
+			if (ret < 0)
+				continue;
+
+			sprintf(str + cfg_type * 14, "%7s(0x%02lx) ",
+					reg_names[cfg_type],
+					PINCFG_UNPACK_VALUE(config));
+		}
+
+		/* protect string overflow */
+		str[sizeof(str) - 1] = '\0';
+		pr_err("%s: pin %d [%s] %s\n", __func__, pin, desc->name, str);
+	} else {
+		pr_err("%s: Cannot find %d [%s]\n", __func__, pin, pin_str);
+	}
+}
+EXPORT_SYMBOL(exynos_pin_dbg_show);
+
 /* list of pinconfig callbacks for pinconfig vertical in the pinctrl code */
 static const struct pinconf_ops samsung_pinconf_ops = {
 	.pin_config_get		= samsung_pinconf_get,
@@ -643,15 +726,18 @@ static void samsung_gpio_set_value(struct gpio_chip *gc,
 	struct samsung_pin_bank *bank = gpiochip_get_data(gc);
 	const struct samsung_pin_bank_type *type = bank->type;
 	void __iomem *reg;
-	u32 data;
+	u32 data, pin;
 
 	reg = bank->pctl_base + bank->pctl_offset;
+	pin = bank->grange.pin_base + offset - bank->drvdata->pin_base;
 
 	data = readl(reg + type->reg_offset[PINCFG_TYPE_DAT]);
 	data &= ~(1 << offset);
 	if (value)
 		data |= 1 << offset;
 	writel(data, reg + type->reg_offset[PINCFG_TYPE_DAT]);
+
+	bank->drvdata->pin_groups[pin].state[PINCFG_TYPE_DAT] = value;
 }
 
 /* gpiolib gpio_set callback function */
@@ -692,14 +778,17 @@ static int samsung_gpio_set_direction(struct gpio_chip *gc,
 {
 	const struct samsung_pin_bank_type *type;
 	struct samsung_pin_bank *bank;
+	struct samsung_pinctrl_drv_data *drvdata;
 	void __iomem *reg;
-	u32 data, mask, shift;
+	u32 pin, data, mask, shift;
 
 	bank = gpiochip_get_data(gc);
 	type = bank->type;
+	drvdata = bank->drvdata;
 
 	reg = bank->pctl_base + bank->pctl_offset
 			+ type->reg_offset[PINCFG_TYPE_FUNC];
+	pin = bank->grange.pin_base + offset - drvdata->pin_base;
 
 	mask = (1 << type->fld_width[PINCFG_TYPE_FUNC]) - 1;
 	shift = offset * type->fld_width[PINCFG_TYPE_FUNC];
@@ -711,8 +800,11 @@ static int samsung_gpio_set_direction(struct gpio_chip *gc,
 
 	data = readl(reg);
 	data &= ~(mask << shift);
-	if (!input)
+	if (!input) {
 		data |= EXYNOS_PIN_FUNC_OUTPUT << shift;
+		drvdata->pin_groups[pin].state[PINCFG_TYPE_FUNC] = EXYNOS_PIN_FUNC_OUTPUT;
+	} else
+		drvdata->pin_groups[pin].state[PINCFG_TYPE_FUNC] = EXYNOS_PIN_FUNC_INPUT;
 	writel(data, reg);
 
 	return 0;
@@ -1079,6 +1171,46 @@ static int samsung_gpiolib_register(struct platform_device *pdev,
 	return 0;
 }
 
+static int samsung_pinctrl_debug_set(struct samsung_pinctrl_drv_data *drvdata)
+{
+	struct samsung_pin_bank *bank;
+	void __iomem *reg_base;
+	u32 pin_offset;
+	unsigned long flags;
+	enum pincfg_type cfg_type;
+	const struct samsung_pin_bank_type *type;
+	u32 data, width, mask, shift, cfg_reg;
+	int i;
+
+	for (i = 0; i < drvdata->pctl_dev->desc->npins; i++) {
+		pin_to_reg_bank(drvdata, i, &reg_base,
+				&pin_offset, &bank);
+		drvdata->pin_groups[i].state_num = 0;
+		for (cfg_type = 0; cfg_type < PINCFG_TYPE_NUM; cfg_type++) {
+			type = bank->type;
+			if (!type->fld_width[cfg_type])
+				continue;
+
+			spin_lock_irqsave(&bank->slock, flags);
+			width = type->fld_width[cfg_type];
+			cfg_reg = type->reg_offset[cfg_type];
+			mask = (1 << width) - 1;
+			shift = pin_offset * width;
+
+			data = readl(reg_base + cfg_reg);
+
+			data >>= shift;
+			data &= mask;
+
+			drvdata->pin_groups[i].state[cfg_type] = data;
+			drvdata->pin_groups[i].state_num++;
+			spin_unlock_irqrestore(&bank->slock, flags);
+		}
+	}
+
+	return 0;
+}
+
 static const struct samsung_pin_ctrl *
 samsung_pinctrl_get_soc_data_for_of_alias(struct platform_device *pdev)
 {
@@ -1167,6 +1299,8 @@ samsung_pinctrl_get_soc_data(struct samsung_pinctrl_drv_data *d,
 		bank->eint_num = bdata->eint_num;
 		bank->fltcon_offset = bdata->fltcon_offset;
 		bank->name = bdata->name;
+		bank->sysreg_cmgp_offs = bdata->sysreg_cmgp_offs;
+		bank->sysreg_cmgp_bit = bdata->sysreg_cmgp_bit;
 
 		spin_lock_init(&bank->slock);
 		bank->drvdata = d;
@@ -1251,6 +1385,7 @@ static int samsung_pinctrl_probe(struct platform_device *pdev)
 	/* Add to the global list */
 	list_add_tail(&drvdata->node, &drvdata_list);
 
+	samsung_pinctrl_debug_set(drvdata);
 	return 0;
 
 err_unregister:
@@ -1284,6 +1419,9 @@ static void samsung_pinctrl_suspend_dev(
 	ret = pinctrl_force_sleep(drvdata->pctl_dev);
 	if (ret)
 		dev_err(drvdata->dev, "could not set sleep pinstate %d\n", ret);
+
+	if (!drvdata->suspend)
+		return;
 
 	for (i = 0; i < drvdata->nr_banks; i++) {
 		struct samsung_pin_bank *bank = &drvdata->pin_banks[i];
@@ -1406,6 +1544,7 @@ static void samsung_pinctrl_resume(void)
 	}
 }
 
+#if !IS_ENABLED(CONFIG_SEC_PM_DEBUG)
 u32 exynos_eint_to_pin_num(int eint)
 {
 	struct samsung_pinctrl_drv_data *drvdata;
@@ -1426,7 +1565,15 @@ u32 exynos_eint_to_pin_num(int eint)
 	return drvdata->pin_base + eint + offset;
 }
 EXPORT_SYMBOL(exynos_eint_to_pin_num);
+#else
+static int exynos_eint_offset;
 
+u32 exynos_eint_to_pin_num(int eint)
+{
+	return exynos_eint_offset + eint;
+}
+EXPORT_SYMBOL(exynos_eint_to_pin_num);
+#endif /* !CONFIG_SEC_PM_DEBUG */
 #else
 #define samsung_pinctrl_suspend		NULL
 #define samsung_pinctrl_resume		NULL
@@ -1480,6 +1627,7 @@ static const struct of_device_id samsung_pinctrl_dt_match[] = {
 #endif
 	{},
 };
+MODULE_DEVICE_TABLE(of, samsung_pinctrl_dt_match);
 
 static struct platform_driver samsung_pinctrl_driver = {
 	.probe		= samsung_pinctrl_probe,
@@ -1490,6 +1638,39 @@ static struct platform_driver samsung_pinctrl_driver = {
 	},
 };
 
+#if IS_ENABLED(CONFIG_SEC_PM_DEBUG)
+static void calculate_eint_offset_work_function(struct work_struct *work)
+{
+	struct samsung_pinctrl_drv_data *drvdata;
+	struct samsung_pin_bank *pbank;
+	int i, offset;
+	int found = 0;
+
+	list_for_each_entry(drvdata, &drvdata_list, node) {
+		offset = 0;
+
+		for (i = 0; i < drvdata->nr_banks; i++) {
+			pbank = &drvdata->pin_banks[i];
+			if (!strncmp(pbank->name, "gpa0", strlen(pbank->name))) {
+				found = 1;
+				break;
+			}
+
+			offset += pbank->nr_pins;
+		}
+
+		if (found) {
+			exynos_eint_offset = drvdata->pin_base + offset;
+			break;
+		}
+	}
+}
+
+static DECLARE_DELAYED_WORK(calculate_eint_offset_work,
+			    calculate_eint_offset_work_function);
+#endif /* CONFIG_SEC_PM_DEBUG */
+
+#if 1
 static int __init samsung_pinctrl_drv_register(void)
 {
 	/*
@@ -1500,8 +1681,14 @@ static int __init samsung_pinctrl_drv_register(void)
 	 */
 	register_syscore_ops(&samsung_pinctrl_syscore_ops);
 
+#if IS_ENABLED(CONFIG_SEC_PM_DEBUG)
+	schedule_delayed_work(&calculate_eint_offset_work,
+			      msecs_to_jiffies(30000));
+#endif /* CONFIG_SEC_PM_DEBUG */
+
 	return platform_driver_register(&samsung_pinctrl_driver);
 }
+#endif
 postcore_initcall(samsung_pinctrl_drv_register);
 
 static void __exit samsung_pinctrl_drv_unregister(void)
@@ -1511,5 +1698,267 @@ static void __exit samsung_pinctrl_drv_unregister(void)
 module_exit(samsung_pinctrl_drv_unregister);
 
 
+#if IS_ENABLED(CONFIG_PINCTRL_SEC_GPIO_DVS)
+
+#define GET_RESULT_GPIO(a, b, c)	\
+	((a<<4 & 0xF0) | (b<<1 & 0xE) | (c & 0x1))
+
+static struct gpiomap_result_t gpiomap_result;
+
+static u32 gpiodvs_get_by_type(struct samsung_pin_bank *bank,
+		void __iomem *reg_base, u32 pin_offset,
+		enum pincfg_type cfg_type)
+{
+	const struct samsung_pin_bank_type *type;
+	u32 data, width, mask, shift, cfg_reg;
+
+	type = bank->type;
+
+	if (!type->fld_width[cfg_type])
+		return 0;
+
+	width = type->fld_width[cfg_type];
+	cfg_reg = type->reg_offset[cfg_type];
+	mask = (1 << width) - 1;
+	shift = pin_offset * width;
+
+	data = readl(reg_base + cfg_reg);
+
+	data >>= shift;
+	data &= mask;
+
+	return data;
+}
+
+static u8 gpiodvs_combine_data(u32 *data, unsigned char phonestate)
+{
+	u8 temp_io, temp_pdpu, temp_lh;
+
+	/* GPIO DVS
+	 * FUNC - input: 1, output: 2 eint:3 func: 0
+	 * PUD - no-pull: 0, pull-down: 1, pull-up: 2 error: 7
+	 * DATA - high: 1, low: 0
+	 */
+	if (phonestate == PHONE_INIT) {
+		switch (data[PINCFG_TYPE_FUNC]) {
+		case 0x0:	/* input */
+			temp_io = 1;
+			break;
+		case 0x1:	/* output */
+			temp_io = 2;
+			break;
+		case 0xf:	/* eint */
+			temp_io = 3;
+			break;
+		default:	/* func */
+			temp_io = 0;
+			break;
+		}
+
+		if (data[PINCFG_TYPE_PUD] == 3)
+			data[PINCFG_TYPE_PUD] = 2;
+
+		temp_pdpu = data[PINCFG_TYPE_PUD];
+		temp_lh = data[PINCFG_TYPE_DAT];
+	} else {
+		switch (data[PINCFG_TYPE_CON_PDN]) {
+		case 0x0:	/* output low */
+			temp_io = 2;
+			temp_lh = 0;
+			break;
+		case 0x1:	/* output high*/
+			temp_io = 2;
+			temp_lh = 1;
+			break;
+		case 0x2:	/* input */
+			temp_io = 1;
+			temp_lh = data[PINCFG_TYPE_DAT];
+			break;
+		case 0x3:	/* previous state */
+			temp_io = 4;
+			temp_lh = data[PINCFG_TYPE_DAT];
+			break;
+		default:	/* func */
+			pr_err("%s: invalid con pdn: %u\n", __func__,
+					data[PINCFG_TYPE_CON_PDN]);
+			temp_io = 0;
+			temp_lh = 0;
+			break;
+		}
+
+		if (data[PINCFG_TYPE_PUD_PDN] == 3)
+			data[PINCFG_TYPE_PUD_PDN] = 2;
+
+		temp_pdpu = data[PINCFG_TYPE_PUD_PDN];
+	}
+
+	return GET_RESULT_GPIO(temp_io, temp_pdpu, temp_lh);
+}
+
+static bool should_skip_gpio_group(const char *bank_name,
+		const char *skip_grps)
+{
+	const char *cp = skip_grps;
+
+	while (cp) {
+		if (!strncmp(bank_name, cp, 3))
+			return true;
+
+		cp = strpbrk(cp, " ");
+		if (cp)
+			cp++;
+	}
+
+	return false;
+}
+
+static void gpiodvs_check_init_gpio(struct samsung_pinctrl_drv_data *drvdata,
+		unsigned int pin, const char *skip_grps)
+{
+	static unsigned int init_gpio_idx;
+	struct samsung_pin_bank *bank;
+	void __iomem *reg_base;
+	u32 pin_offset;
+	unsigned long flags;
+	enum pincfg_type pt;
+	u32 data[PINCFG_TYPE_NUM];
+
+	pin_to_reg_bank(drvdata, pin - drvdata->pin_base,
+			&reg_base,
+			&pin_offset, &bank);
+
+	/* Some of GPIO groups should not be accessed
+	 * while non-secure state or
+	 * power domain was disabled.
+	 */
+	if (should_skip_gpio_group(bank->name, skip_grps)) {
+		init_gpio_idx++;
+		goto out;
+	}
+
+	spin_lock_irqsave(&bank->slock, flags);
+	for (pt = PINCFG_TYPE_FUNC; pt <= PINCFG_TYPE_PUD; pt++)
+		data[pt] = gpiodvs_get_by_type(bank, reg_base, pin_offset, pt);
+	spin_unlock_irqrestore(&bank->slock, flags);
+
+	gpiomap_result.init[init_gpio_idx++] =
+		gpiodvs_combine_data(data, PHONE_INIT);
+out:
+	pr_debug("%s: init[%u]=0x%02x\n", __func__, init_gpio_idx - 1,
+			gpiomap_result.init[init_gpio_idx - 1]);
+}
+
+static void gpiodvs_check_sleep_gpio(struct samsung_pinctrl_drv_data *drvdata,
+		unsigned int pin, const char *skip_grps)
+{
+	static unsigned int sleep_gpio_idx;
+	struct samsung_pin_bank *bank;
+	void __iomem *reg_base;
+	u32 pin_offset;
+	unsigned long flags;
+	enum pincfg_type pt;
+	u32 data[PINCFG_TYPE_NUM];
+	const u8 *widths;
+	const unsigned int sleep_type_mask = BIT(PINCFG_TYPE_DAT) |
+		BIT(PINCFG_TYPE_CON_PDN) | BIT(PINCFG_TYPE_PUD_PDN);
+
+	pin_to_reg_bank(drvdata, pin - drvdata->pin_base,
+			&reg_base, &pin_offset, &bank);
+
+	/* Some of GPIO groups should not access
+	 * during non-secure state or
+	 * power domain is disabled.
+	 */
+	if (should_skip_gpio_group(bank->name, skip_grps)) {
+		sleep_gpio_idx++;
+		goto out;
+	}
+
+	widths = bank->type->fld_width;
+	if (widths[PINCFG_TYPE_CON_PDN]) {
+		spin_lock_irqsave(&bank->slock, flags);
+		for (pt = PINCFG_TYPE_DAT; pt <= PINCFG_TYPE_PUD_PDN; pt++) {
+			if (sleep_type_mask & BIT(pt))
+				data[pt] = gpiodvs_get_by_type(bank, reg_base,
+						pin_offset, pt);
+		}
+		spin_unlock_irqrestore(&bank->slock, flags);
+
+		gpiomap_result.sleep[sleep_gpio_idx++] =
+			gpiodvs_combine_data(data, PHONE_SLEEP);
+	} else {
+		/* Alive part */
+		spin_lock_irqsave(&bank->slock, flags);
+		for (pt = PINCFG_TYPE_FUNC; pt <= PINCFG_TYPE_PUD; pt++)
+			data[pt] = gpiodvs_get_by_type(bank, reg_base,
+					pin_offset, pt);
+		spin_unlock_irqrestore(&bank->slock, flags);
+
+		gpiomap_result.sleep[sleep_gpio_idx++] =
+			gpiodvs_combine_data(data, PHONE_INIT);
+	}
+out:
+	pr_debug("%s: sleep[%u]=0x%02x\n", __func__,
+			sleep_gpio_idx - 1,
+			gpiomap_result.sleep[sleep_gpio_idx - 1]);
+}
+
+static void gpiodvs_check_gpio_regs(struct samsung_pinctrl_drv_data *drvdata,
+		unsigned char phonestate, const char *skip_grps)
+{
+	int i, j;
+
+	for (i = 0; i < drvdata->nr_groups; i++) {
+		const unsigned int *pins = drvdata->pin_groups[i].pins;
+
+		for (j = 0; j < drvdata->pin_groups[i].num_pins; j++) {
+			if (phonestate == PHONE_INIT)
+				gpiodvs_check_init_gpio(drvdata, pins[j],
+						skip_grps);
+			else
+				gpiodvs_check_sleep_gpio(drvdata, pins[j],
+						skip_grps);
+		}
+	}
+}
+
+static void check_gpio_status(unsigned char phonestate, const char *skip_grps)
+{
+	struct samsung_pinctrl_drv_data *drvdata;
+
+	list_for_each_entry(drvdata, &drvdata_list, node) {
+		gpiodvs_check_gpio_regs(drvdata, phonestate, skip_grps);
+	}
+}
+
+static int exynos2100_secgpio_get_nr_gpio(void)
+{
+	unsigned int i, j;
+	int nr_gpio = 0;
+	const struct samsung_pin_ctrl *pin_ctrl = exynos2100_of_data.ctrl;
+	unsigned int num_ctrl = exynos2100_of_data.num_ctrl;
+
+	for (i = 0; i < num_ctrl; i++) {
+		for (j = 0; j < pin_ctrl[i].nr_banks; j++)
+			nr_gpio += pin_ctrl[i].pin_banks[j].nr_pins;
+	}
+
+	return nr_gpio;
+}
+
+static struct gpio_dvs_t exynos2100_secgpio_dvs = {
+	.result = &gpiomap_result,
+	.check_gpio_status = check_gpio_status,
+	.skip_grps = "gpv", /* DMIC(VTS) */
+};
+
+const struct secgpio_dvs_data exynos2100_secgpio_dvs_data = {
+	.gpio_dvs = &exynos2100_secgpio_dvs,
+	.get_nr_gpio = exynos2100_secgpio_get_nr_gpio,
+};
+EXPORT_SYMBOL_GPL(exynos2100_secgpio_dvs_data);
+#endif /* CONFIG_PINCTRL_SEC_GPIO_DVS */
+
 MODULE_LICENSE("GPL");
+MODULE_AUTHOR("Hyunki Koo <hyunki00.koo@samsung.com>");
 MODULE_DESCRIPTION("Samsung Exynos GPIO driver");

@@ -24,6 +24,7 @@
 #include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <linux/regmap.h>
+#include <linux/mfd/syscon.h>
 #include <linux/err.h>
 #include <linux/soc/samsung/exynos-pmu.h>
 #include <linux/soc/samsung/exynos-regs-pmu.h>
@@ -155,7 +156,7 @@ static int exynos_irq_request_resources(struct irq_data *irqd)
 	struct samsung_pin_bank *bank = irq_data_get_irq_chip_data(irqd);
 	const struct samsung_pin_bank_type *bank_type = bank->type;
 	unsigned long reg_con, flags;
-	unsigned int shift, mask, con;
+	unsigned int shift, mask, con, pin;
 	int ret;
 
 	ret = gpiochip_lock_as_irq(&bank->gpio_chip, irqd->hwirq);
@@ -177,6 +178,8 @@ static int exynos_irq_request_resources(struct irq_data *irqd)
 	con |= EXYNOS_PIN_FUNC_EINT << shift;
 	writel(con, bank->pctl_base + reg_con);
 
+	pin = bank->grange.pin_base + irqd->hwirq - bank->drvdata->pin_base;
+	bank->drvdata->pin_groups[pin].state[PINCFG_TYPE_FUNC] = EXYNOS_PIN_FUNC_EINT;
 	spin_unlock_irqrestore(&bank->slock, flags);
 
 	return 0;
@@ -394,7 +397,9 @@ err_domains:
 	return ret;
 }
 
-DECLARE_BITMAP(exynos_eint_wake_mask_array, 96) = { [0 ... BITS_TO_LONGS(96) - 1] = ~0UL};
+static DECLARE_BITMAP(exynos_eint_wake_mask_array_ul, 96) =
+		      { [0 ... BITS_TO_LONGS(96) - 1] = ~0UL};
+u32 exynos_eint_wake_mask_array[3];
 EXPORT_SYMBOL(exynos_eint_wake_mask_array);
 
 static int exynos_wkup_irq_set_wake(struct irq_data *irqd, unsigned int on)
@@ -423,6 +428,17 @@ static int exynos_wkup_irq_set_wake(struct irq_data *irqd, unsigned int on)
 		 exynos_eint_wake_mask_array[0],
 		 exynos_eint_wake_mask_array[1],
 		 exynos_eint_wake_mask_array[2]);
+	return 0;
+}
+
+static int exynos_cmgp_wkup_irq_set_wake(struct irq_data *irqd, unsigned int on)
+{
+	struct samsung_pin_bank *bank = irq_data_get_irq_chip_data(irqd);
+	struct samsung_pinctrl_drv_data *drvdata = bank->drvdata;
+	unsigned long bit = 1UL << bank->sysreg_cmgp_bit;
+
+	regmap_update_bits(drvdata->sysreg_cmgp, bank->sysreg_cmgp_offs, bit, bit);
+
 	return 0;
 }
 
@@ -468,6 +484,7 @@ s5pv210_pinctrl_set_eint_wakeup_mask(struct samsung_pinctrl_drv_data *drvdata,
 }
 
 static u32 eint_wake_mask_value = EXYNOS_EINT_WAKEUP_MASK_DISABLED;
+
 /*
  * irq_chip for wakeup interrupts
  */
@@ -529,6 +546,25 @@ static const struct exynos_irq_chip exynos7_wkup_irq_chip __initconst = {
 	.set_eint_wakeup_mask = exynos_pinctrl_set_eint_wakeup_mask,
 };
 
+static const struct exynos_irq_chip exynos_cmgp_wkup_irq_chip __initconst = {
+	.chip = {
+		.name = "exynos_cmgp_wkup_irq_chip",
+		.irq_unmask = exynos_irq_unmask,
+		.irq_mask = exynos_irq_mask,
+		.irq_ack = exynos_irq_ack,
+		.irq_set_type = exynos_irq_set_type,
+		.irq_set_wake = exynos_cmgp_wkup_irq_set_wake,
+		.irq_request_resources = exynos_irq_request_resources,
+		.irq_release_resources = exynos_irq_release_resources,
+	},
+	.eint_con = EXYNOS7_WKUP_ECON_OFFSET,
+	.eint_mask = EXYNOS7_WKUP_EMASK_OFFSET,
+	.eint_pend = EXYNOS7_WKUP_EPEND_OFFSET,
+	.eint_wake_mask_value = &eint_wake_mask_value,
+	.eint_wake_mask_reg = EXYNOS5433_EINT_WAKEUP_MASK,
+	.set_eint_wakeup_mask = exynos_pinctrl_set_eint_wakeup_mask,
+};
+
 /* list of external wakeup controllers supported */
 static const struct of_device_id exynos_wkup_irq_ids[] = {
 	{ .compatible = "samsung,s5pv210-wakeup-eint",
@@ -537,6 +573,8 @@ static const struct of_device_id exynos_wkup_irq_ids[] = {
 			.data = &exynos4210_wkup_irq_chip },
 	{ .compatible = "samsung,exynos7-wakeup-eint",
 			.data = &exynos7_wkup_irq_chip },
+	{ .compatible = "samsung,exynos-cmgp-wakeup-eint",
+			.data = &exynos_cmgp_wkup_irq_chip },
 	{ }
 };
 
@@ -609,6 +647,8 @@ __init int exynos_eint_wkup_init(struct samsung_pinctrl_drv_data *d)
 	unsigned int muxed_banks = 0;
 	unsigned int i;
 	int idx, irq;
+	unsigned int interrupts_index[EXYNOS_EINT_MAX_PER_BANK];
+	int interrupts_size, interrupt_idx;
 
 	for_each_child_of_node(dev->of_node, np) {
 		const struct of_device_id *match;
@@ -666,19 +706,51 @@ __init int exynos_eint_wkup_init(struct samsung_pinctrl_drv_data *d)
 			return -ENOMEM;
 		}
 
-		for (idx = 0; idx < bank->nr_pins; ++idx) {
-			irq = irq_of_parse_and_map(bank->of_node, idx);
-			if (!irq) {
-				dev_err(dev, "irq number for eint-%s-%d not found\n",
-							bank->name, idx);
-				continue;
+		interrupts_size = of_property_read_variable_u32_array(bank->of_node,
+				"interrupts-index", interrupts_index, 0, bank->nr_pins);
+
+		if (interrupts_size > 0) {
+			for (idx = 0; idx < interrupts_size; ++idx) {
+				interrupt_idx = interrupts_index[idx];
+				irq = irq_of_parse_and_map(bank->of_node, idx);
+				if (!irq) {
+					dev_err(dev, "irq number for eint-%s-%d not found\n",
+								bank->name, interrupt_idx);
+					continue;
+				}
+				weint_data[interrupt_idx].irq = interrupt_idx;
+				weint_data[interrupt_idx].bank = bank;
+				irq_set_chained_handler_and_data(irq,
+								 exynos_irq_eint0_15,
+								 &weint_data[interrupt_idx]);
 			}
-			weint_data[idx].irq = idx;
-			weint_data[idx].bank = bank;
-			irq_set_chained_handler_and_data(irq,
-							 exynos_irq_eint0_15,
-							 &weint_data[idx]);
+		} else {
+			for (idx = 0; idx < bank->nr_pins; ++idx) {
+				irq = irq_of_parse_and_map(bank->of_node, idx);
+				if (!irq) {
+					dev_err(dev, "irq number for eint-%s-%d not found\n",
+								bank->name, idx);
+					continue;
+				}
+				weint_data[idx].irq = idx;
+				weint_data[idx].bank = bank;
+				irq_set_chained_handler_and_data(irq,
+								 exynos_irq_eint0_15,
+								 &weint_data[idx]);
+			}
 		}
+	}
+
+	/* Initialize to 0 to find the base of wakeup source
+	 * other than ALIVE GPIO.
+	 */
+	eint_num = 0;
+
+	d->sysreg_cmgp = syscon_regmap_lookup_by_phandle(dev->of_node,
+			"samsung,syscon-phandle");
+	if (IS_ERR(d->sysreg_cmgp)) {
+		dev_info(dev, "sysreg_cmgp is not registered\n");
+		d->sysreg_cmgp = 0;
 	}
 
 	if (!muxed_banks) {
