@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-2.0
+comment "Samsung Exynos SoC series VPU driver"
+
+menuconfig VISION_SUPPORT
+	tristate "Vision Support"
+	select VISION_CORE
+	help
+	  If you want to use hardware acceleration for vision
+	  enable this option and other options below.
+
+if VISION_SUPPORT
+
+source "drivers/misc/samsung/vision/vision-core/Kconfig"
+
+source "drivers/misc/samsung/vision/dsp/Kconfig"
+
+source "drivers/misc/samsung/vision/npu/Kconfig"
+
+endif # VISION_SUPPORT

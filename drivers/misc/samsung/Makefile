@@ -35,3 +35,6 @@ obj-y				+= sti/abc/
 
 # optics
 obj-y				+= optics/
+
+# vision drivers
+obj-${CONFIG_VISION_SUPPORT}	+= vision/
