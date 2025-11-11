@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0
 
+# TEEGRIS kernel driver
+ccflags-y += -I$(srctree)/drivers/misc/samsung/tzdev/include
+obj-y += tzdev/
+
 # Dev-Ril-Bridge driver
 obj-$(CONFIG_DEV_RIL_BRIDGE)	+= drb/
 

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0
 
 source "drivers/misc/samsung/tui/Kconfig"
+source "drivers/misc/samsung/tzdev/Kconfig"
 source "drivers/misc/samsung/drb/Kconfig"
