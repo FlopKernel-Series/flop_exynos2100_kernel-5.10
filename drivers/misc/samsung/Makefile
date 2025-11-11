@@ -20,3 +20,6 @@ obj-y				+= five_tee_driver/
 
 # Muic
 obj-y				+= muic/
+
+# KQ Balancer
+obj-$(SEC_KQ_BALANCER)	+= balancer/
