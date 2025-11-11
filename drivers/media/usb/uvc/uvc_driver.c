@@ -230,7 +230,10 @@ static int uvc_parse_format(struct uvc_device *dev,
 	unsigned int width_multiplier = 1;
 	unsigned int interval;
 	unsigned int i, n;
-	u8 ftype;
+	u8 ftype = UVC_VS_UNDEFINED;
+
+	if (buflen < 4)
+		return -EINVAL;
 
 	if (buflen < 4)
 		return -EINVAL;
