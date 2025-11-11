@@ -49,3 +49,6 @@ obj-$(CONFIG_QLGE)		+= qlge/
 obj-$(CONFIG_WFX)		+= wfx/
 obj-y				+= hikey9xx/
 obj-y				+= samsung/
+
+# Sensorhub
+obj-y				+= sensorhub/
