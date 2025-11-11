@@ -23,3 +23,5 @@ source "drivers/misc/samsung/vibrator/Kconfig"
 source "drivers/misc/samsung/sensors_lego/Kconfig"
 
 source "drivers/misc/samsung/sti/abc/Kconfig"
+
+source "drivers/misc/samsung/optics/Kconfig"

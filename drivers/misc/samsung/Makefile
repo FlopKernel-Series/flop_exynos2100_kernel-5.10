@@ -32,3 +32,6 @@ obj-y				+= sensors_lego/
 
 # sti
 obj-y				+= sti/abc/
+
+# optics
+obj-y				+= optics/
