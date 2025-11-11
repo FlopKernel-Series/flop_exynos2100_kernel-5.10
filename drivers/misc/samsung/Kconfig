@@ -2,6 +2,8 @@
 
 source "drivers/misc/samsung/tui/Kconfig"
 
+source "drivers/misc/samsung/bts/Kconfig"
+
 source "drivers/misc/samsung/tzdev/Kconfig"
 
 source "drivers/misc/samsung/tzic/Kconfig"

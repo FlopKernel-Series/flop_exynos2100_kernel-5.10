@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0
 
+# BTS
+obj-$(CONFIG_EXYNOS_BTS)    += bts/
+
 # TEEGRIS kernel driver
 ccflags-y += -I$(srctree)/drivers/misc/samsung/tzdev/include
 obj-y += tzdev/
