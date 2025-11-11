@@ -39,6 +39,9 @@ extern int reboot_default;
 extern int reboot_cpu;
 extern int reboot_force;
 
+#ifdef CONFIG_PM_SLEEP
+extern struct blocking_notifier_head pm_chain_head;
+#endif
 
 extern int register_reboot_notifier(struct notifier_block *);
 extern int unregister_reboot_notifier(struct notifier_block *);
