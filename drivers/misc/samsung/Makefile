@@ -29,3 +29,6 @@ obj-y				+= vibrator/
 
 # sensors_lego
 obj-y				+= sensors_lego/
+
+# sti
+obj-y				+= sti/abc/
