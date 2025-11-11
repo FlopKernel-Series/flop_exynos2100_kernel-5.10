@@ -26,3 +26,6 @@ obj-$(SEC_KQ_BALANCER)	+= balancer/
 
 # vibrator
 obj-y				+= vibrator/
+
+# sensors_lego
+obj-y				+= sensors_lego/
