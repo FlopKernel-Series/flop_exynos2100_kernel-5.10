@@ -1228,11 +1228,73 @@ static void get_ready_env(struct tp_env *env)
 			env->idle_cpu_count++;
 }
 
+#ifdef CONFIG_SCHED_EMS_CASS_INTEGRATION
+static int ems_cass_select_task_rq_fair(struct task_struct *p, int wake_flag)
+{
+	bool sysbusy = sysbusy_activated();
+	bool cl_sync = (wake_flag & WF_ANDROID_VENDOR) &&
+		       !(current->flags & PF_EXITING);
+	struct tp_env env;
+	int nr_allowed, target_cpu;
+
+	if (!sysbusy && !cl_sync)
+		return -1;
+
+	env = (struct tp_env){
+		.p = p,
+		.cgroup_idx = cpuctl_task_group_idx(p),
+		.per_cpu_kthread = is_per_cpu_kthread(p),
+		.cl_sync = cl_sync,
+	};
+
+	nr_allowed = find_cpus_allowed(&env);
+	if (nr_allowed <= 0)
+		return -1;
+
+	if (nr_allowed == 1) {
+		target_cpu = cpumask_any(&env.cpus_allowed);
+		trace_ems_select_task_rq(&env, target_cpu, "only one CPU allowed");
+		return target_cpu;
+	}
+
+	if (sysbusy) {
+		take_util_snapshot(&env);
+		target_cpu = sysbusy_schedule(&env);
+		if (target_cpu >= 0) {
+			trace_ems_select_task_rq(&env, target_cpu, "sysbusy");
+			return target_cpu;
+		}
+	}
+
+	if (cl_sync) {
+		int this_cpu = smp_processor_id();
+		struct cpumask cl_sync_mask;
+
+		cpumask_and(&cl_sync_mask, &env.cpus_allowed,
+			    &pcpu_csd(this_cpu)->cpus);
+		if (!cpumask_empty(&cl_sync_mask)) {
+			target_cpu = cpumask_any(&cl_sync_mask);
+			trace_ems_select_task_rq(&env, target_cpu, "cl sync");
+			return target_cpu;
+		}
+	}
+
+	return -1;
+}
+#endif
+
 int __ems_select_task_rq_fair(struct task_struct *p, int prev_cpu,
 			   int sd_flag, int wake_flag)
 {
 	int target_cpu = -1;
-	struct tp_env env = {
+	struct tp_env env;
+
+#ifdef CONFIG_SCHED_EMS_CASS_INTEGRATION
+	if (sd_flag || wake_flag)
+		return ems_cass_select_task_rq_fair(p, wake_flag);
+#endif
+
+	env = (struct tp_env){
 		.p = p,
 		.cgroup_idx = cpuctl_task_group_idx(p),
 		.per_cpu_kthread = is_per_cpu_kthread(p),

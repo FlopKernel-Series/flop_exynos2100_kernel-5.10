@@ -25,6 +25,10 @@
  * satisfy the overall load at any given moment.
  */
 
+#ifdef CONFIG_SCHED_EMS_CASS_INTEGRATION
+#include <linux/ems.h>
+#endif
+
 struct cass_cpu_cand {
 	int cpu;
 	unsigned int exit_lat;
@@ -48,6 +52,9 @@ void cass_cpu_util(struct cass_cpu_cand *c, int this_cpu, bool sync)
 	c->util = READ_ONCE(cfs_rq->avg.util_avg);
 	if (sched_feat(UTIL_EST)) {
 		est = READ_ONCE(cfs_rq->avg.util_est.enqueued);
+#ifdef CONFIG_SCHED_EMS_CASS_INTEGRATION
+		est = est * sysctl_sched_util_est_clamp / 100;
+#endif
 		if (est > c->util) {
 			/* Don't deduct @current's util from estimated util */
 			sync = false;
@@ -143,6 +150,10 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 	struct cass_cpu_cand cands[2], *best = cands;
 	int this_cpu = raw_smp_processor_id();
 	unsigned long p_util, uc_min;
+#ifdef CONFIG_SCHED_EMS_CASS_INTEGRATION
+	const struct cpumask *ecs_mask, *bind_mask;
+	struct cpumask allowed;
+#endif
 	bool has_idle = false;
 	int cidx = 0, cpu;
 
@@ -153,6 +164,23 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 	p_util = rt ? 0 : task_util_est(p);
 	uc_min = uclamp_eff_value(p, UCLAMP_MIN);
 
+#ifdef CONFIG_SCHED_EMS_CASS_INTEGRATION
+	cpumask_and(&allowed, p->cpus_ptr, cpu_active_mask);
+	ecs_mask = ecs_cpus_allowed(p);
+	if (cpumask_intersects(&allowed, ecs_mask))
+		cpumask_and(&allowed, &allowed, ecs_mask);
+	bind_mask = cpus_binding_mask(p);
+	if (cpumask_intersects(&allowed, bind_mask))
+		cpumask_and(&allowed, &allowed, bind_mask);
+
+	if (unlikely(cpumask_empty(&allowed)))
+		cpumask_and(&allowed, p->cpus_ptr, cpu_active_mask);
+
+	if (cpumask_weight(&allowed) == 1)
+		return cpumask_first(&allowed);
+
+	for_each_cpu(cpu, &allowed) {
+#else
 	/*
 	 * Find the best CPU to wake @p on. Although idle_get_state() requires
 	 * an RCU read lock, an RCU read lock isn't needed because we're not
@@ -165,6 +193,7 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 	 * @curr->cpu is set, then @best->cpu will be garbage.
 	 */
 	for_each_cpu_and(cpu, p->cpus_ptr, cpu_active_mask) {
+#endif
 		/* Use the free candidate slot for @curr */
 		struct cass_cpu_cand *curr = &cands[cidx];
 		struct cpuidle_state *idle_state;
@@ -174,7 +203,9 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 		curr->cap_orig = arch_scale_cpu_capacity(cpu);
 
 		/* Get the _current_, throttled maximum capacity of this CPU */
-		curr->cap_max = curr->cap_orig - thermal_load_avg(rq);
+		curr->cap_max = curr->cap_orig -
+			min_t(unsigned long, thermal_load_avg(rq),
+			      curr->cap_orig - 1);
 
 		/* Prefer the CPU that more closely meets the uclamp minimum */
 		if (curr->cap_max < uc_min && curr->cap_max < best->cap_max)
@@ -292,12 +323,23 @@ static int cass_select_task_rq(struct task_struct *p, int prev_cpu, int sd_flag,
 	if (!rt && !(sd_flag & SD_BALANCE_FORK))
 		sync_entity_load_avg(&p->se);
 
+#ifdef CONFIG_SCHED_EMS_CASS_INTEGRATION
+	if (!rt) {
+		int target_cpu = -1;
+
+		trace_android_rvh_select_task_rq_fair(p, prev_cpu, sd_flag,
+				wake_flags, &target_cpu);
+		if (target_cpu >= 0)
+			return target_cpu;
+	}
+#endif
+
 	sync = (wake_flags & WF_SYNC) && !(current->flags & PF_EXITING);
 	return cass_best_cpu(p, prev_cpu, sync, rt);
 }
 
-static int cass_select_task_rq_fair(struct task_struct *p, int prev_cpu,
-				    int sd_flag, int wake_flags)
+int cass_select_task_rq_fair(struct task_struct *p, int prev_cpu,
+			     int sd_flag, int wake_flags)
 {
 	return cass_select_task_rq(p, prev_cpu, sd_flag, wake_flags, false);
 }

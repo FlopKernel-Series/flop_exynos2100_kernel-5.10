@@ -1509,6 +1509,10 @@ select_task_rq_rt(struct task_struct *p, int cpu, int sd_flag, int flags)
 	if (target_cpu >= 0)
 		return target_cpu;
 
+#ifdef CONFIG_SCHED_CASS
+	return cass_select_task_rq_rt(p, cpu, sd_flag, flags);
+#endif
+
 	/* For anything but wake ups, just return the task_cpu */
 	if (sd_flag != SD_BALANCE_WAKE && sd_flag != SD_BALANCE_FORK)
 		goto out;

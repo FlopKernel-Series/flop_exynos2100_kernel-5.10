@@ -2797,3 +2797,8 @@ static inline bool task_may_not_preempt(struct task_struct *task, int cpu)
 	return false;
 }
 #endif /* CONFIG_RT_SOFTINT_OPTIMIZATION */
+
+#ifdef CONFIG_SCHED_CASS
+extern int cass_select_task_rq_rt(struct task_struct *p, int prev_cpu,
+				  int sd_flag, int wake_flags);
+#endif

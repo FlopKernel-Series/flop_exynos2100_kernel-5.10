@@ -12,6 +12,8 @@
 #include <trace/events/ems.h>
 #include <trace/events/ems_debug.h>
 
+unsigned int sysctl_sched_util_est_clamp = 100;
+
 /******************************************************************************
  *                           MULTI LOAD for TASK                              *
  ******************************************************************************/
@@ -65,12 +67,14 @@ unsigned long ml_task_load_avg(struct task_struct *p)
 unsigned long ml_cpu_util(int cpu)
 {
 	struct cfs_rq *cfs_rq;
-	unsigned int util;
+	unsigned int util, est;
 
 	cfs_rq = &cpu_rq(cpu)->cfs;
 	util = READ_ONCE(cfs_rq->avg.util_avg);
+	est = READ_ONCE(cfs_rq->avg.util_est.enqueued);
+	est = est * sysctl_sched_util_est_clamp / 100;
 
-	util = max(util, READ_ONCE(cfs_rq->avg.util_est.enqueued));
+	util = max(util, est);
 
 	return min_t(unsigned long, util, capacity_cpu_orig(cpu));
 }
