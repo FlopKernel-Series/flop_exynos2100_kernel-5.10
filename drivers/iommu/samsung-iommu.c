@@ -18,6 +18,8 @@
 
 #define FLPD_SHAREABLE_FLAG	BIT(6)
 #define SLPD_SHAREABLE_FLAG	BIT(4)
+#define FLPD_PBHA_SHIFT		4
+#define SLPD_PBHA_SHIFT		2
 
 #define REG_MMU_INV_ALL			0x010
 #define REG_MMU_INV_RANGE		0x018
@@ -77,6 +79,7 @@ struct samsung_sysmmu_domain {
 };
 
 static bool sysmmu_global_init_done;
+DEFINE_MUTEX(sysmmu_global_mutex);
 static struct device sync_dev;
 static struct kmem_cache *flpt_cache, *slpt_cache;
 
@@ -506,11 +509,13 @@ static inline void clear_page_table(sysmmu_pte_t *ent, unsigned int n)
 	memset(ent, 0, sizeof(*ent) * n);
 }
 
+#define IOMMU_PRIV_PROT_TO_PBHA(val)	(((val) >> IOMMU_PRIV_SHIFT) & 0x3)
 static int lv1set_section(struct samsung_sysmmu_domain *domain,
 			  sysmmu_pte_t *sent, sysmmu_iova_t iova,
 			  phys_addr_t paddr, int prot, atomic_t *pgcnt)
 {
 	unsigned int attr = !!(prot & IOMMU_CACHE) ? FLPD_SHAREABLE_FLAG : 0;
+	int pbha = IOMMU_PRIV_PROT_TO_PBHA(prot);
 	sysmmu_pte_t *pent_to_free = NULL;
 
 	if (lv1ent_section(sent)) {
@@ -528,6 +533,7 @@ static int lv1set_section(struct samsung_sysmmu_domain *domain,
 		atomic_set(pgcnt, NUM_LV2ENTRIES);
 	}
 
+	attr |= pbha << FLPD_PBHA_SHIFT;
 	*sent = make_sysmmu_pte(paddr, SECT_FLAG, attr);
 	pgtable_flush(sent, sent + 1);
 
@@ -548,6 +554,9 @@ static int lv2set_page(sysmmu_pte_t *pent, phys_addr_t paddr,
 		       size_t size, int prot, atomic_t *pgcnt)
 {
 	unsigned int attr = !!(prot & IOMMU_CACHE) ? SLPD_SHAREABLE_FLAG : 0;
+	int pbha = IOMMU_PRIV_PROT_TO_PBHA(prot);
+
+	attr |= pbha << SLPD_PBHA_SHIFT;
 
 	if (size == SPAGE_SIZE) {
 		if (WARN_ON(!lv2ent_unmapped(pent)))
@@ -1264,13 +1273,16 @@ static int samsung_sysmmu_device_probe(struct platform_device *pdev)
 		goto err_iommu_register;
 	}
 
+	mutex_lock(&sysmmu_global_mutex);
 	if (!sysmmu_global_init_done) {
 		err = samsung_sysmmu_init_global();
 		if (err) {
 			dev_err(dev, "failed to initialize global data\n");
+			mutex_unlock(&sysmmu_global_mutex);
 			goto err_global_init;
 		}
 	}
+	mutex_unlock(&sysmmu_global_mutex);
 	pm_runtime_enable(dev);
 
 	platform_set_drvdata(pdev, data);
