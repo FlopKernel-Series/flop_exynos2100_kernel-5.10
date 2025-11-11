@@ -267,3 +267,12 @@ obj-$(CONFIG_MFD_KHADAS_MCU) 	+= khadas-mcu.o
 obj-$(CONFIG_SGI_MFD_IOC3)	+= ioc3.o
 obj-$(CONFIG_MFD_SIMPLE_MFD_I2C)	+= simple-mfd-i2c.o
 obj-$(CONFIG_MFD_INTEL_M10_BMC)   += intel-m10-bmc.o
+
+obj-$(CONFIG_MFD_S2MPS23)		+= s2mps23_mfd.o
+s2mps23_mfd-$(CONFIG_MFD_S2MPS23)	+= s2mps23_core.o s2mps23_irq.o
+
+obj-$(CONFIG_MFD_S2MPS24)		+= s2mps24_mfd.o
+s2mps24_mfd-$(CONFIG_MFD_S2MPS24)	+= s2mps24_core.o s2mps24-notifier.o
+
+# maxim
+obj-y += maxim/
