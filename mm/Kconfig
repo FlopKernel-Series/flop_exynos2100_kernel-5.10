@@ -843,6 +843,13 @@ config PERCPU_STATS
 config ARCH_SUPPORTS_SPECULATIVE_PAGE_FAULT
        def_bool n
 
+config RBIN
+	bool "RBIN memory support"
+	default y
+	select CLEANCACHE
+	help
+	  This provides RBIN functionality in memory management.
+
 config SPECULATIVE_PAGE_FAULT
        bool "Speculative page faults"
        default y

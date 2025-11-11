@@ -381,6 +381,10 @@ void __init fdt_init_reserved_mem(void)
 				if (nomap)
 					memblock_add(rmem->base, rmem->size);
 			} else {
+#if IS_ENABLED(CONFIG_ION_RBIN_HEAP)
+				if (of_get_flat_dt_prop(node, "ion,recyclable", NULL))
+					reusable = true;
+#endif
 				memblock_memsize_record(rmem->name, rmem->base,
 					rmem->size, nomap, reusable);
 			}

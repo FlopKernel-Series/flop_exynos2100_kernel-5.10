@@ -35,6 +35,9 @@ static int meminfo_proc_show(struct seq_file *m, void *v)
 	unsigned long committed;
 	long cached;
 	long available;
+#if IS_ENABLED(CONFIG_ION_RBIN_HEAP)
+	long rbinfree;
+#endif
 	unsigned long pages[NR_LRU_LISTS];
 	unsigned long sreclaimable, sunreclaim;
 	int lru;
@@ -45,6 +48,10 @@ static int meminfo_proc_show(struct seq_file *m, void *v)
 
 	cached = global_node_page_state(NR_FILE_PAGES) -
 			total_swapcache_pages() - i.bufferram;
+#if IS_ENABLED(CONFIG_ION_RBIN_HEAP)
+	rbinfree = atomic_read(&rbin_free_pages);
+	cached += atomic_read(&rbin_cached_pages);
+#endif
 	if (cached < 0)
 		cached = 0;
 
@@ -56,8 +63,13 @@ static int meminfo_proc_show(struct seq_file *m, void *v)
 	sunreclaim = global_node_page_state_pages(NR_SLAB_UNRECLAIMABLE_B);
 
 	show_val_kb(m, "MemTotal:       ", i.totalram);
+#if IS_ENABLED(CONFIG_ION_RBIN_HEAP)
+	show_val_kb(m, "MemFree:        ", i.freeram + rbinfree);
+	show_val_kb(m, "MemAvailable:   ", available + rbinfree);
+#else
 	show_val_kb(m, "MemFree:        ", i.freeram);
 	show_val_kb(m, "MemAvailable:   ", available);
+#endif
 	show_val_kb(m, "Buffers:        ", i.bufferram);
 	show_val_kb(m, "Cached:         ", cached);
 	show_val_kb(m, "SwapCached:     ", total_swapcache_pages());
@@ -82,6 +94,17 @@ static int meminfo_proc_show(struct seq_file *m, void *v)
 #ifndef CONFIG_MMU
 	show_val_kb(m, "MmapCopy:       ",
 		    (unsigned long)atomic_long_read(&mmap_pages_allocated));
+#endif
+
+#if IS_ENABLED(CONFIG_ION_RBIN_HEAP)
+	show_val_kb(m, "RbinTotal:      ", totalrbin_pages);
+	show_val_kb(m, "RbinAlloced:    ",
+		    atomic_read(&rbin_allocated_pages)
+		    + atomic_read(&rbin_pool_pages));
+	show_val_kb(m, "RbinPool:       ", atomic_read(&rbin_pool_pages));
+	show_val_kb(m, "RbinFree:       ", rbinfree);
+	show_val_kb(m, "RbinCached:     ",
+		    atomic_read(&rbin_cached_pages));
 #endif
 
 	show_val_kb(m, "SwapTotal:      ", i.totalswap);

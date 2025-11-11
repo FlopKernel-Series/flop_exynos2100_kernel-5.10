@@ -2298,6 +2298,9 @@ static int memblock_memsize_show(struct seq_file *m, void *private)
 	unsigned long system = totalram_pages() << PAGE_SHIFT;
 	unsigned long text, rw, ro, bss, etc;
 
+#if IS_ENABLED(CONFIG_ION_RBIN_HEAP)
+	system += totalrbin_pages << PAGE_SHIFT;
+#endif
 	sort(memsize_rgn, memsize_rgn_count,
 	     sizeof(memsize_rgn[0]), memsize_rgn_cmp, NULL);
 	seq_printf(m, "v2\n");
