@@ -10,4 +10,6 @@ obj-$(CONFIG_DEV_RIL_BRIDGE)	+= drb/
 # Trustzone Teegris UI
 obj-$(CONFIG_SAMSUNG_TUI)	+= tui/
 
+# Security
 obj-y	+= tzic/
+obj-y += five_tee_driver/
