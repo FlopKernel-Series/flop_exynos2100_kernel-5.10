@@ -201,6 +201,8 @@ source "drivers/input/input_boost/Kconfig"
 
 source "drivers/input/sec_input/Kconfig"
 
+source "drivers/input/fingerprint/Kconfig"
+
 source "drivers/input/misc/Kconfig"
 
 source "drivers/input/rmi4/Kconfig"
