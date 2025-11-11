@@ -23,3 +23,6 @@ obj-y				+= muic/
 
 # KQ Balancer
 obj-$(SEC_KQ_BALANCER)	+= balancer/
+
+# vibrator
+obj-y				+= vibrator/

@@ -17,3 +17,5 @@ source "drivers/misc/samsung/drb/Kconfig"
 source "drivers/misc/samsung/muic/Kconfig"
 
 source "drivers/misc/samsung/balancer/Kconfig"
+
+source "drivers/misc/samsung/vibrator/Kconfig"
