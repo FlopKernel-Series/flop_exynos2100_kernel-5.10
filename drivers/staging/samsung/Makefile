@@ -2,6 +2,8 @@
 
 ccflags-y := -Wformat
 
+obj-$(CONFIG_SEC_PM)            += pm/
+
 # SPU signature verify
 obj-$(CONFIG_SPU_VERIFY)        += spu_verify.o
 spu_verify-y := spu-sign-verify.o

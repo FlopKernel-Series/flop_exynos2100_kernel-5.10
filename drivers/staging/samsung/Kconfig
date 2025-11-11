@@ -107,3 +107,5 @@ config VBUS_NOTIFIER
 	  If you say yes here you will get support for
 	  the VBUS status change notification.
 endmenu
+
+source "drivers/staging/samsung/pm/Kconfig"
