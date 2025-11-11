@@ -11,6 +11,7 @@ obj-n				:=
 obj-				:=
 
 # Samsung Mobile Power Management Debugging Support
+obj-$(CONFIG_SEC_PM_DEBUG)  	         += sec_pm_debug.o
 obj-$(CONFIG_SEC_PM_LOG)  	           += sec_pm_log.o
 obj-$(CONFIG_SEC_PM_CPUFREQ)  	       += sec_pm_cpufreq.o
 obj-$(CONFIG_SEC_PM_THERMISTOR)		     += sec_thermistor.o

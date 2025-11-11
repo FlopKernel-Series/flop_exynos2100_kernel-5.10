@@ -13,6 +13,14 @@ menuconfig SEC_PM
 	  This option enables support for various drivers and features for
 	  Samsung Mobile Power Management.
 
+config SEC_PM_DEBUG
+	tristate "Enable Samsung Mobile Power management debug support"
+	default n
+	depends on SEC_PM
+	help
+	  This option enables Samsung Mobile Power management debug support.
+	  Intended for test and debug only.
+
 config SEC_PM_BIGDATA
 	bool "Enable Samsung Mobile Power management big data support"
 	default n

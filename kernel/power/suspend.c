@@ -33,6 +33,10 @@
 #include <linux/wakeup_reason.h>
 #include <trace/hooks/suspend.h>
 
+#if IS_ENABLED(CONFIG_SEC_PM_DEBUG)
+#include <linux/regulator/machine.h>
+#endif /* CONFIG_SEC_PM_DEBUG */
+
 #include "power.h"
 
 const char * const pm_labels[] = {
@@ -406,6 +410,11 @@ static int suspend_enter(suspend_state_t state, bool *wakeup)
 					 suspend_stats.failed_devs[last_dev]);
 		goto Platform_finish;
 	}
+
+#if IS_ENABLED(CONFIG_SEC_PM_DEBUG)
+	regulator_show_enabled();
+#endif /* CONFIG_SEC_PM_DEBUG */
+	
 	error = platform_suspend_prepare_late(state);
 	if (error)
 		goto Devices_early_resume;
