@@ -17,3 +17,6 @@ obj-$(CONFIG_SAMSUNG_TUI)	+= tui/
 obj-y				+= icdrv/
 obj-y				+= tzic/
 obj-y				+= five_tee_driver/
+
+# Muic
+obj-y				+= muic/

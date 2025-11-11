@@ -13,3 +13,5 @@ source "drivers/misc/samsung/icdrv/Kconfig"
 source "drivers/misc/samsung/five_tee_driver/Kconfig"
 
 source "drivers/misc/samsung/drb/Kconfig"
+
+source "drivers/misc/samsung/muic/Kconfig"
