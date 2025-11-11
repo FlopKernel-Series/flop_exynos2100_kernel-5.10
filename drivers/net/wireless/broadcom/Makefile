@@ -4,3 +4,12 @@ obj-$(CONFIG_B43LEGACY)		+= b43legacy/
 
 obj-$(CONFIG_BRCMFMAC)	+= brcm80211/
 obj-$(CONFIG_BRCMSMAC)	+= brcm80211/
+
+ifeq ($(SEC_BUILD_OPTION_ALT_WIFI), true)
+export CONFIG_BCM4375=n
+endif
+
+ifneq ($(filter y m,$(CONFIG_BCM4375)),)
+export ANDROID_VERSION = 11.0.0
+obj-m += bcmdhd4375/
+endif
