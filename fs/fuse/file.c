@@ -20,6 +20,7 @@
 #include <linux/falloc.h>
 #include <linux/uio.h>
 #include <linux/fs.h>
+#include <linux/sched/mm.h>
 
 static struct page **fuse_pages_alloc(unsigned int npages, gfp_t flags,
 				      struct fuse_page_desc **desc)
@@ -183,7 +184,15 @@ int fuse_do_open(struct fuse_mount *fm, u64 nodeid, struct file *file,
 		}
 	}
 
+	/*
+	 * Ignores FOPEN_DIRECT_IO from the fuse daemon when user does not
+	 * explicitly request direct IO. This is fine since we invalidate the fuse
+	 * page cache when the lower file is updated with passthrough.
+	 */
 	if (isdir)
+		ff->open_flags &= ~FOPEN_DIRECT_IO;
+	else if (fc->passthrough && !(file->f_flags & O_DIRECT) &&
+		 (ff->open_flags & FOPEN_DIRECT_IO))
 		ff->open_flags &= ~FOPEN_DIRECT_IO;
 
 	ff->nodeid = nodeid;
@@ -212,7 +221,13 @@ void fuse_finish_open(struct inode *inode, struct file *file)
 {
 	struct fuse_file *ff = file->private_data;
 	struct fuse_conn *fc = get_fuse_conn(inode);
+	struct fuse_inode *fi = get_fuse_inode(inode);
 
+	if (ff->open_flags & FOPEN_DIRECT_IO ||
+			test_bit(FUSE_I_ATTR_FORCE_SYNC, &fi->state)) {
+		ff->open_flags |= FOPEN_DIRECT_IO;
+		set_bit(FUSE_I_ATTR_FORCE_SYNC, &fi->state);
+	}
 	if (ff->open_flags & FOPEN_STREAM)
 		stream_open(inode, file);
 	else if (ff->open_flags & FOPEN_NONSEEKABLE)
@@ -493,7 +508,7 @@ static void fuse_wait_on_page_writeback(struct inode *inode, pgoff_t index)
 {
 	struct fuse_inode *fi = get_fuse_inode(inode);
 
-	wait_event(fi->page_waitq, !fuse_page_is_writeback(inode, index));
+	fuse_wait_event(fi->page_waitq, !fuse_page_is_writeback(inode, index));
 }
 
 /*
