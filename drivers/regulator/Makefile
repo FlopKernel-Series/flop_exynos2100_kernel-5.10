@@ -159,4 +159,14 @@ obj-$(CONFIG_REGULATOR_WM8350) += wm8350-regulator.o
 obj-$(CONFIG_REGULATOR_WM8400) += wm8400-regulator.o
 obj-$(CONFIG_REGULATOR_WM8994) += wm8994-regulator.o
 
+obj-$(CONFIG_REGULATOR_S2MPS23)		+= s2mps23-regulator.o
+s2mps23-regulator-$(CONFIG_REGULATOR_S2MPS23)	+= s2mps23_regulator.o s2mps23_powermeter.o
+
+obj-$(CONFIG_REGULATOR_S2MPS24)		+= s2mps24-regulator.o
+s2mps24-regulator-$(CONFIG_REGULATOR_S2MPS24)	+= s2mps24_regulator.o s2mps24_powermeter.o
+
+obj-$(CONFIG_REGULATOR_S2MPB03) += s2mpb03.o
+
+obj-$(CONFIG_DRV_SAMSUNG_PMIC) += pmic_class/
+
 ccflags-$(CONFIG_REGULATOR_DEBUG) += -DDEBUG
