@@ -13,3 +13,4 @@ obj-$(CONFIG_TYPEC)		+= mux/
 # USB PDIC common driver
 obj-y += common/
 obj-y += manager/
+obj-y += maxim/

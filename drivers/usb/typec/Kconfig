@@ -104,5 +104,6 @@ source "drivers/usb/typec/altmodes/Kconfig"
 
 source "drivers/usb/typec/common/Kconfig"
 source "drivers/usb/typec/manager/Kconfig"
+source "drivers/usb/typec/maxim/Kconfig"
 
 endif # TYPEC
