@@ -427,6 +427,19 @@ config EXYNOS_PM_DVS
 	tristate "Enable Exynos dynamic voltage setting"
 	default m
 
+config HW_RANDOM_EXYNOS_SWD
+	tristate "EXYNOS SWD HW random number generator support"
+	depends on ARCH_EXYNOS
+	default m
+	help
+	  This driver provides kernel-side support for TRNG hardware
+	  found in secure world by using smc call
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called exynos-rng.
+
+	  If unsure, say Y.
+
 source "drivers/soc/samsung/exynos/acpm/Kconfig"
 
 source "drivers/soc/samsung/exynos/debug/Kconfig"

@@ -469,7 +469,7 @@ config HW_RANDOM_S390
 config HW_RANDOM_EXYNOS
 	tristate "Samsung Exynos True Random Number Generator support"
 	depends on ARCH_EXYNOS || COMPILE_TEST
-	default HW_RANDOM
+	default n
 	help
 	  This driver provides support for the True Random Number
 	  Generator available in Exynos SoCs.
