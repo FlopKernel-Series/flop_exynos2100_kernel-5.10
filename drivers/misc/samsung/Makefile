@@ -11,5 +11,6 @@ obj-$(CONFIG_DEV_RIL_BRIDGE)	+= drb/
 obj-$(CONFIG_SAMSUNG_TUI)	+= tui/
 
 # Security
-obj-y	+= tzic/
-obj-y += five_tee_driver/
+obj-y				+= icdrv/
+obj-y				+= tzic/
+obj-y				+= five_tee_driver/
