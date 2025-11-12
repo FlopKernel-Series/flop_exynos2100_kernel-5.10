@@ -27,3 +27,5 @@ source "drivers/misc/samsung/sti/abc/Kconfig"
 source "drivers/misc/samsung/optics/Kconfig"
 
 source "drivers/misc/samsung/vision/Kconfig"
+
+source "drivers/misc/samsung/mcps/Kconfig"
