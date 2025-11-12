@@ -694,4 +694,19 @@ void free_contig_range(unsigned long pfn, unsigned int nr_pages);
 extern void init_cma_reserved_pageblock(struct page *page);
 #endif
 
+#ifdef CONFIG_HPA
+int alloc_pages_highorder_except(int order,
+		struct page **pages, int nents,
+		phys_addr_t exception_areas[][2],
+		int nr_exception);
+#else
+static inline int alloc_pages_highorder_except(int order,
+		struct page **pages, int nents,
+		phys_addr_t exception_areas[][2],
+		int nr_exception)
+{
+	return -ENOENT;
+}
+#endif
+
 #endif /* __LINUX_GFP_H */
