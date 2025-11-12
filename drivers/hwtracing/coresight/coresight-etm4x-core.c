@@ -428,7 +428,7 @@ static int etm4_enable_hw(struct etmv4_drvdata *drvdata)
 		etm4x_relaxed_write32(csa, config->pe_sel, TRCPROCSELR);
 	etm4x_relaxed_write32(csa, config->cfg, TRCCONFIGR);
 	/* nothing specific implemented */
-	etm4x_relaxed_write32(csa, 0x0, TRCAUXCTLR);
+	etm4x_relaxed_write32(csa, 0x2, TRCAUXCTLR);
 	etm4x_relaxed_write32(csa, config->eventctrl0, TRCEVENTCTL0R);
 	etm4x_relaxed_write32(csa, config->eventctrl1, TRCEVENTCTL1R);
 	if (drvdata->stallctl)
@@ -1263,8 +1263,8 @@ static void etm4_set_default_config(struct etmv4_config *config)
 	config->eventctrl0 = 0x0;
 	config->eventctrl1 = 0x0;
 
-	/* disable stalling */
-	config->stall_ctrl = 0x0;
+	/* set threshold level */
+	config->stall_ctrl = 0xc;
 
 	/* enable trace synchronization every 4096 bytes, if available */
 	config->syncfreq = 0xC;
@@ -1275,8 +1275,14 @@ static void etm4_set_default_config(struct etmv4_config *config)
 	/* TRCVICTLR::EVENT = 0x01, select the always on logic */
 	config->vinst_ctrl = BIT(0);
 
+	/* Sets the threshold for instruction trace cycle counting */
+	config->ccctlr = 0x4;
+
 	/* TRCVICTLR::EXLEVEL_NS:EXLEVELS: Set kernel / user filtering */
 	etm4_set_victlr_access(config);
+
+	/* Enable Global timestamp */
+	config->cfg |= BIT(11);
 }
 
 static u64 etm4_get_ns_access_type(struct etmv4_config *config)
@@ -2154,6 +2160,8 @@ static const struct amba_id etm4_ids[] = {
 	CS_AMBA_UCI_ID(0x000cc0af, uci_id_etm4),/* Marvell ThunderX2 */
 	CS_AMBA_UCI_ID(0x000b6d01, uci_id_etm4),/* HiSilicon-Hip08 */
 	CS_AMBA_UCI_ID(0x000b6d02, uci_id_etm4),/* HiSilicon-Hip09 */
+	CS_AMBA_UCI_ID(0x000bbd41, uci_id_etm4),/* Samsung Hercules */
+	CS_AMBA_UCI_ID(0x000bbd44, uci_id_etm4),/* Samsung Hera */
 	{},
 };
 
