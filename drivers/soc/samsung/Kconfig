@@ -5,6 +5,12 @@
 menuconfig SOC_SAMSUNG
 	bool "Samsung SoC driver support" if COMPILE_TEST
 
+config SOC_EXYNOS2100
+	bool "Samsung EXYNOS2100"
+	select SOC_SAMSUNG
+	help
+	Support Samsung SOC Exynos2100.
+
 if SOC_SAMSUNG
 
 # There is no need to enable these drivers for ARMv8
