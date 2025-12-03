@@ -247,12 +247,12 @@ static const struct attribute_group percent_margin_group = {
 	.attrs = percent_margin_attrs,
 };
 
-#ifdef CONFIG_SOC_EXYNOS2100_UNDERVOLT
 static int fvmap_get_uv_percent(int margin_id)
 {
 	return max(0, -READ_ONCE(percent_margin_table[margin_id]));
 }
 
+#ifdef CONFIG_SOC_EXYNOS2100_UNDERVOLT
 static const int default_uv_percent[MAX_MARGIN_ID] = {
 	[MARGIN_CPUCL0] = CONFIG_SOC_EXYNOS2100_CL0_UV,
 	[MARGIN_CPUCL1] = CONFIG_SOC_EXYNOS2100_CL1_UV,
@@ -310,7 +310,7 @@ static ssize_t show_fv_table(struct kobject *kobj, struct kobj_attribute *attr,
 	int margin_id = container_of(attr, struct fvmap_attribute, kattr)->margin_id;
 	const struct fvmap_header *header = fvmap_base;
 	const struct rate_volt_header *table;
-	int idx, i;
+	int idx, uv_percent, i;
 	ssize_t len;
 
 	idx = get_vclk_id_from_margin_id(margin_id);
@@ -321,11 +321,22 @@ static ssize_t show_fv_table(struct kobject *kobj, struct kobj_attribute *attr,
 		return -ENODATA;
 
 	table = fvmap_base + header[idx].o_ratevolt;
+	uv_percent = fvmap_get_uv_percent(margin_id);
+	len = sysfs_emit(buf, "Freq(kHz)\tVolt(uV)");
+	if (uv_percent)
+		len += sysfs_emit_at(buf, len, "\t[UV: %d%%]", uv_percent);
+	len += sysfs_emit_at(buf, len, "\n");
 
-	len = sysfs_emit(buf, "Freq(kHz)\tVolt(uV)\n");
-	for (i = 0; i < header[idx].num_of_lv && len < PAGE_SIZE - 30; i++)
-		len += sysfs_emit_at(buf, len, "%-10u\t%-10u\n",
-				     table->table[i].rate, table->table[i].volt * STEP_UV);
+	for (i = 0; i < header[idx].num_of_lv && len < PAGE_SIZE - 50; i++) {
+		unsigned int base_volt = table->table[i].volt * STEP_UV;
+		unsigned int volt = base_volt * (100 - uv_percent) / 100;
+
+		len += sysfs_emit_at(buf, len, "%-10u\t%-10u",
+				     table->table[i].rate, volt);
+		if (uv_percent)
+			len += sysfs_emit_at(buf, len, "\t(base: %u)", base_volt);
+		len += sysfs_emit_at(buf, len, "\n");
+	}
 
 	return len;
 }
@@ -333,13 +344,13 @@ static ssize_t show_fv_table(struct kobject *kobj, struct kobj_attribute *attr,
 FVMAP_ATTR(cpucl0_fv_table, 0444, show_fv_table, NULL, CPUCL0);
 FVMAP_ATTR(cpucl1_fv_table, 0444, show_fv_table, NULL, CPUCL1);
 FVMAP_ATTR(cpucl2_fv_table, 0444, show_fv_table, NULL, CPUCL2);
-FVMAP_ATTR(intg3d_fv_table, 0444, show_fv_table, NULL, G3D);
+FVMAP_ATTR(g3d_fv_table, 0444, show_fv_table, NULL, G3D);
 
 static struct attribute *fvmap_attrs[] = {
 	&cpucl0_fv_table.kattr.attr,
 	&cpucl1_fv_table.kattr.attr,
 	&cpucl2_fv_table.kattr.attr,
-	&intg3d_fv_table.kattr.attr,
+	&g3d_fv_table.kattr.attr,
 	NULL,
 };
 
