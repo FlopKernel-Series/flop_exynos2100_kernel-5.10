@@ -3457,6 +3457,10 @@ static void zram_reset_device(struct zram *zram)
 	reset_bdev(zram);
 }
 
+#ifdef CONFIG_ZRAM_SIZE_AUTO
+static bool zram_auto_size_applied;
+#endif
+
 static ssize_t disksize_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t len)
 {
@@ -3477,7 +3481,7 @@ static ssize_t disksize_store(struct device *dev,
 	}
 
 #ifdef CONFIG_ZRAM_SIZE_AUTO
-	{
+	if (!zram_auto_size_applied) {
 		unsigned long total_ram_mb =
 			totalram_pages() * (PAGE_SIZE / 1024) / 1024;
 		u64 rounded_half_gb;
@@ -3506,6 +3510,9 @@ static ssize_t disksize_store(struct device *dev,
 			pr_info("Detected unknown RAM variant (usable: %lu MB), setting ZRAM to %lluGB (~50%% rounded)",
 				total_ram_mb, rounded_half_gb);
 		}
+		zram_auto_size_applied = true;
+	} else {
+		disksize = PAGE_ALIGN(disksize);
 	}
 #else
 	disksize = PAGE_ALIGN(disksize);
