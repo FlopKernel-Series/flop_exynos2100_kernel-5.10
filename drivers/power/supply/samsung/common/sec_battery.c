@@ -6798,10 +6798,7 @@ static int sec_battery_check_devs_registered(struct device *dev)
 			power_supply_put(psy_dev);
 		} else {
 			dev_err(dev, "%s: %s is not registered yet\n", __func__, dev_name);
-#if defined(CONFIG_ARCH_QCOM) && !defined(CONFIG_ARCH_EXYNOS) \
-	&& !defined(CONFIG_QGKI)	/* for QC GKI Build */
 			return -EPROBE_DEFER;
-#endif
 
 		}
 	}
@@ -6813,10 +6810,7 @@ static int sec_battery_check_devs_registered(struct device *dev)
 			power_supply_put(psy_dev);
 		} else {
 			dev_err(dev, "%s: %s is not registered yet\n", __func__, dev_name);
-#if defined(CONFIG_ARCH_QCOM) && !defined(CONFIG_ARCH_EXYNOS) \
-	&& !defined(CONFIG_QGKI)	/* for QC GKI Build */
 			return -EPROBE_DEFER;
-#endif
 		}
 	}
 
