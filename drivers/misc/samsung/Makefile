@@ -28,7 +28,7 @@ obj-$(SEC_KQ_BALANCER)	+= balancer/
 obj-y				+= vibrator/
 
 # sensors_lego
-obj-y				+= sensors_lego/
+obj-$(CONFIG_SENSORS_LEGO) += sensors_lego/
 
 # sti
 obj-y				+= sti/abc/
