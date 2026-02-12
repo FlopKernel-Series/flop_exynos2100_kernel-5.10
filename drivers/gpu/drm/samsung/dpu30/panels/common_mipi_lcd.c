@@ -242,9 +242,6 @@ static int common_panel_vrr_changed(void *data, void *arg)
 		DPU_ERR_PANEL("%s: [VRR] decon(%d%s) panel(%d%s) mismatch\n", __func__,
 				pdm->panel_refresh_rate, EXYNOS_VRR_MODE_STR(pdm->panel_refresh_mode),
 				vrr_config->fps, EXYNOS_VRR_MODE_STR(vrr_config->mode));
-	else
-		DPU_ERR_PANEL("%s: [VRR] panel(%d%s) updated\n", __func__,
-				vrr_config->fps, EXYNOS_VRR_MODE_STR(vrr_config->mode));
 
 	return 0;
 }

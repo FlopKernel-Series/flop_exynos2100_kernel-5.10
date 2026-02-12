@@ -290,7 +290,7 @@ bool panel_vrr_bridge_changeable(struct panel_device *panel)
 		&panel->panel_data.props;
 
 	if (!panel_vrr_bridge_is_supported(panel)) {
-		panel_warn("panel_vrr_bridge not supported\n");
+		panel_dbg("panel_vrr_bridge not supported\n");
 		return false;
 	}
 

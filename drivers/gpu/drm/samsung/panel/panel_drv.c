@@ -2456,14 +2456,14 @@ int panel_vrr_cb(struct panel_device *panel)
 	/* notify clients that vrr has changed */
 	if (old_dms_data.fps != dms_data.fps) {
 		panel_notifier_call_chain(PANEL_EVENT_VRR_CHANGED, &dms_data);
-		panel_info("PANEL_EVENT_VRR_CHANGED fps:%d lfd_freq:%d~%dHz\n",
+		panel_dbg("PANEL_EVENT_VRR_CHANGED fps:%d lfd_freq:%d~%dHz\n",
 				dms_data.fps, dms_data.lfd_min_freq, dms_data.lfd_max_freq);
 	}
 
 	/* notify clients that fps or lfd has changed */
 	if (memcmp(&old_dms_data, &dms_data, sizeof(struct panel_dms_data))) {
 		panel_notifier_call_chain(PANEL_EVENT_LFD_CHANGED, &dms_data);
-		panel_info("PANEL_EVENT_LFD_CHANGED fps:%d lfd_freq:%d~%dHz\n",
+		panel_dbg("PANEL_EVENT_LFD_CHANGED fps:%d lfd_freq:%d~%dHz\n",
 				dms_data.fps, dms_data.lfd_min_freq, dms_data.lfd_max_freq);
 	}
 
@@ -2774,7 +2774,7 @@ static int panel_update_display_mode_props(struct panel_device *panel, int panel
 	props->vrr_mode = vrr->mode;
 	props->vrr_idx = vrr_idx;
 
-	panel_info("updated mres(%d:%dx%d) vrr(%d:%d%s,te:%dHz)\n",
+	panel_dbg("updated mres(%d:%dx%d) vrr(%d:%d%s,te:%dHz)\n",
 			props->mres_mode, resol->w, resol->h,
 			props->vrr_idx, props->vrr_fps,
 			REFRESH_MODE_STR(props->vrr_mode),
@@ -3365,7 +3365,7 @@ static long panel_core_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg
 		break;
 
 	case PANEL_IOC_SET_DISPLAY_MODE:
-		panel_info("PANEL_IOC_SET_DISPLAY_MODE\n");
+		panel_dbg("PANEL_IOC_SET_DISPLAY_MODE\n");
 		panel_set_display_mode(panel, arg);
 		break;
 #endif
