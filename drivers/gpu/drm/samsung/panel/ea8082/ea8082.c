@@ -1215,12 +1215,12 @@ static bool is_wait_vsync_needed(struct panel_device *panel)
 	struct panel_properties *props = &panel->panel_data.props;
 
 	if (props->vrr_origin_mode != props->vrr_mode) {
-		panel_info("true(vrr mode changed)\n");
+		panel_dbg("true(vrr mode changed)\n");
 		return true;
 	}
 
 	if (!!(props->vrr_origin_fps % 48) != !!(props->vrr_fps % 48)) {
-		panel_info("true(adaptive vrr changed)\n");
+		panel_dbg("true(adaptive vrr changed)\n");
 		return true;
 	}
 

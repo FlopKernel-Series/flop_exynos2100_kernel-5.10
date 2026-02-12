@@ -768,7 +768,7 @@ static int dpu_update_display_mode(struct decon_device *decon,
 		panel_modes->modes[panel_mode_idx]->panel_te_hw_skip_count;
 	lcd_info->cmd_lp_ref =
 		panel_modes->modes[panel_mode_idx]->cmd_lp_ref;
-	DPU_INFO_MRES("%s: update cmd_lp_ref:%d\n", __func__, lcd_info->cmd_lp_ref);
+	DPU_DEBUG_MRES("%s: update cmd_lp_ref:%d\n", __func__, lcd_info->cmd_lp_ref);
 #else
 	dsim->panel->lcd_info.fps =
 		display_mode[mode_idx].mode.fps;
@@ -859,7 +859,7 @@ static int dpu_set_panel_display_mode(struct decon_device *decon, int panel_mode
 	DPU_DEBUG_BTS("\tacquire min bts_fps(%d)\n", pdm->panel_refresh_rate);
 #endif
 
-	DPU_INFO_MRES("set panel_display_mode(%d:%dx%d@%d%s_%d%s) +\n",
+	DPU_DEBUG_MRES("set panel_display_mode(%d:%dx%d@%d%s_%d%s) +\n",
 			panel_mode_idx,
 			panel_modes->modes[panel_mode_idx]->width,
 			panel_modes->modes[panel_mode_idx]->height,
@@ -886,11 +886,11 @@ static int dpu_set_panel_display_mode(struct decon_device *decon, int panel_mode
 #if defined(CONFIG_EXYNOS_EWR)
 		decon_reg_update_ewr_control(decon->id, lcd_info->fps);
 #endif
-		DPU_INFO_MRES("%s: apply cmd_lp_ref:%d\n",
+		DPU_DEBUG_MRES("%s: apply cmd_lp_ref:%d\n",
 				__func__, lcd_info->cmd_lp_ref);
 	}
 
-	DPU_INFO_MRES("set panel_display_mode(%d:%dx%d@%d%s_%d%s) -\n",
+	DPU_DEBUG_MRES("set panel_display_mode(%d:%dx%d@%d%s_%d%s) -\n",
 			panel_mode_idx,
 			panel_modes->modes[panel_mode_idx]->width,
 			panel_modes->modes[panel_mode_idx]->height,
