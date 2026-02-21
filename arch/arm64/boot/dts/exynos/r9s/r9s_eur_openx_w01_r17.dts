@@ -5108,11 +5108,10 @@
 		__overlay__ {
 
 			r9s_panel_display_modes: r9s_panel_display_modes {
-				native-mode = <&r9s_panel_display_mode_1080x2340_60hs>;
+				native-mode = <&r9s_panel_display_mode_1080x2340_60phs>;
 				exposed-mode =
 						<&r9s_panel_display_mode_1080x2340_120hs>,
-						<&r9s_panel_display_mode_1080x2340_60phs>,
-						<&r9s_panel_display_mode_1080x2340_60hs>;
+						<&r9s_panel_display_mode_1080x2340_60phs>;
 
 				r9s_panel_display_mode_1080x2340_120hs: r9s_panel_display_mode_1080x2340_120hs {
 					id = "1080x2340_120HS";
