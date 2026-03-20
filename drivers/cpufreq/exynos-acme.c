@@ -16,6 +16,7 @@
 #include <linux/cpu.h>
 #include <linux/cpumask.h>
 #include <linux/cpufreq.h>
+#include <linux/throttlers_protection.h>
 #include <linux/tick.h>
 #include <linux/pm_opp.h>
 #include <soc/samsung/cpu_cooling.h>
@@ -561,6 +562,9 @@ static ssize_t store_freq_qos_max(struct device *dev,
 	if (cpu < 0 || cpu >= NR_CPUS || freq < 0)
 		return -EINVAL;
 
+	if (throttlers_block_max())
+		return count;
+
 	domain = find_domain(cpu);
 	if (!domain)
 		return -EINVAL;
@@ -642,6 +646,9 @@ static ssize_t cpufreq_fops_write(struct file *filp, const char __user *buf,
 		if (ret)
 			return ret;
 	}
+
+	if (req->type == FREQ_QOS_MAX && throttlers_block_max())
+		return count;
 
 	freq_qos_update_request(req, value);
 

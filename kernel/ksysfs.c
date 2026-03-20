@@ -16,6 +16,11 @@
 #include <linux/stat.h>
 #include <linux/sched.h>
 #include <linux/capability.h>
+#include <linux/throttlers_protection.h>
+#include <linux/dcache.h>
+#include <linux/file.h>
+#include <linux/mm.h>
+#include <linux/sched/task.h>
 #include <linux/compiler.h>
 
 #include <linux/rcupdate.h>	/* rcu_expedited and rcu_normal */
@@ -186,6 +191,66 @@ static ssize_t rcu_normal_store(struct kobject *kobj,
 }
 KERNEL_ATTR_RW(rcu_normal);
 #endif /* #ifndef CONFIG_TINY_RCU */
+
+static enum throttlers_mode protection_mode;
+static bool protect_from_init __ro_after_init = true;
+
+enum throttlers_mode throttlers_protection_mode(void)
+{
+	return READ_ONCE(protection_mode);
+}
+EXPORT_SYMBOL_GPL(throttlers_protection_mode);
+
+static bool throttlers_comm(const char *comm)
+{
+	return !strcmp(comm, "HyPerThread") || !strcmp(comm, "argosd") ||
+	       (protect_from_init &&
+		(!strcmp(comm, "init") || !strcmp(comm, "NodeLooperThrea") ||
+		 !strcmp(comm, "iod") || !strcmp(comm, "iop@") ||
+		 !strcmp(comm, "PERFD-SERVER") || !strncmp(comm, "system_perf_ini", 9)));
+}
+
+bool throttlers_current(void)
+{
+	struct name_snapshot name;
+	const char *name_str;
+	struct file *exe;
+	char comm[TASK_COMM_LEN];
+	bool matched;
+
+	if (!current->mm)
+		return false;
+
+	get_task_comm(comm, current);
+	if (throttlers_comm(comm))
+		return true;
+
+	if (!thread_group_leader(current)) {
+		get_task_comm(comm, current->group_leader);
+		if (throttlers_comm(comm))
+			return true;
+	}
+
+	exe = get_mm_exe_file(current->mm);
+	if (!exe)
+		return false;
+
+	take_dentry_name_snapshot(&name, exe->f_path.dentry);
+	name_str = name.name.name;
+	matched = !strcmp(name_str, "argosd") ||
+		  !strncmp(name_str, "vendor.samsung.hardware.hyper-service",
+			   sizeof("vendor.samsung.hardware.hyper-service") - 1) ||
+		  (protect_from_init &&
+		   (!strcmp(name_str, "init") || !strcmp(name_str, "iod") ||
+		    !strcmp(name_str, "NodeLooperThrea") ||
+		    !strcmp(name_str, "iop@") || !strcmp(name_str, "PERFD-SERVER") ||
+		    !strncmp(name_str, "system_perf_ini", sizeof("system_perf_ini") - 1)));
+	release_dentry_name_snapshot(&name);
+	fput(exe);
+
+	return matched;
+}
+EXPORT_SYMBOL_GPL(throttlers_current);
 
 /*
  * Make /sys/kernel/notes give the raw contents of our kernel .notes section.
