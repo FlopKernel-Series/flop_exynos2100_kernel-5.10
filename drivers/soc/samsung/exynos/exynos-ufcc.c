@@ -19,6 +19,7 @@
 #include <linux/init.h>
 #include <linux/cpu.h>
 #include <linux/cpufreq.h>
+#include <linux/throttlers_protection.h>
 #include <linux/pm_opp.h>
 
 #if IS_ENABLED(CONFIG_SCHED_EMS)
@@ -1039,6 +1040,9 @@ static ssize_t cpufreq_max_limit_store(struct device *dev,
 	if (!sscanf(buf, "%8d", &input))
 		return -EINVAL;
 
+	if (throttlers_block_max())
+		return count;
+
 	ufc.last_max_input = input;
 
 	ufc_update_max_limit();
@@ -1101,6 +1105,9 @@ static ssize_t cpufreq_max_limit_strict_store(struct device *dev,
 
 	if (!sscanf(buf, "%8d", &input))
 		return -EINVAL;
+
+	if (throttlers_block_max())
+		return count;
 
 	/* Save the input for sse change */
 	ufc.last_max_strict_input = input;
