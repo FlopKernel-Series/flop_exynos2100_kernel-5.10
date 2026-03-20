@@ -412,6 +412,8 @@ static struct exynos_ufc {
 	int			last_min_wo_boost_input;
 	int			last_max_input;
 	int			last_max_strict_input;
+	bool			max_throttler;
+	bool			max_strict_throttler;
 
 	u32			**ufc_lit_table;
 	struct list_head	ufc_domain_list;
@@ -622,6 +624,7 @@ static struct ufc_table_info *get_table_info(int ctrl_type)
 /*********************************************************************
  *                     MULTI REQUEST MANAGEMENT                      *
  *********************************************************************/
+static DEFINE_MUTEX(ufc_max_lock);
 static void ufc_update_max_limit(void);
 static void ufc_update_min_limit(void);
 
@@ -925,7 +928,7 @@ static int ufc_determine_max_limit(void)
 	return max_limit;
 }
 
-static void ufc_update_max_limit(void)
+static void ufc_apply_max_limit(void)
 {
 	struct ufc_domain *ufc_dom;
 	struct ufc_table_info *table_info;
@@ -935,6 +938,17 @@ static void ufc_update_max_limit(void)
 	if (!table_info) {
 		pr_err("failed to find target table\n");
 		return;
+	}
+
+	if (throttlers_protection_mode() >= THROTTLERS_MAX) {
+		if (ufc.max_throttler) {
+			ufc.last_max_input = -1;
+			ufc.max_throttler = false;
+		}
+		if (ufc.max_strict_throttler) {
+			ufc.last_max_strict_input = -1;
+			ufc.max_strict_throttler = false;
+		}
 	}
 
 	target_freq = ufc_determine_max_limit();
@@ -961,6 +975,13 @@ static void ufc_update_max_limit(void)
 		enable_domain_cpus(ufc_dom);
 		freq_qos_update_request(&ufc_dom->user_max_qos_req, target_freq);
 	}
+}
+
+static void ufc_update_max_limit(void)
+{
+	mutex_lock(&ufc_max_lock);
+	ufc_apply_max_limit();
+	mutex_unlock(&ufc_max_lock);
 }
 
 static void ufc_update_min_limit_wo_boost(void)
@@ -1040,12 +1061,13 @@ static ssize_t cpufreq_max_limit_store(struct device *dev,
 	if (!sscanf(buf, "%8d", &input))
 		return -EINVAL;
 
-	if (throttlers_block_max())
-		return count;
-
-	ufc.last_max_input = input;
-
-	ufc_update_max_limit();
+	mutex_lock(&ufc_max_lock);
+	if (!throttlers_block_max()) {
+		ufc.last_max_input = input;
+		ufc.max_throttler = throttlers_current();
+		ufc_apply_max_limit();
+	}
+	mutex_unlock(&ufc_max_lock);
 
 	return count;
 }
@@ -1106,12 +1128,13 @@ static ssize_t cpufreq_max_limit_strict_store(struct device *dev,
 	if (!sscanf(buf, "%8d", &input))
 		return -EINVAL;
 
-	if (throttlers_block_max())
-		return count;
-
-	/* Save the input for sse change */
-	ufc.last_max_strict_input = input;
-	ufc_update_max_limit();
+	mutex_lock(&ufc_max_lock);
+	if (!throttlers_block_max()) {
+		ufc.last_max_strict_input = input;
+		ufc.max_strict_throttler = throttlers_current();
+		ufc_apply_max_limit();
+	}
+	mutex_unlock(&ufc_max_lock);
 
 	return count;
 }
