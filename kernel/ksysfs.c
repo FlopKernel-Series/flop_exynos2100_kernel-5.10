@@ -252,6 +252,30 @@ bool throttlers_current(void)
 }
 EXPORT_SYMBOL_GPL(throttlers_current);
 
+static ssize_t throttlers_protection_show(struct kobject *kobj,
+					  struct kobj_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", throttlers_protection_mode());
+}
+
+static ssize_t throttlers_protection_store(struct kobject *kobj,
+					   struct kobj_attribute *attr,
+					   const char *buf, size_t count)
+{
+	int mode, ret;
+
+	ret = kstrtoint(buf, 10, &mode);
+	if (ret)
+		return ret;
+
+	if (mode < THROTTLERS_OFF || mode > THROTTLERS_MAX)
+		return -EINVAL;
+
+	WRITE_ONCE(protection_mode, mode);
+	return count;
+}
+KERNEL_ATTR_RW(throttlers_protection);
+
 /*
  * Make /sys/kernel/notes give the raw contents of our kernel .notes section.
  */
@@ -299,6 +323,7 @@ static struct attribute * kernel_attrs[] = {
 	&rcu_expedited_attr.attr,
 	&rcu_normal_attr.attr,
 #endif
+	&throttlers_protection_attr.attr,
 	NULL
 };
 
