@@ -658,6 +658,7 @@ static bool exynos_pm_qos_is_freq_max_class(int qos_class)
 	case PM_QOS_CLUSTER0_FREQ_MAX:
 	case PM_QOS_CLUSTER1_FREQ_MAX:
 	case PM_QOS_CLUSTER2_FREQ_MAX:
+	case PM_QOS_GPU_THROUGHPUT_MAX:
 		return true;
 	default:
 		return false;
