@@ -17,7 +17,7 @@
 #define FVMAP_SIZE		(SZ_8K)
 #define STEP_UV			(6250)
 
-void __iomem *fvmap_base;
+static void *fvmap_base;
 void __iomem *sram_fvmap_base;
 
 static int init_margin_table[MAX_MARGIN_ID];
@@ -400,17 +400,21 @@ int fvmap_get_freq_volt_table(unsigned int id, void *freq_volt_table, unsigned i
 	unsigned int target, rate_up, rate_down, volt_up, volt_down;
 	struct freq_volt *table = (struct freq_volt *)freq_volt_table;
 
-	if (!IS_ACPM_VCLK(id))
+	if (!IS_ACPM_VCLK(id) || !fvmap_base)
 		return -EINVAL;
 
 	if (!table)
 		return -ENOMEM;
 
 	idx = GET_IDX(id);
+	if (idx >= cmucal_get_list_size(ACPM_VCLK_TYPE))
+		return -EINVAL;
 
 	fvmap_header = fvmap_base;
 	fv_table = fvmap_base + fvmap_header[idx].o_ratevolt;
 	num_of_lv = fvmap_header[idx].num_of_lv;
+	if (!num_of_lv)
+		return -ENODATA;
 
 	for (i = 0; i < table_size; i++) {
 		for (j = 1; j < num_of_lv; j++) {
@@ -445,10 +449,12 @@ int fvmap_get_voltage_table(unsigned int id, unsigned int *table)
 	int idx, i;
 	int num_of_lv;
 
-	if (!IS_ACPM_VCLK(id))
+	if (!IS_ACPM_VCLK(id) || !fvmap_base)
 		return 0;
 
 	idx = GET_IDX(id);
+	if (idx >= cmucal_get_list_size(ACPM_VCLK_TYPE))
+		return 0;
 
 	fvmap_header = fvmap_base;
 	fv_table = fvmap_base + fvmap_header[idx].o_ratevolt;
@@ -485,21 +491,37 @@ int fvmap_get_raw_voltage_table(unsigned int id)
 	return 0;
 }
 
-static void fvmap_copy_from_sram(void *map_base, void __iomem *sram_base)
+static int fvmap_copy_from_sram(void *map_base, void __iomem *sram_base)
 {
-	struct fvmap_header *fvmap_header;
-	struct rate_volt_header *old, *new;
+	struct fvmap_header *fvmap_header = map_base;
 	struct clocks __iomem *clks;
 	struct pll_header __iomem *plls;
 	struct vclk *vclk;
 	unsigned int member_addr;
 	unsigned int blk_idx;
+	size_t header_bytes;
 	int size, margin;
 	int i, j;
 
-	fvmap_header = map_base;
 	size = cmucal_get_list_size(ACPM_VCLK_TYPE);
-	memcpy_fromio(fvmap_header, sram_base, sizeof(struct fvmap_header) * size);
+	if (size <= 0 || size > FVMAP_SIZE / sizeof(*fvmap_header))
+		return -EINVAL;
+
+	header_bytes = sizeof(*fvmap_header) * size;
+	memcpy_fromio(fvmap_header, sram_base, header_bytes);
+
+	for (i = 0; i < size; i++) {
+		unsigned int offset = fvmap_header[i].o_ratevolt;
+		size_t bytes = fvmap_header[i].num_of_lv * sizeof(struct rate_volt);
+
+		if (!bytes)
+			continue;
+		if (offset < header_bytes || offset > FVMAP_SIZE ||
+		    bytes > FVMAP_SIZE - offset)
+			return -EINVAL;
+
+		memcpy_fromio(map_base + offset, sram_base + offset, bytes);
+	}
 
 	for (i = 0; i < size; i++) {
 		vclk = cmucal_get_node(ACPM_VCLK_TYPE | i);
@@ -511,9 +533,6 @@ static void fvmap_copy_from_sram(void *map_base, void __iomem *sram_base)
 		pr_info("  num_of_lv      : %u\n", fvmap_header[i].num_of_lv);
 		pr_info("  num_of_members : %u\n", fvmap_header[i].num_of_members);
 #endif
-		old = sram_base + fvmap_header[i].o_ratevolt;
-		new = map_base + fvmap_header[i].o_ratevolt;
-
 		margin = init_margin_table[vclk->margin_id];
 		if (margin)
 			cal_dfs_set_volt_margin(i | ACPM_VCLK_TYPE, margin);
@@ -548,29 +567,45 @@ static void fvmap_copy_from_sram(void *map_base, void __iomem *sram_base)
 		}
 #ifdef CONFIG_EXYNOS_DEBUG_INFO
 		for (j = 0; j < fvmap_header[i].num_of_lv; j++) {
-			new->table[j].rate = old->table[j].rate;
-			new->table[j].volt = old->table[j].volt;
+			const struct rate_volt_header *table;
+
+			table = map_base + fvmap_header[i].o_ratevolt;
 			pr_info("  lv : [%7d], volt = %d uV (%d %%) \n",
-				new->table[j].rate, new->table[j].volt * STEP_UV,
+				table->table[j].rate, table->table[j].volt * STEP_UV,
 				volt_offset_percent);
 		}
 #endif
 	}
+
+	return 0;
 }
 
 int fvmap_init(void __iomem *sram_base)
 {
-	void __iomem *map_base;
+	void *map_base;
 	struct kobject *kobj;
+	int ret;
+
+	if (fvmap_base)
+		return 0;
+
+	if (!sram_base)
+		return -EPROBE_DEFER;
 
 	map_base = kzalloc(FVMAP_SIZE, GFP_KERNEL);
+	if (!map_base)
+		return -ENOMEM;
+
+	pr_info("%s:fvmap initialize %p\n", __func__, sram_base);
+	margin_table_init();
+	ret = fvmap_copy_from_sram(map_base, sram_base);
+	if (ret) {
+		kfree(map_base);
+		return ret;
+	}
 
 	fvmap_base = map_base;
 	sram_fvmap_base = sram_base;
-	pr_info("%s:fvmap initialize %p\n", __func__, sram_base);
-	margin_table_init();
-	fvmap_copy_from_sram(map_base, sram_base);
-
 	/* percent margin for each doamin at runtime */
 	kobj = kobject_create_and_add("percent_margin", kernel_kobj);
 	if (!kobj)
