@@ -112,6 +112,39 @@ config ACPM_DVFS
 	help
 	  Support ACPM DVFS for Exynos SoC.
 
+config SOC_EXYNOS2100_UNDERVOLT
+	bool "Undervolting support for Exynos 2100"
+	depends on SOC_EXYNOS2100 && ACPM_DVFS && SYSFS
+	help
+	  Apply configurable percentage margins to the CPU clusters and GPU.
+	  Each domain can have its own initial margin.
+	  Adjust the margins at runtime through /sys/kernel/exynos_uv.
+	  The voltage tables are available under /sys/kernel/fvmap/fv_tables.
+
+if SOC_EXYNOS2100_UNDERVOLT
+
+config SOC_EXYNOS2100_CL0_UV
+	int "Default little CPU cluster undervolt percentage"
+	range 0 100
+	default 0
+
+config SOC_EXYNOS2100_CL1_UV
+	int "Default big CPU cluster undervolt percentage"
+	range 0 100
+	default 0
+
+config SOC_EXYNOS2100_CL2_UV
+	int "Default prime CPU cluster undervolt percentage"
+	range 0 100
+	default 0
+
+config SOC_EXYNOS2100_GPU_UV
+	int "Default GPU undervolt percentage"
+	range 0 100
+	default 0
+
+endif
+
 config EXYNOS_PD
 	tristate "Exynos PM domain Support"
 	depends on CAL_IF && CMUCAL

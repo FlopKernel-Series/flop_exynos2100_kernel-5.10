@@ -5,6 +5,7 @@
 #include <linux/debugfs.h>
 #include <linux/uaccess.h>
 #include <linux/kobject.h>
+#include <linux/mutex.h>
 #include <linux/sysfs.h>
 #include <soc/samsung/cal-if.h>
 #include <linux/module.h>
@@ -22,6 +23,7 @@
 static void *fvmap_base;
 void __iomem *sram_fvmap_base;
 
+static DEFINE_MUTEX(percent_margin_lock);
 static int init_margin_table[MAX_MARGIN_ID];
 static int percent_margin_table[MAX_MARGIN_ID];
 
@@ -138,85 +140,169 @@ struct fvmap_attribute {
 		.margin_id = MARGIN_##_domain,			\
 	}
 
-#define attr_percent(margin_id, type)								\
-static ssize_t show_##type##_percent								\
-(struct kobject *kobj, struct kobj_attribute *attr, char *buf)					\
-{												\
-	return snprintf(buf, PAGE_SIZE, "%d\n", percent_margin_table[margin_id]);		\
-}												\
-												\
-static ssize_t store_##type##_percent								\
-(struct kobject *kobj, struct kobj_attribute *attr, const char *buf, size_t count)		\
-{												\
-	int input, vclk_id;									\
-												\
-	if (!sscanf(buf, "%d", &input))								\
-		return -EINVAL;									\
-												\
-	if (input < -100 || input > 100)							\
-		return -EINVAL;									\
-												\
-	vclk_id = get_vclk_id_from_margin_id(margin_id);					\
-	if (vclk_id == -EINVAL)									\
-		return vclk_id;									\
-	percent_margin_table[margin_id] = input;						\
-	cal_dfs_set_volt_margin(vclk_id | ACPM_VCLK_TYPE, input);				\
-												\
-	return count;										\
-}												\
-												\
-static struct kobj_attribute type##_percent =							\
-__ATTR(type##_percent, 0600,									\
-	show_##type##_percent, store_##type##_percent)
+static int fvmap_set_percent_margin(unsigned int id, int margin_id, int percent)
+{
+	int ret;
 
-attr_percent(MARGIN_MIF, mif_margin);
-attr_percent(MARGIN_INT, int_margin);
-attr_percent(MARGIN_CPUCL0, cpucl0_margin);
-attr_percent(MARGIN_CPUCL1, cpucl1_margin);
-attr_percent(MARGIN_CPUCL2, cpucl2_margin);
-attr_percent(MARGIN_NPU, npu_margin);
-attr_percent(MARGIN_DSU, dsu_margin);
-attr_percent(MARGIN_DISP, disp_margin);
-attr_percent(MARGIN_AUD, aud_margin);
-attr_percent(MARGIN_CP, cp_margin);
-attr_percent(MARGIN_MODEM, modem_margin);
-attr_percent(MARGIN_G3D, g3d_margin);
-attr_percent(MARGIN_INTCAM, intcam_margin);
-attr_percent(MARGIN_CAM, cam_margin);
-attr_percent(MARGIN_CSIS, csis_margin);
-attr_percent(MARGIN_ISP, isp_margin);
-attr_percent(MARGIN_VPC, vpc_margin);
-attr_percent(MARGIN_MFC, mfc_margin);
-attr_percent(MARGIN_MFC1, mfc1_margin);
-attr_percent(MARGIN_INTSCI, intsci_margin);
+	mutex_lock(&percent_margin_lock);
+	ret = exynos_acpm_set_volt_margin(id, percent);
+	if (!ret)
+		WRITE_ONCE(percent_margin_table[margin_id], percent);
+	mutex_unlock(&percent_margin_lock);
+
+	return ret;
+}
+
+static ssize_t fvmap_store_percent_margin(int margin_id, int percent,
+					 size_t count)
+{
+	int idx, ret;
+
+	idx = get_vclk_id_from_margin_id(margin_id);
+	if (idx < 0)
+		return idx;
+
+	ret = fvmap_set_percent_margin(ACPM_VCLK_TYPE | idx, margin_id, percent);
+	if (ret)
+		return ret;
+
+	return count;
+}
+
+static ssize_t show_margin_percent(struct kobject *kobj,
+				   struct kobj_attribute *attr, char *buf)
+{
+	int margin_id = container_of(attr, struct fvmap_attribute, kattr)->margin_id;
+
+	return sysfs_emit(buf, "%d\n", READ_ONCE(percent_margin_table[margin_id]));
+}
+
+static ssize_t store_margin_percent(struct kobject *kobj,
+				    struct kobj_attribute *attr,
+				    const char *buf, size_t count)
+{
+	int margin_id = container_of(attr, struct fvmap_attribute, kattr)->margin_id;
+	int percent, ret;
+
+	ret = kstrtoint(buf, 10, &percent);
+	if (ret)
+		return ret;
+
+	if (percent < -100 || percent > 100)
+		return -EINVAL;
+
+	return fvmap_store_percent_margin(margin_id, percent, count);
+}
+
+#define attr_percent(_domain, _name)					\
+	FVMAP_ATTR(_name##_margin_percent, 0600, show_margin_percent,	\
+		   store_margin_percent, _domain)
+
+attr_percent(MIF, mif);
+attr_percent(INT, int);
+attr_percent(CPUCL0, cpucl0);
+attr_percent(CPUCL1, cpucl1);
+attr_percent(CPUCL2, cpucl2);
+attr_percent(NPU, npu);
+attr_percent(DSU, dsu);
+attr_percent(DISP, disp);
+attr_percent(AUD, aud);
+attr_percent(CP, cp);
+attr_percent(MODEM, modem);
+attr_percent(G3D, g3d);
+attr_percent(INTCAM, intcam);
+attr_percent(CAM, cam);
+attr_percent(CSIS, csis);
+attr_percent(ISP, isp);
+attr_percent(VPC, vpc);
+attr_percent(MFC, mfc);
+attr_percent(MFC1, mfc1);
+attr_percent(INTSCI, intsci);
 
 static struct attribute *percent_margin_attrs[] = {
-	&mif_margin_percent.attr,
-	&int_margin_percent.attr,
-	&cpucl0_margin_percent.attr,
-	&cpucl1_margin_percent.attr,
-	&cpucl2_margin_percent.attr,
-	&npu_margin_percent.attr,
-	&dsu_margin_percent.attr,
-	&disp_margin_percent.attr,
-	&aud_margin_percent.attr,
-	&cp_margin_percent.attr,
-	&modem_margin_percent.attr,
-	&g3d_margin_percent.attr,
-	&intcam_margin_percent.attr,
-	&cam_margin_percent.attr,
-	&csis_margin_percent.attr,
-	&isp_margin_percent.attr,
-	&vpc_margin_percent.attr,
-	&mfc_margin_percent.attr,
-	&mfc1_margin_percent.attr,
-	&intsci_margin_percent.attr,
+	&mif_margin_percent.kattr.attr,
+	&int_margin_percent.kattr.attr,
+	&cpucl0_margin_percent.kattr.attr,
+	&cpucl1_margin_percent.kattr.attr,
+	&cpucl2_margin_percent.kattr.attr,
+	&npu_margin_percent.kattr.attr,
+	&dsu_margin_percent.kattr.attr,
+	&disp_margin_percent.kattr.attr,
+	&aud_margin_percent.kattr.attr,
+	&cp_margin_percent.kattr.attr,
+	&modem_margin_percent.kattr.attr,
+	&g3d_margin_percent.kattr.attr,
+	&intcam_margin_percent.kattr.attr,
+	&cam_margin_percent.kattr.attr,
+	&csis_margin_percent.kattr.attr,
+	&isp_margin_percent.kattr.attr,
+	&vpc_margin_percent.kattr.attr,
+	&mfc_margin_percent.kattr.attr,
+	&mfc1_margin_percent.kattr.attr,
+	&intsci_margin_percent.kattr.attr,
 	NULL,
 };
 
 static const struct attribute_group percent_margin_group = {
 	.attrs = percent_margin_attrs,
 };
+
+#ifdef CONFIG_SOC_EXYNOS2100_UNDERVOLT
+static int fvmap_get_uv_percent(int margin_id)
+{
+	return max(0, -READ_ONCE(percent_margin_table[margin_id]));
+}
+
+static const int default_uv_percent[MAX_MARGIN_ID] = {
+	[MARGIN_CPUCL0] = CONFIG_SOC_EXYNOS2100_CL0_UV,
+	[MARGIN_CPUCL1] = CONFIG_SOC_EXYNOS2100_CL1_UV,
+	[MARGIN_CPUCL2] = CONFIG_SOC_EXYNOS2100_CL2_UV,
+	[MARGIN_G3D] = CONFIG_SOC_EXYNOS2100_GPU_UV,
+};
+
+static ssize_t show_uv_percent(struct kobject *kobj,
+			       struct kobj_attribute *attr, char *buf)
+{
+	int margin_id = container_of(attr, struct fvmap_attribute, kattr)->margin_id;
+
+	return sysfs_emit(buf, "%d\n", fvmap_get_uv_percent(margin_id));
+}
+
+static ssize_t store_uv_percent(struct kobject *kobj,
+				struct kobj_attribute *attr,
+				const char *buf, size_t count)
+{
+	int margin_id = container_of(attr, struct fvmap_attribute, kattr)->margin_id;
+	unsigned int percent;
+	int ret;
+
+	ret = kstrtouint(buf, 10, &percent);
+	if (ret)
+		return ret;
+
+	if (percent > 100)
+		return -EINVAL;
+
+	return fvmap_store_percent_margin(margin_id, -(int)percent, count);
+}
+
+FVMAP_ATTR(cpucl0_uv_percent, 0600, show_uv_percent, store_uv_percent, CPUCL0);
+FVMAP_ATTR(cpucl1_uv_percent, 0600, show_uv_percent, store_uv_percent, CPUCL1);
+FVMAP_ATTR(cpucl2_uv_percent, 0600, show_uv_percent, store_uv_percent, CPUCL2);
+FVMAP_ATTR(gpu_uv_percent, 0600, show_uv_percent, store_uv_percent, G3D);
+
+static struct attribute *uv_percent_attrs[] = {
+	&cpucl0_uv_percent.kattr.attr,
+	&cpucl1_uv_percent.kattr.attr,
+	&cpucl2_uv_percent.kattr.attr,
+	&gpu_uv_percent.kattr.attr,
+	NULL,
+};
+
+static const struct attribute_group uv_percent_group = {
+	.attrs = uv_percent_attrs,
+};
+#endif
 
 static ssize_t show_fv_table(struct kobject *kobj, struct kobj_attribute *attr,
 			     char *buf)
@@ -246,11 +332,13 @@ static ssize_t show_fv_table(struct kobject *kobj, struct kobj_attribute *attr,
 
 FVMAP_ATTR(cpucl0_fv_table, 0444, show_fv_table, NULL, CPUCL0);
 FVMAP_ATTR(cpucl1_fv_table, 0444, show_fv_table, NULL, CPUCL1);
+FVMAP_ATTR(cpucl2_fv_table, 0444, show_fv_table, NULL, CPUCL2);
 FVMAP_ATTR(intg3d_fv_table, 0444, show_fv_table, NULL, G3D);
 
 static struct attribute *fvmap_attrs[] = {
 	&cpucl0_fv_table.kattr.attr,
 	&cpucl1_fv_table.kattr.attr,
+	&cpucl2_fv_table.kattr.attr,
 	&intg3d_fv_table.kattr.attr,
 	NULL,
 };
@@ -555,7 +643,7 @@ static int fvmap_copy_from_sram(void *map_base, void __iomem *sram_base)
 	unsigned int member_addr;
 	unsigned int blk_idx;
 	size_t header_bytes;
-	int size, margin;
+	int size, margin_id, percent, ret;
 	int i, j;
 
 	size = cmucal_get_list_size(ACPM_VCLK_TYPE);
@@ -588,15 +676,21 @@ static int fvmap_copy_from_sram(void *map_base, void __iomem *sram_base)
 		pr_info("  num_of_lv      : %u\n", fvmap_header[i].num_of_lv);
 		pr_info("  num_of_members : %u\n", fvmap_header[i].num_of_members);
 #endif
-		margin = init_margin_table[vclk->margin_id];
-		if (margin)
-			cal_dfs_set_volt_margin(i | ACPM_VCLK_TYPE, margin);
+		margin_id = vclk->margin_id;
+		if (init_margin_table[margin_id])
+			cal_dfs_set_volt_margin(vclk->id, init_margin_table[margin_id]);
 
-		if (volt_offset_percent) {
-			if ((volt_offset_percent < 100) && (volt_offset_percent > -100)) {
-				percent_margin_table[i] = volt_offset_percent;
-				cal_dfs_set_volt_margin(i | ACPM_VCLK_TYPE, volt_offset_percent);
-			}
+		percent = 0;
+		if (volt_offset_percent > -100 && volt_offset_percent < 100)
+			percent = volt_offset_percent;
+#ifdef CONFIG_SOC_EXYNOS2100_UNDERVOLT
+		if (default_uv_percent[margin_id])
+			percent = -default_uv_percent[margin_id];
+#endif
+		if (percent) {
+			ret = fvmap_set_percent_margin(vclk->id, margin_id, percent);
+			if (ret)
+				pr_warn("fvmap: failed to set %s margin: %d\n", vclk->name, ret);
 		}
 
 		for (j = 0; j < fvmap_header[i].num_of_members; j++) {
@@ -627,7 +721,7 @@ static int fvmap_copy_from_sram(void *map_base, void __iomem *sram_base)
 			table = map_base + fvmap_header[i].o_ratevolt;
 			pr_info("  lv : [%7d], volt = %d uV (%d %%) \n",
 				table->table[j].rate, table->table[j].volt * STEP_UV,
-				volt_offset_percent);
+				percent_margin_table[margin_id]);
 		}
 #endif
 	}
@@ -685,6 +779,9 @@ int fvmap_init(void __iomem *sram_base)
 	fvmap_create_group("percent_margin", &percent_margin_group);
 #ifdef CONFIG_SEC_FACTORY
 	fvmap_create_group("asv-g", &asv_g_spec_grp);
+#endif
+#ifdef CONFIG_SOC_EXYNOS2100_UNDERVOLT
+	fvmap_create_group("exynos_uv", &uv_percent_group);
 #endif
 	fvmap_create_group("fvmap", &fvmap_group);
 
