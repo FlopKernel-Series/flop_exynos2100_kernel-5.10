@@ -90,7 +90,7 @@ int gpu_dvfs_get_max_locked_freq(void)
 	int locked_clock = -1;
 
 	gpex_dvfs_spin_lock(&flags);
-	locked_clock = gpex_clock_get_max_lock();
+	locked_clock = min(gpex_clock_get_max_lock(), gpex_clock_get_max_clock());
 	if (locked_clock <= 0)
 		locked_clock = gpex_clock_get_max_clock();
 	gpex_dvfs_spin_unlock(&flags);

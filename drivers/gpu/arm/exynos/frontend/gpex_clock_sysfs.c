@@ -220,7 +220,7 @@ GPEX_STATIC ssize_t show_max_lock_dvfs_kobj(char *buf)
 	int locked_clock = -1;
 
 	gpex_dvfs_spin_lock(&flags);
-	locked_clock = clk_info->max_lock;
+	locked_clock = min(clk_info->max_lock, gpex_clock_get_max_clock());
 	gpex_dvfs_spin_unlock(&flags);
 
 	if (locked_clock > 0)
@@ -411,7 +411,7 @@ GPEX_STATIC ssize_t show_max_lock_status(char *buf)
 
 	gpex_dvfs_spin_lock(&flags);
 	for (i = 0; i < NUMBER_LOCK; i++)
-		max_lock_status[i] = clk_info->user_max_lock[i];
+		max_lock_status[i] = min(clk_info->user_max_lock[i], gpex_clock_get_max_clock());
 	gpex_dvfs_spin_unlock(&flags);
 
 	for (i = 0; i < NUMBER_LOCK; i++)
