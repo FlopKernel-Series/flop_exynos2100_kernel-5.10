@@ -27,11 +27,12 @@
 		ect-coeff-index = <3>;
 		governor = "interactive";
 		interactive_info = <403000 94 0>;
-		gpu_dvfs_table_size = <9 9>;
+		gpu_dvfs_table_size = <10 9>;
 
 		/*  8 columns      freq  down   up  stay  mif   little  middle   big  */
 		gpu_dvfs_table = <
-			858000    78    100     5     3172000     858000   0   0   16
+			949000    80    100     5     3172000     858000   0   0   16
+			858000    78     95     5     3172000     858000   0   0   16
 			767000    78     93     5     2730000     858000   0   0   16
 			676000    78     95     3     2535000     858000   0   0   16
 			585000    78     95     1     2288000     858000   0   0   16
@@ -42,9 +43,10 @@
 			130000     0     85     1      676000          0   0   0    0 >;
 
 		/* gpu-cl-pmqos-table-size */
-		gpu_cl_pmqos_table_size = <9 5>;
+		gpu_cl_pmqos_table_size = <10 5>;
 
 		gpu_cl_pmqos_table = <
+			949000    2028000    858000    0    0
 			858000    2028000    858000    0    0
 			767000    1716000    858000    0    0
 			676000    1539000    858000    0    0
@@ -58,8 +60,9 @@
 		gpu_pmqos_cpu_cluster_num = <3>;
 		gpu_pmu_status_reg_offset = <0x2304>;
 		gpu_pmu_status_local_pwr_mask = <0x01>;
-		gpu_max_clock = <858000>;
-		gpu_max_clock_limit = <858000>;
+		gpu_max_clock = <949000>;
+		gpu_max_clock_limit = <949000>;
+		gpu_stock_max_clock = <858000>;
 		gpu_min_clock = <130000>;
 		gpu_dvfs_start_clock = <221000>;
 		gpu_dvfs_bl_config_clock = <221000>;

@@ -11,6 +11,7 @@ struct cmucal_pll_table pll_aud1_rate_table[] = {
 };
 
 struct cmucal_pll_table pll_g3d_rate_table[] = {
+	PLL_RATE_MPS(949000000, 73, 2, 0),
 	PLL_RATE_MPS(858000000, 66, 2, 0),
 	PLL_RATE_MPS(767000000, 59, 2, 0),
 	PLL_RATE_MPS(676000000, 52, 2, 0),
