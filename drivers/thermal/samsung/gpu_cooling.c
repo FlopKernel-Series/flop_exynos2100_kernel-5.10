@@ -315,7 +315,7 @@ static int build_dyn_power_table(struct gpufreq_cooling_device *gpufreq_cdev,
 
 		freq = gpu_dvfs_get_clock(num_opps - i - 1);
 
-		if (freq > gpu_dvfs_get_max_freq() || freq == 0 ||
+		if (freq > gpu_dvfs_get_max_cooling_freq() || freq == 0 ||
 		    (min_cooling_freq && freq < min_cooling_freq))
 			continue;
 
@@ -1004,7 +1004,7 @@ static int gpu_cooling_table_init(void)
 	for (i = 0; i < num_level; i++) {
 		freq = gpu_dvfs_get_clock(i);
 
-		if (freq > gpu_dvfs_get_max_freq() || freq == 0 ||
+		if (freq > gpu_dvfs_get_max_cooling_freq() || freq == 0 ||
 		    (min_cooling_freq && freq < min_cooling_freq))
 			continue;
 
