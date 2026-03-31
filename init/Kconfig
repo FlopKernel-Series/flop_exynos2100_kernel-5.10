@@ -82,6 +82,14 @@ config CC_CAN_LINK_STATIC
 	default $(success,$(srctree)/scripts/cc-can-link.sh $(CC) $(CLANG_FLAGS) $(USERCFLAGS) $(USERLDFLAGS) $(m64-flag) -static) if 64BIT
 	default $(success,$(srctree)/scripts/cc-can-link.sh $(CC) $(CLANG_FLAGS) $(USERCFLAGS) $(USERLDFLAGS) $(m32-flag) -static)
 
+config FLOPPY_MASS_STORAGE_HACK
+	bool "FloppyKernel mass storage init.rc hook for DriveDroid"
+	depends on KPROBES && ARM64
+	help
+	  Append mass_storage and mass_storage,adb compositions when init
+	  reads /vendor/etc/init/init.exynos2100.usb.rc so ROMs without
+	  native mass_storage support can expose DriveDroid images.
+
 config CC_HAS_ASM_GOTO
 	def_bool $(success,$(srctree)/scripts/gcc-goto.sh $(CC))
 
