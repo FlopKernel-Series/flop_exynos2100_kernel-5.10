@@ -1305,6 +1305,12 @@ static int fk_feature_get_state(u32 feature_id, u64 *value, bool *supported)
 	*supported = true;
 
 	switch (feature_id) {
+	case FK_FEATURE_MASS_STORAGE_HACK:
+		if (IS_ENABLED(CONFIG_FLOPPY_MASS_STORAGE_HACK))
+			*value = is_mass_storage_hack_enabled();
+		else
+			*supported = false;
+		break;
 	case FK_FEATURE_SELINUX_MODE:
 #ifdef CONFIG_SECURITY_SELINUX_DEVELOP
 #ifdef CONFIG_SECURITY_SELINUX_ALWAYS_ENFORCE
@@ -1362,6 +1368,24 @@ static int fk_feature_get_info_by_index(u32 index,
 			info->flags |= PR_FK_FEATURE_SUPPORTED;
 		return 0;
 	}
+#ifdef CONFIG_FLOPPY_MASS_STORAGE_HACK
+	index--;
+	if (index == 0) {
+		bool supported;
+		int ret;
+
+		info->feature_id = FK_FEATURE_MASS_STORAGE_HACK;
+		strscpy(info->name, "mass_storage_hack", sizeof(info->name));
+
+		ret = fk_feature_get_state(info->feature_id, &info->value,
+					   &supported);
+		if (ret)
+			return ret;
+		if (supported)
+			info->flags |= PR_FK_FEATURE_SUPPORTED;
+		return 0;
+	}
+#endif
 	index--;
 	if (index == 0) {
 		bool supported;
@@ -1429,6 +1453,9 @@ static int fk_feature_get_info_by_id(u32 feature_id,
 	info->feature_id = feature_id;
 
 	switch (feature_id) {
+	case FK_FEATURE_MASS_STORAGE_HACK:
+		strscpy(info->name, "mass_storage_hack", sizeof(info->name));
+		break;
 	case FK_FEATURE_SELINUX_MODE:
 		strscpy(info->name, "selinux_mode", sizeof(info->name));
 		break;

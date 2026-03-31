@@ -339,6 +339,40 @@ bool is_panel_legacy_mode(void)
 }
 EXPORT_SYMBOL(is_panel_legacy_mode);
 
+static bool mass_storage_hack;
+static char mass_storage_hack_default_arg[] = "mass_storage_hack=0";
+
+static int __init set_mass_storage_hack(char *val)
+{
+	int tmp = mass_storage_hack;
+
+	if (get_option(&val, &tmp))
+		mass_storage_hack = !!tmp;
+
+	return 0;
+}
+__setup("mass_storage_hack=", set_mass_storage_hack);
+
+static void __init apply_mass_storage_hack_default(void)
+{
+	char *val;
+
+	val = strchr(mass_storage_hack_default_arg, '=');
+	if (val)
+		set_mass_storage_hack(val + 1);
+}
+
+bool is_mass_storage_hack_enabled(void)
+{
+	if (!IS_ENABLED(CONFIG_FLOPPY_MASS_STORAGE_HACK))
+		return false;
+
+	if (IS_ENABLED(CONFIG_FLOPPY_MASS_STORAGE_HACK_FORCE))
+		return true;
+
+	return mass_storage_hack;
+}
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
@@ -1026,6 +1060,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 			   NULL, 0, -1, -1, NULL, set_init_arg);
 
 	apply_selinux_mode_default();
+	apply_mass_storage_hack_default();
 	apply_default_sbwc_mode_default();
 	apply_panel_legacy_mode_default();
 	apply_mali_version_default();
@@ -1056,6 +1091,11 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 
 	pr_info("Workaround: PanelLegacyMode %s\n",
 		is_panel_legacy_mode() ? "Enabled (real 60/120Hz)" : "Disabled (HW TE SKIP)");
+
+	if (IS_ENABLED(CONFIG_FLOPPY_MASS_STORAGE_HACK))
+		pr_info("Workaround: MassStorageHack %s%s\n",
+			is_mass_storage_hack_enabled() ? "Enabled" : "Disabled",
+			IS_ENABLED(CONFIG_FLOPPY_MASS_STORAGE_HACK_FORCE) ? " (forced)" : "");
 
 	/*
 	 * These use large bootmem allocations and must precede
