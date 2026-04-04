@@ -60,7 +60,7 @@ ifeq ($(CONFIG_EXYNOS_DEVICE_MIPI_CSIS_VER4),y)
 fimc-is-objs += is-device-csi_v4.o
 endif
 
-ifeq ($(CONFIG_VIDEO_EXYNOS_PABLO_ISP),m)
+ifneq ($(filter y m,$(CONFIG_VIDEO_EXYNOS_PABLO_ISP)),)
 fimc-is-objs += is-mem_v2.o
 else
 fimc-is-objs += is-mem.o
