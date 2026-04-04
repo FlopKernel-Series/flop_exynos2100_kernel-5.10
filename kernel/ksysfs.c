@@ -195,9 +195,19 @@ KERNEL_ATTR_RW(rcu_normal);
 static enum throttlers_mode protection_mode;
 static bool protect_from_init __ro_after_init = true;
 
+static int __init setup_init_protection(char *value)
+{
+	bool enabled;
+
+	if (!kstrtobool(value, &enabled))
+		protect_from_init = enabled;
+	return 1;
+}
+__setup("init_protection=", setup_init_protection);
+
 enum throttlers_mode throttlers_protection_mode(void)
 {
-	return READ_ONCE(protection_mode);
+	return protect_from_init ? READ_ONCE(protection_mode) : THROTTLERS_OFF;
 }
 EXPORT_SYMBOL_GPL(throttlers_protection_mode);
 
@@ -263,6 +273,9 @@ static ssize_t throttlers_protection_store(struct kobject *kobj,
 					   const char *buf, size_t count)
 {
 	int mode, ret;
+
+	if (!protect_from_init)
+		return count;
 
 	ret = kstrtoint(buf, 10, &mode);
 	if (ret)
