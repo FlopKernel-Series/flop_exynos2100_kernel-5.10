@@ -9,9 +9,9 @@
  * published by the Free Software Foundation.
  */
 
-#if defined(CONFIG_S3C2410_WATCHDOG)
+#if IS_ENABLED(CONFIG_S3C2410_WATCHDOG)
 #include <soc/samsung/exynos-debug.h>
-#elif defined(CONFIG_DEBUG_SNAPSHOT_MODULE)
+#elif IS_ENABLED(CONFIG_DEBUG_SNAPSHOT)
 #include <soc/samsung/debug-snapshot.h>
 #endif
 
@@ -29,9 +29,9 @@ void camerapp_debug_s2d(bool en_s2d, const char *fmt, ...)
 	if (en_s2d) {
 		pr_err("[DBG] S2D!!!: %s", buf);
 		dump_stack();
-#if defined(CONFIG_S3C2410_WATCHDOG)
+#if IS_ENABLED(CONFIG_S3C2410_WATCHDOG)
 		s3c2410wdt_set_emergency_reset(100, 0);
-#elif defined(CONFIG_DEBUG_SNAPSHOT_MODULE)
+#elif IS_ENABLED(CONFIG_DEBUG_SNAPSHOT)
 		dbg_snapshot_expire_watchdog();
 #else
 		panic("S2D is not enabled.", buf);
