@@ -21,7 +21,7 @@
 #include <linux/pm_opp.h>
 #include "../governor.h"
 
-#if defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG) || defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS_DEBUG)
 #include <linux/sched/clock.h>
 //#include <trace/events/exynos_devfreq.h>
 #endif
@@ -43,7 +43,7 @@ static int devfreq_simple_interactive_notifier(struct notifier_block *nb, unsign
 	return NOTIFY_OK;
 }
 
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 #define NEXTBUF(x, b)	if (++(x) > &(b)[LOAD_BUFFER_MAX - 1]) (x) = (b)
 #define POSTBUF(x, b)	((x) = ((--(x) < (b)) ?				\
 			&(b)[LOAD_BUFFER_MAX - 1] : (x)))
@@ -58,7 +58,7 @@ static unsigned long update_load(struct devfreq_dev_status *stat,
 	unsigned int max_freq;
 	int i;
 	struct exynos_profile_data *profile_data = (struct exynos_profile_data *)stat->private_data;
-#if defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG) || defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS_DEBUG)
 	struct devfreq_alt_load *cur_load;
 	bool trace_flag = false;
 #endif
@@ -101,7 +101,7 @@ static unsigned long update_load(struct devfreq_dev_status *stat,
 		ptr->load = alt_data->total ?
 			alt_data->busy * 100 / alt_data->total : 0;
 
-#if defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG) || defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS_DEBUG)
 		cur_load = ptr;
 		cur_load->clock = sched_clock();
 		// Save load data ptr to log buffer when logging is true
@@ -125,7 +125,7 @@ static unsigned long update_load(struct devfreq_dev_status *stat,
 				alt_data->max_load = ptr->load;
 				alt_data->max_spent = 0;
 				data->governor_freq = 0;
-#if defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG) || defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS_DEBUG)
 				if (alt_data->load_track) {
 					alt_data->log[alt_data->log_top].alt_freq = data->governor_freq;
 					if (alt_data->log_top < (MSEC_PER_SEC / alt_param->min_sample_time * MAX_LOG_TIME))
@@ -133,7 +133,6 @@ static unsigned long update_load(struct devfreq_dev_status *stat,
 					else
 						alt_data->load_track = false;
 				}
-				trace_alt_dvfs_load_tracking(cur_load->delta, cur_load->load, data->governor_freq);
 #endif
 				return 0;
 			}
@@ -176,7 +175,7 @@ out:
 		freq = data->governor_freq;
 	else {
 		freq = alt_data->max_load * stat->current_frequency / targetload;
-#if defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG) || defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS_DEBUG)
 		if (alt_data->load_track) {
 			alt_data->log[alt_data->log_top].alt_freq = freq;
 			if (alt_data->log_top < (MSEC_PER_SEC / alt_param->min_sample_time * MAX_LOG_TIME))
@@ -191,7 +190,7 @@ out:
 	if (alt_data->max_load > alt_param->hispeed_load &&
 			alt_param->hispeed_freq > freq) {
 		freq = alt_param->hispeed_freq;
-#if defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG) || defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS_DEBUG)
 		if (alt_data->load_track) {
 			alt_data->log[alt_data->log_top-1].alt_freq = freq;
 		}
@@ -201,10 +200,6 @@ out:
 
 	freq = (freq <= max_freq ? freq : max_freq);
 	data->governor_freq = freq;
-#if defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG) || defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG_MODULE)
-	if (trace_flag == true)
-			trace_alt_dvfs_load_tracking(cur_load->delta, cur_load->load, freq);
-#endif
 	return freq;
 
 }
@@ -223,7 +218,7 @@ static int devfreq_simple_interactive_func(struct devfreq *df,
 	struct exynos_devfreq_data *exynos_df =
 	       container_of(data, struct exynos_devfreq_data, simple_interactive_data);
 
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 	struct devfreq_dev_status *stat;
 	int err;
 #endif
@@ -247,7 +242,7 @@ static int devfreq_simple_interactive_func(struct devfreq *df,
 
 	*freq = exynos_pm_qos_min;
 
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 	stat = &df->last_status;
 
 	if (df->profile->get_dev_status) {
@@ -297,7 +292,7 @@ out:
 	 */
 	data->prev_freq = exynos_df->previous_freq;
 	*freq = min(exynos_pm_qos_max, *freq);
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 	if (df->profile->get_dev_status && exynos_df->suspend_flag == false) {
 		unsigned long expires = jiffies;
 		mod_timer(&data->freq_timer, expires +
@@ -338,7 +333,7 @@ static int devfreq_change_freq_task(void *data)
 	return 0;
 }
 
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 static void alt_dvfs_nop_timer(struct timer_list *timer)
 {
 }
@@ -379,7 +374,7 @@ static int devfreq_simple_interactive_register_notifier(struct devfreq *df)
 	}
 
 	/* timer of governor for delay time initialize */
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 	timer_setup(&data->freq_timer, simple_interactive_timer, TIMER_DEFERRABLE);
 	timer_setup(&data->freq_slack_timer, alt_dvfs_nop_timer, 0);
 #else
@@ -403,7 +398,7 @@ static int devfreq_simple_interactive_register_notifier(struct devfreq *df)
 		goto err2;
 	}
 
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 	if (df->profile->get_dev_status) {
 		data->freq_timer.expires = jiffies +
 			msecs_to_jiffies(data->alt_data.alt_param->min_sample_time * 2);

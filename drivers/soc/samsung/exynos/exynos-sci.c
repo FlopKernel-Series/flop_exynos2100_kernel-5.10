@@ -226,7 +226,7 @@ static int __exynos_sci_ipc_send_data(enum exynos_sci_cmd_index cmd_index,
 				struct exynos_sci_data *data,
 				unsigned int *cmd)
 {
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM)
 	struct ipc_config config;
 	unsigned int *sci_cmd;
 #endif
@@ -238,7 +238,7 @@ static int __exynos_sci_ipc_send_data(enum exynos_sci_cmd_index cmd_index,
 		goto out;
 	}
 
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM)
 	sci_cmd = cmd;
 	config.cmd = sci_cmd;
 	config.response = true;
@@ -1806,7 +1806,7 @@ static int exynos_sci_probe(struct platform_device *pdev)
 
 	spin_lock_init(&data->lock);
 
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM)
 	/* acpm_ipc_request_channel */
 	ret = acpm_ipc_request_channel(data->dev->of_node, NULL,
 				&data->ipc_ch_num, &data->ipc_ch_size);
@@ -1933,7 +1933,7 @@ err_plug_llc_region:
 err_ret_disable:
 err_parse_dt:
 err_ioremap:
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM)
 	acpm_ipc_release_channel(data->dev->of_node, data->ipc_ch_num);
 err_acpm:
 #endif
@@ -1951,7 +1951,7 @@ static int exynos_sci_remove(struct platform_device *pdev)
 	sysfs_remove_group(&data->dev->kobj, &exynos_sci_attr_group);
 	platform_set_drvdata(pdev, NULL);
 	iounmap(data->sci_base);
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM)
 	acpm_ipc_release_channel(data->dev->of_node, data->ipc_ch_num);
 #endif
 	kfree(data);

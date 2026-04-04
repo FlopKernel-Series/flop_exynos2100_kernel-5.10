@@ -29,7 +29,7 @@ struct nfc_clk_req_log {
 	unsigned int timestamp;
 };
 
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM)
 extern unsigned int acpm_ipc_request_channel(struct device_node *np, ipc_callback handler,
 		unsigned int *id, unsigned int *size);
 extern unsigned int acpm_ipc_release_channel(struct device_node *np, unsigned int channel_id);

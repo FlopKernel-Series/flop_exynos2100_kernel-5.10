@@ -26,7 +26,7 @@
 #include <soc/samsung/isp_cooling.h>
 
 #include <soc/samsung/tmu.h>
-#if defined(CONFIG_ECT) || defined(CONFIG_ECT_MODULE)
+#if IS_ENABLED(CONFIG_ECT)
 #include <soc/samsung/ect_parser.h>
 #endif
 #include "exynos_tmu.h"
@@ -532,13 +532,13 @@ EXPORT_SYMBOL_GPL(isp_cooling_unregister);
 static int isp_cooling_table_init(void)
 {
 	int ret = 0, i = 0;
-#if defined(CONFIG_ECT) || defined(CONFIG_ECT_MODULE)
+#if IS_ENABLED(CONFIG_ECT)
 	void *thermal_block;
 	struct ect_ap_thermal_function *function;
 	int last_fps = -1, count = 0;
 #endif
 
-#if defined(CONFIG_ECT) || defined(CONFIG_ECT_MODULE)
+#if IS_ENABLED(CONFIG_ECT)
 	thermal_block = ect_get_block(BLOCK_AP_THERMAL);
 	if (thermal_block == NULL) {
 		tmu_pr_err("Failed to get thermal block");

@@ -37,10 +37,10 @@
 
 #include <soc/samsung/exynos-devfreq.h>
 #include <soc/samsung/ect_parser.h>
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 #include <soc/samsung/exynos-dm.h>
 #endif
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM)
 #include <acpm/acpm.h>
 #include <acpm/acpm_ipc.h>
 #endif
@@ -69,7 +69,7 @@ static int find_exynos_devfreq_dm_type(struct device *dev, int *dm_type);
 static int exynos_devfreq_target(struct device *dev,
 		unsigned long *target_freq, u32 flags);
 
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 static struct srcu_notifier_head exynos_alt_notifier;
 
 void exynos_alt_call_chain(void)
@@ -95,7 +95,7 @@ static int init_alt_notifier_list(void)
 }
 
 #endif
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 static unsigned int ect_find_constraint_freq(struct ect_minlock_domain *ect_domain,
 					unsigned int freq)
 {
@@ -111,7 +111,7 @@ static unsigned int ect_find_constraint_freq(struct ect_minlock_domain *ect_doma
 static int exynos_devfreq_dm_call(struct device *parent, unsigned long *target_freq, u32 flags)
 {
 	int err = 0;
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	struct platform_device *pdev = container_of(parent, struct platform_device, dev);
 	struct exynos_devfreq_data *data = platform_get_drvdata(pdev);
 	unsigned long str_freq = data->suspend_freq;
@@ -324,7 +324,7 @@ static int exynos_constraint_parse(struct exynos_devfreq_data *data,
 	void *min_block, *dvfs_block;
 	struct ect_dvfs_domain *dvfs_domain;
 	struct ect_minlock_domain *ect_domain;
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	struct exynos_dm_freq *const_table;
 #endif
 	const char *master_dm_name;
@@ -332,7 +332,7 @@ static int exynos_constraint_parse(struct exynos_devfreq_data *data,
 	if (!np)
 		return 0;
 	num_child = of_get_child_count(np);
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	data->nr_constraint = num_child;
 	data->constraint = kzalloc(sizeof(struct exynos_dm_constraint *) * num_child, GFP_KERNEL);
 #endif
@@ -375,7 +375,7 @@ static int exynos_constraint_parse(struct exynos_devfreq_data *data,
 			return -ENODEV;
 		if (of_property_read_u32(child, "constraint_type", &constraint_type))
 			return -ENODEV;
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 		if (const_flag) {
 			data->constraint[i] =
 				kzalloc(sizeof(struct exynos_dm_constraint), GFP_KERNEL);
@@ -403,7 +403,7 @@ static int exynos_constraint_parse(struct exynos_devfreq_data *data,
 					data->opp_list[j].freq < min_freq)
 				continue;
 
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 			if (const_flag) {
 				const_table[use_level].master_freq = data->opp_list[j].freq;
 				const_table[use_level].slave_freq
@@ -423,7 +423,7 @@ static int exynos_devfreq_update_fvp(struct exynos_devfreq_data *data, u32 min_f
 	u32 cmd[4];
 	struct ipc_config config;
 	int nr_constraint = 0;
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	int j;
 	struct exynos_dm_constraint *constraint;
 
@@ -457,7 +457,7 @@ static int exynos_devfreq_update_fvp(struct exynos_devfreq_data *data, u32 min_f
 			use_level++;
 		}
 	}
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	else {
 		for (i = 0; i < data->nr_constraint; i++) {
 			constraint = data->constraint[i];
@@ -682,7 +682,7 @@ static int exynos_devfreq_init_freq_table(struct exynos_devfreq_data *data)
 	return 0;
 }
 
-#if defined(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG) || defined(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG)
 static ssize_t show_exynos_devfreq_info(struct device *dev,
 					struct device_attribute *attr, char *buf)
 {
@@ -1039,7 +1039,7 @@ static ssize_t store_delay_time(struct device *dev,
 }
 
 /* Sysfs node for ALT DVFS */
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 int __exynos_devfreq_alt_mode_change(struct exynos_devfreq_data *data, int new_mode)
 {
 	struct devfreq_alt_dvfs_data *alt_data = &data->simple_interactive_data.alt_data;
@@ -1411,7 +1411,7 @@ static ssize_t show_alt_dvfs_info(struct device *dev,
 	return count;
 }
 
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 /* Show Load Tracking Information */
 static ssize_t store_load_tracking(struct file *file, struct kobject *kobj,
 		struct bin_attribute *attr, char *buf,
@@ -1478,7 +1478,7 @@ static ssize_t show_load_tracking(struct file *file, struct kobject *kobj,
 
 static DEVICE_ATTR(use_delay_time, 0640, show_use_delay_time, store_use_delay_time);
 static DEVICE_ATTR(delay_time, 0640, show_delay_time, store_delay_time);
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 static DEVICE_ATTR(current_target_load, 0440, show_current_target_load, NULL);
 static DEVICE_ATTR(current_hold_sample_time, 0440, show_current_hold_sample_time, NULL);
 static DEVICE_ATTR(user_target_load, 0640, show_user_target_load, store_user_target_load);
@@ -1488,7 +1488,7 @@ static DEVICE_ATTR(user_hispeed_freq, 0640, show_user_hispeed_freq, store_user_h
 static DEVICE_ATTR(current_mode, 0640, show_current_mode, store_current_mode);
 static DEVICE_ATTR(default_mode, 0440, show_default_mode, NULL);
 static DEVICE_ATTR(alt_dvfs_info, 0440, show_alt_dvfs_info, NULL);
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 static BIN_ATTR(load_tracking, 0640, show_load_tracking, store_load_tracking, 0);
 #endif
 #endif
@@ -1496,7 +1496,7 @@ static BIN_ATTR(load_tracking, 0640, show_load_tracking, store_load_tracking, 0)
 static struct attribute *devfreq_interactive_sysfs_entries[] = {
 	&dev_attr_use_delay_time.attr,
 	&dev_attr_delay_time.attr,
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 	&dev_attr_current_target_load.attr,
 	&dev_attr_current_hold_sample_time.attr,
 	&dev_attr_user_target_load.attr,
@@ -1536,7 +1536,7 @@ static ssize_t time_in_state_show(struct device *dev,
 }
 static DEVICE_ATTR_RO(time_in_state);
 
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 static struct bin_attribute *devfreq_interactive_sysfs_bin_entries[] = {
 	&bin_attr_load_tracking,
 	NULL,
@@ -1546,12 +1546,12 @@ static struct bin_attribute *devfreq_interactive_sysfs_bin_entries[] = {
 static struct attribute_group devfreq_delay_time_attr_group = {
 	.name = "interactive",
 	.attrs = devfreq_interactive_sysfs_entries,
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 	.bin_attrs = devfreq_interactive_sysfs_bin_entries,
 #endif
 };
 
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 static int find_exynos_devfreq_dm_type(struct device *dev, int *dm_type)
 {
 	struct platform_device *pdev = container_of(dev, struct platform_device, dev);
@@ -1576,7 +1576,7 @@ static struct devfreq *find_exynos_devfreq_device(void *devdata)
 #endif
 
 #ifdef CONFIG_OF
-#if defined(CONFIG_ECT) || defined(CONFIG_ECT_MODULE)
+#if IS_ENABLED(CONFIG_ECT)
 static int exynos_devfreq_parse_ect(struct exynos_devfreq_data *data, const char *dvfs_domain_name)
 {
 	int i;
@@ -1612,7 +1612,7 @@ static int exynos_devfreq_parse_dt(struct device_node *np, struct exynos_devfreq
 {
 	const char *use_acpm, *bts_update;
 	const char *use_get_dev;
-#if defined(CONFIG_ECT) || defined(CONFIG_ECT_MODULE)
+#if IS_ENABLED(CONFIG_ECT)
 	const char *devfreq_domain_name;
 #endif
 	const char *buf;
@@ -1636,7 +1636,7 @@ static int exynos_devfreq_parse_dt(struct device_node *np, struct exynos_devfreq
 	if (of_property_read_u32(np, "ess_flag", &data->ess_flag))
 		return -ENODEV;
 
-#if defined(CONFIG_ECT) || defined(CONFIG_ECT_MODULE)
+#if IS_ENABLED(CONFIG_ECT)
 	if (of_property_read_string(np, "devfreq_domain_name", &devfreq_domain_name))
 		return -ENODEV;
 	not_using_ect = exynos_devfreq_parse_ect(data, devfreq_domain_name);
@@ -1831,7 +1831,7 @@ static int exynos_devfreq_parse_dt(struct device_node *np, struct exynos_devfreq
 			dev_info(data->dev, "Not registed UM monitor data\n");
 		}
 
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 		/* Parse ALT-DVFS related parameters */
 		if (of_property_read_bool(np, "use_alt_dvfs")) {
 			int default_mode, i = 0;
@@ -1930,7 +1930,7 @@ static int exynos_devfreq_parse_dt(struct device_node *np, struct exynos_devfreq
 		data->profile = NULL;
 	}
 
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	if (of_property_read_u32(np, "dm-index", &data->dm_type)) {
 		dev_err(data->dev, "not support dvfs manager\n");
 		return -ENODEV;
@@ -2020,7 +2020,7 @@ static int exynos_devfreq_reboot_notifier(struct notifier_block *nb, unsigned lo
 	return NOTIFY_OK;
 }
 
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 static int exynos_devfreq_notifier(struct notifier_block *nb, unsigned long val, void *v)
 {
 	struct devfreq_notifier_block *um_nb = container_of(nb, struct devfreq_notifier_block, nb);
@@ -2134,7 +2134,7 @@ static int exynos_devfreq_suspend(struct device *dev)
 	struct platform_device *pdev = container_of(dev, struct platform_device, dev);
 	struct exynos_devfreq_data *data = platform_get_drvdata(pdev);
 	int ret = 0;
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	int size, ch_num;
 	unsigned int cmd[4];
 	struct ipc_config config;
@@ -2145,11 +2145,11 @@ static int exynos_devfreq_suspend(struct device *dev)
 	unsigned long req_freq = 0;
 #endif
 
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	if (data->use_acpm) {
 		mutex_lock(&data->devfreq->lock);
 		//send flag
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM)
 		ret = acpm_ipc_request_channel(dev->of_node, NULL, &ch_num, &size);
 		if (ret) {
 			dev_err(dev, "acpm request channel is failed, id:%u, size:%u\n", ch_num, size);
@@ -2207,7 +2207,7 @@ static int exynos_devfreq_suspend(struct device *dev)
 	if (exynos_devfreq_get_freq(data->dev, &get_freq, data->clk, data))
 		dev_err(data->dev, "failed get freq\n");
 
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 	exynos_devfreq_um_exit(data);
 #endif
 
@@ -2220,7 +2220,7 @@ static int exynos_devfreq_resume(struct device *dev)
 {
 	struct platform_device *pdev = container_of(dev, struct platform_device, dev);
 	struct exynos_devfreq_data *data = platform_get_drvdata(pdev);
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	int size, ch_num;
 	unsigned int cmd[4];
 	struct ipc_config config;
@@ -2230,11 +2230,11 @@ static int exynos_devfreq_resume(struct device *dev)
 
 	if (!exynos_devfreq_get_freq(data->dev, &cur_freq, data->clk, data))
 		dev_info(data->dev, "Resume frequency is %u\n", cur_freq);
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	if (data->use_acpm) {
 		mutex_lock(&data->devfreq->lock);
 		//send flag
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM)
 		ret = acpm_ipc_request_channel(dev->of_node, NULL, &ch_num, &size);
 		if (ret) {
 			dev_err(dev, "acpm request channel is failed, id:%u, size:%u\n", ch_num, size);
@@ -2270,7 +2270,7 @@ static int exynos_devfreq_resume(struct device *dev)
 	if (!data->use_acpm && exynos_pm_qos_request_active(&data->default_pm_qos_min))
 		exynos_pm_qos_update_request(&data->default_pm_qos_min, data->default_qos);
 
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 	ret = exynos_devfreq_um_init(data);
 	if (ret)
 		dev_err(data->dev, "failed to restart um\n");
@@ -2285,7 +2285,7 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 	struct exynos_devfreq_data *data;
 	struct dev_pm_opp *init_opp;
 	unsigned long init_freq = 0;
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	int dm_type;
 	int nr_constraint;
 	int err;
@@ -2374,7 +2374,7 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 		data->profile->last_time_in_state = 0;
 		data->profile->last_active_time_in_state = 0;
 	}
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	ret = exynos_dm_data_init(data->dm_type, data, data->min_freq, data->max_freq, data->old_freq);
 	if (ret) {
 		dev_err(data->dev, "failed DVFS Manager data init\n");
@@ -2418,7 +2418,7 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 		goto err_devfreq;
 	}
 
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	err = find_exynos_devfreq_dm_type(data->dev, &dm_type);
 	if (err)
 		goto err_dm_type;
@@ -2432,7 +2432,7 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 	data->devfreq->max_freq = data->max_freq;
 
 	exynos_pm_qos_add_request(&data->sys_pm_qos_min, (int)data->pm_qos_class, data->min_freq);
-#if defined(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG) || defined(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG)
 	exynos_pm_qos_add_request(&data->debug_pm_qos_min, (int)data->pm_qos_class, data->min_freq);
 	exynos_pm_qos_add_request(&data->debug_pm_qos_max, (int)data->pm_qos_class_max, data->max_freq);
 #endif
@@ -2444,7 +2444,7 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 			   data->devfreq_profile.initial_freq);
 
 	/* Initialize ALT-DVFS */
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 	if (data->use_get_dev) {
 		init_alt_notifier_list();
 
@@ -2496,7 +2496,7 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 	if (ret)
 		dev_warn(data->dev, "failed create sysfs for devfreq time_in_state\n");
 
-#if defined(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG) || defined(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG)
 	ret = sysfs_create_group(&data->devfreq->dev.kobj, &exynos_devfreq_attr_group);
 	if (ret)
 		dev_warn(data->dev, "failed create sysfs for devfreq data\n");
@@ -2504,7 +2504,6 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 	ret = sysfs_create_group(&data->devfreq->dev.kobj, &devfreq_delay_time_attr_group);
 	if (ret)
 		dev_warn(data->dev, "failed create sysfs for devfreq data\n");
-
 	data->devfreq_disabled = false;
 
 	if (!data->pm_domain) {
@@ -2535,13 +2534,13 @@ err_opp_noti:
 	exynos_pm_qos_remove_request(&data->default_pm_qos_min);
 	if (data->pm_qos_class_max)
 		exynos_pm_qos_remove_request(&data->default_pm_qos_min);
-#if defined(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG) || defined(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG)
 	exynos_pm_qos_remove_request(&data->debug_pm_qos_min);
 	exynos_pm_qos_remove_request(&data->debug_pm_qos_max);
 #endif
 	exynos_pm_qos_remove_request(&data->sys_pm_qos_min);
 	devfreq_remove_device(data->devfreq);
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 err_um:
 	if (data->um_nb) {
 		exynos_alt_unregister_notifier(&data->um_nb->nb);
@@ -2549,13 +2548,13 @@ err_um:
 	}
 err_um_nb:
 #endif
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	unregister_exynos_dm_freq_scaler(dm_type);
 err_dm_scaler:
 err_dm_type:
 #endif
 err_devfreq:
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	for (; nr_constraint >= 0; nr_constraint--) {
 		if (data->constraint[nr_constraint])
 			unregister_exynos_dm_constraint_table(data->dm_type,
@@ -2581,11 +2580,11 @@ err_data:
 static int exynos_devfreq_remove(struct platform_device *pdev)
 {
 	struct exynos_devfreq_data *data = platform_get_drvdata(pdev);
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	int nr_constraint;
 #endif
 	sysfs_remove_file(&data->devfreq->dev.kobj, &dev_attr_scaling_devfreq_min.attr);
-#if defined(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG) || defined(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG)
 	sysfs_remove_group(&data->devfreq->dev.kobj, &exynos_devfreq_attr_group);
 #endif
 	sysfs_remove_group(&data->devfreq->dev.kobj, &devfreq_delay_time_attr_group);
@@ -2597,17 +2596,17 @@ static int exynos_devfreq_remove(struct platform_device *pdev)
 	exynos_pm_qos_remove_request(&data->default_pm_qos_min);
 	if (data->pm_qos_class_max)
 		exynos_pm_qos_remove_request(&data->default_pm_qos_min);
-#if defined(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG) || defined(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG)
 	exynos_pm_qos_remove_request(&data->debug_pm_qos_min);
 	exynos_pm_qos_remove_request(&data->debug_pm_qos_max);
 #endif
 	exynos_pm_qos_remove_request(&data->sys_pm_qos_min);
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 	exynos_alt_unregister_notifier(&data->um_nb->nb);
 	exynos_devfreq_um_exit(data);
 #endif
 	devfreq_remove_device(data->devfreq);
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	for (nr_constraint = 0; nr_constraint < data->nr_constraint; nr_constraint++) {
 		if (data->constraint[nr_constraint])
 			unregister_exynos_dm_constraint_table(data->dm_type,

@@ -8,7 +8,7 @@
 #ifndef __FRAMEWORK_H_
 #define __FRAMEWORK_H_
 
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE) 
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM) 
 #include "common.h"
 #endif
 
@@ -35,13 +35,13 @@
  * @intr_flag_offset:	Field offset for Mailbox interrupt pending register.
  */
 struct acpm_framework {
-#if !(defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE))
+#if !(IS_ENABLED(CONFIG_EXYNOS_ACPM))
 	struct plugin *plugins;
 #else
 	u32 plugins;
 #endif
 	u32 num_plugins;
-#if !(defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE))
+#if !(IS_ENABLED(CONFIG_EXYNOS_ACPM))
 	struct ipc_channel *ipc_channels;
 #else
 	u32 ipc_channels;

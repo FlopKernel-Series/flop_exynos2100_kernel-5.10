@@ -14,7 +14,7 @@
 #include <soc/samsung/exynos_pm_qos.h>
 #include <linux/clk.h>
 #include <soc/samsung/exynos-devfreq-dep.h>
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 #include <soc/samsung/exynos-dm.h>
 #endif
 
@@ -29,15 +29,15 @@
 #define SIMPLE_INTERACTIVE 0
 
 int devfreq_simple_interactive_init(void);
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 #define LOAD_BUFFER_MAX			10
-#if defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG) || defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS_DEBUG)
 #define MAX_LOG_TIME 300
 #endif
 struct devfreq_alt_load {
 	unsigned long long	delta;
 	unsigned int		load;
-#if defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG) || defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS_DEBUG)
 	unsigned long long clock;
 	unsigned int alt_freq;
 #endif
@@ -66,7 +66,7 @@ struct devfreq_alt_dvfs_data {
 	struct devfreq_alt_dvfs_param *alt_param_set;
 	struct devfreq_alt_dvfs_param *alt_user_mode;
 	int default_mode, current_mode, num_modes;
-#if defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG) || defined(CONFIG_EXYNOS_ALT_DVFS_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS_DEBUG)
 	bool				load_track;
 	unsigned int		log_top;
 	struct devfreq_alt_load *log;
@@ -108,8 +108,7 @@ struct devfreq_simple_interactive_data {
 	int pm_qos_class_max;
 	struct devfreq_notifier_block nb;
 	struct devfreq_notifier_block nb_max;
-
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 	struct devfreq_alt_dvfs_data alt_data;
 	unsigned int governor_freq;
 #endif
@@ -201,7 +200,7 @@ struct exynos_devfreq_data {
 	u32					pm_qos_class;
 	u32					pm_qos_class_max;
 	struct exynos_pm_qos_request		sys_pm_qos_min;
-#if defined(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG) || defined(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG_MODULE)
+#if IS_ENABLED(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG)
 	struct exynos_pm_qos_request		debug_pm_qos_min;
 	struct exynos_pm_qos_request		debug_pm_qos_max;
 #endif
@@ -216,7 +215,7 @@ struct exynos_devfreq_data {
 
 	s32					target_delay;
 
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 	u32		dm_type;
 	u32		nr_constraint;
 	struct exynos_dm_constraint		**constraint;
@@ -249,20 +248,13 @@ struct exynos_profile_data {
 
 s32 exynos_devfreq_get_opp_idx(struct exynos_devfreq_opp_table *table,
 				unsigned int size, u32 freq);
-#if (defined(CONFIG_ARM_EXYNOS_DEVFREQ) && defined(CONFIG_EXYNOS_DVFS_MANAGER)) &&		\
-	(defined(CONFIG_ARM_EXYNOS_DEVFREQ_MODULE) && defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE))
-u32 exynos_devfreq_get_dm_type(u32 devfreq_type);
-u32 exynos_devfreq_get_devfreq_type(int dm_type);
-struct devfreq *find_exynos_devfreq_device(void *devdata);
-int find_exynos_devfreq_dm_type(struct device *dev, int *dm_type);
-#endif
 
-#if defined(CONFIG_EXYNOS_ALT_DVFS) || defined(CONFIG_EXYNOS_ALT_DVFS_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 extern int exynos_devfreq_alt_mode_change(unsigned int devfreq_type, int new_mode);
 extern void exynos_alt_call_chain(void);
 #endif
 
-#if defined(CONFIG_ARM_EXYNOS_DEVFREQ) || defined(CONFIG_ARM_EXYNOS_DEVFREQ_MODULE)
+#if IS_ENABLED(CONFIG_ARM_EXYNOS_DEVFREQ)
 extern unsigned long exynos_devfreq_get_domain_freq(unsigned int devfreq_type);
 extern void exynos_devfreq_get_freq_infos(unsigned int devfreq_type, struct exynos_devfreq_freq_infos *infos);
 extern void exynos_devfreq_get_profile(unsigned int devfreq_type, ktime_t **time_in_state, u64 **tables);

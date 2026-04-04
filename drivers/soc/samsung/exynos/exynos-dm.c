@@ -362,7 +362,7 @@ static int exynos_dm_parse_dt(struct device_node *np, struct exynos_dm_device *d
 	for_each_child_of_node(domain_np, child_np) {
 		int index;
 		const char *available;
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM)
 		const char *policy_use;
 #endif
 		if (of_property_read_u32(child_np, "dm-index", &index))
@@ -389,7 +389,7 @@ static int exynos_dm_parse_dt(struct device_node *np, struct exynos_dm_device *d
 		} else {
 			dm->dm_data[index].available = false;
 		}
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM)
 		if (of_property_read_string(child_np, "policy_use", &policy_use)) {
 			dev_info(dm->dev, "This doesn't need to send policy to ACPM\n");
 		} else {
@@ -796,7 +796,7 @@ int policy_update_call_to_DM(int dm_type, u32 min_freq, u32 max_freq)
 {
 	struct exynos_dm_data *dm;
 	u64 pre, before, after;
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM)
 	struct ipc_config config;
 	unsigned int cmd[4];
 	int size, ch_num;
@@ -840,7 +840,7 @@ int policy_update_call_to_DM(int dm_type, u32 min_freq, u32 max_freq)
 	dm->policy_min = min_freq;
 
 	/*Send policy to FVP*/
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM)
 	if (dm->policy_use && update_max_policy) {
 		ret = acpm_ipc_request_channel(exynos_dm->dev->of_node, NULL, &ch_num, &size);
 		if (ret) {

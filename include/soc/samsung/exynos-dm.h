@@ -86,7 +86,7 @@ struct exynos_dm_constraint {
 
 struct exynos_dm_data {
 	bool				available;		/* use for DVFS domain available */
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM)
 	bool				policy_use;
 #endif
 	int		dm_type;
@@ -111,7 +111,7 @@ struct exynos_dm_data {
 	struct list_head		min_masters;
 	struct list_head		max_masters;
 
-#if defined(CONFIG_EXYNOS_ACPM) || defined(CONFIG_EXYNOS_ACPM_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_ACPM)
 	u32				cal_id;
 #endif
 
@@ -132,7 +132,7 @@ struct exynos_dm_device {
 };
 
 /* External Function call */
-#if defined(CONFIG_EXYNOS_DVFS_MANAGER) || defined(CONFIG_EXYNOS_DVFS_MANAGER_MODULE)
+#if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 extern int exynos_dm_data_init(int dm_type, void *data,
 			u32 min_freq, u32 max_freq, u32 cur_freq);
 extern int register_exynos_dm_constraint_table(int dm_type,
