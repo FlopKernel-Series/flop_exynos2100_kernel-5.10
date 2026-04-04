@@ -167,8 +167,11 @@ u32 mifpro_update_mode(s32 id, int mode)
 		exynos_bcm_calc_enable(1);
 
 		profiler.enabled = mode;
+
+		exynos_devfreq_set_profile(profiler.devfreq_type, 1);
 	}
 	else if (profiler.enabled == 1 && mode == 0) {
+		exynos_devfreq_set_profile(profiler.devfreq_type, 0);
 		exynos_bcm_calc_enable(0);
 		profiler.enabled = mode;
 
