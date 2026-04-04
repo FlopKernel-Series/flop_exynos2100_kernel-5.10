@@ -431,6 +431,35 @@ bool is_usb_sl_disabled(void)
 }
 EXPORT_SYMBOL(is_usb_sl_disabled);
 
+static bool init_protection = true;
+static char init_protection_default_arg[] = "init_protection=1";
+
+static int __init set_init_protection(char *val)
+{
+	int tmp = init_protection;
+
+	if (get_option(&val, &tmp))
+		init_protection = !!tmp;
+
+	return 0;
+}
+__setup("init_protection=", set_init_protection);
+
+static void __init apply_init_protection_default(void)
+{
+	char *val;
+
+	val = strchr(init_protection_default_arg, '=');
+	if (val)
+		set_init_protection(val + 1);
+}
+
+bool init_protection_enabled(void)
+{
+	return init_protection;
+}
+EXPORT_SYMBOL_GPL(init_protection_enabled);
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
@@ -1124,6 +1153,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	apply_mali_version_default();
 	apply_usb_aoffload_disable_default();
 	apply_usb_sl_disable_default();
+	apply_init_protection_default();
 
 	switch (get_selinux_mode()) {
 	case FK_SELINUX_MODE_ENFORCING:
@@ -1161,6 +1191,8 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 		is_usb_aoffload_disabled() ? "Enabled" : "Disabled");
 	pr_info("Workaround: UsbSlDisable %s\n",
 		is_usb_sl_disabled() ? "Enabled" : "Disabled");
+	pr_info("Workaround: InitProtection %s\n",
+		init_protection_enabled() ? "Enabled" : "Disabled");
 
 	/*
 	 * These use large bootmem allocations and must precede

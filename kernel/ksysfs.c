@@ -24,6 +24,7 @@
 #include <linux/notifier.h>
 #include <linux/sched/task.h>
 #include <linux/compiler.h>
+#include <linux/floppykernel.h>
 
 #include <linux/rcupdate.h>	/* rcu_expedited and rcu_normal */
 
@@ -197,28 +198,17 @@ KERNEL_ATTR_RW(rcu_normal);
 static DEFINE_MUTEX(throttlers_mode_lock);
 static BLOCKING_NOTIFIER_HEAD(throttlers_chain);
 static enum throttlers_mode protection_mode;
-static bool protect_from_init __ro_after_init = true;
-
-static int __init setup_init_protection(char *value)
-{
-	bool enabled;
-
-	if (!kstrtobool(value, &enabled))
-		protect_from_init = enabled;
-	return 1;
-}
-__setup("init_protection=", setup_init_protection);
 
 enum throttlers_mode throttlers_protection_mode(void)
 {
-	return protect_from_init ? READ_ONCE(protection_mode) : THROTTLERS_OFF;
+	return init_protection_enabled() ? READ_ONCE(protection_mode) : THROTTLERS_OFF;
 }
 EXPORT_SYMBOL_GPL(throttlers_protection_mode);
 
 static bool throttlers_comm(const char *comm)
 {
 	return !strcmp(comm, "HyPerThread") || !strcmp(comm, "argosd") ||
-	       (protect_from_init &&
+	       (init_protection_enabled() &&
 		(!strcmp(comm, "init") || !strcmp(comm, "NodeLooperThrea") ||
 		 !strcmp(comm, "iod") || !strcmp(comm, "iop@") ||
 		 !strcmp(comm, "PERFD-SERVER") || !strncmp(comm, "system_perf_ini", 9)));
@@ -254,7 +244,7 @@ bool throttlers_current(void)
 	matched = !strcmp(name_str, "argosd") ||
 		  !strncmp(name_str, "vendor.samsung.hardware.hyper-service",
 			   sizeof("vendor.samsung.hardware.hyper-service") - 1) ||
-		  (protect_from_init &&
+		  (init_protection_enabled() &&
 		   (!strcmp(name_str, "init") || !strcmp(name_str, "iod") ||
 		    !strcmp(name_str, "NodeLooperThrea") ||
 		    !strcmp(name_str, "iop@") || !strcmp(name_str, "PERFD-SERVER") ||
@@ -290,7 +280,7 @@ static ssize_t throttlers_protection_store(struct kobject *kobj,
 {
 	int mode, ret;
 
-	if (!protect_from_init)
+	if (!init_protection_enabled())
 		return count;
 
 	ret = kstrtoint(buf, 10, &mode);

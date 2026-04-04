@@ -61,5 +61,6 @@ int get_default_sbwc_mode(void);
 bool is_panel_legacy_mode(void);
 bool is_usb_aoffload_disabled(void);
 bool is_usb_sl_disabled(void);
+bool init_protection_enabled(void);
 
 #endif /* _FLOPPYKERNEL_H */
