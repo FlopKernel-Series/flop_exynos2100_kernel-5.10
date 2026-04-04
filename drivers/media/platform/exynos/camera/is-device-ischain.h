@@ -12,6 +12,8 @@
 #ifndef IS_DEVICE_ISCHAIN_H
 #define IS_DEVICE_ISCHAIN_H
 
+#include <soc/samsung/exynos_pm_qos.h>
+
 #include "is-mem.h"
 #include "is-subdev-ctrl.h"
 #include "hardware/is-hw-control.h"
