@@ -30,8 +30,12 @@
 #include <linux/of_platform.h>
 #include <cal-if/acpm_dvfs.h>
 #include <soc/samsung/exynos-pd.h>
+#include <linux/cpumask.h>
+#if IS_ENABLED (CONFIG_EXYNOS_BCM_DBG)
 #include <soc/samsung/exynos-bcm_dbg.h>
-#if IS_ENABLED(CONFIG_ARM_EXYNOS_DEVFREQ_DISABLE_BOOT_LOCK)
+#endif
+
+#if IS_ENABLED(CONFIG_SEC_FACTORY)
 #include <linux/kq/kq_nad.h>
 #endif
 
@@ -46,16 +50,18 @@
 #endif
 
 #include "../governor.h"
-
 #include "exynos-ppc.h"
 
+#if IS_ENABLED (CONFIG_EXYNOS_THERMAL_V2) && IS_ENABLED(CONFIG_DEV_THERMAL)
 #include <soc/samsung/dev_cooling.h>
+#endif
 
 #if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_ABOX)
 #include <sound/samsung/abox.h>
+#endif
+
 #define DEVFREQ_MIF                     0
 #define DEVFREQ_INT                     1
-#endif
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/exynos_devfreq.h>
@@ -127,15 +133,16 @@ static int exynos_devfreq_dm_call(struct device *parent, unsigned long *target_f
 	if (err)
 		return -EINVAL;
 
-	exynos_pm_qos_max = devfreq->max_freq;
+	exynos_pm_qos_max = data->max_freq;
 
 	if (!strcmp(devfreq->governor->name, "interactive") && gov_data->pm_qos_class_max)
 		exynos_pm_qos_max = (unsigned long)exynos_pm_qos_request(gov_data->pm_qos_class_max);
+
 	if (data->suspend_flag)
-		policy_update_call_to_DM(dm_type, str_freq,
-					 str_freq);
+		policy_update_call_to_DM(dm_type, str_freq, str_freq);
 	else
 		policy_update_call_to_DM(dm_type, *target_freq, exynos_pm_qos_max);
+
 	DM_CALL(dm_type, target_freq);
 
 	*target_freq = data->previous_freq;
@@ -183,6 +190,14 @@ void exynos_devfreq_get_freq_infos(unsigned int devfreq_type, struct exynos_devf
 	infos->max_state = data->max_state;
 }
 EXPORT_SYMBOL(exynos_devfreq_get_freq_infos);
+
+void exynos_devfreq_set_profile(unsigned int devfreq_type, int enable)
+{
+	struct exynos_devfreq_data *data = devfreq_data[devfreq_type];
+
+	data->profile->enabled = enable;
+}
+EXPORT_SYMBOL(exynos_devfreq_set_profile);
 
 static int exynos_devfreq_update_status(struct exynos_devfreq_data *devdata);
 
@@ -238,6 +253,7 @@ static int exynos_devfreq_update_profile(struct exynos_devfreq_data *data, int p
 
 	return 0;
 }
+
 /**
  * exynos_devfreq_update_status() - Update statistics of devfreq behavior
  * @devfreq:	the devfreq instance
@@ -266,8 +282,11 @@ static int exynos_devfreq_update_status(struct exynos_devfreq_data *devdata)
 	devdata->time_in_state[prev_lev] +=
 			 cur_time - devdata->last_stat_updated;
 
-	if (devdata->profile)
+#if IS_ENABLED(CONFIG_EXYNOS_BCM_DBG)
+	if (devdata->profile && devdata->profile->enabled)
 		exynos_devfreq_update_profile(devdata, prev_lev);
+#endif
+
 out:
 	devdata->last_stat_updated = cur_time;
 	return ret;
@@ -295,7 +314,7 @@ static int devfreq_frequency_scaler(int dm_type, void *devdata,
 	 * max_freq (probably called by thermal when it's too hot)
 	 * min_freq
 	 */
-
+#if 0
 	if (devfreq->min_freq && freq < devfreq->min_freq) {
 		freq = devfreq->min_freq;
 		flags &= ~DEVFREQ_FLAG_LEAST_UPPER_BOUND; /* Use GLB */
@@ -304,7 +323,7 @@ static int devfreq_frequency_scaler(int dm_type, void *devdata,
 		freq = devfreq->max_freq;
 		flags |= DEVFREQ_FLAG_LEAST_UPPER_BOUND; /* Use LUB */
 	}
-
+#endif
 	err = exynos_devfreq_target(devfreq->dev.parent, &freq, flags);
 	if (err)
 		return err;
@@ -504,6 +523,22 @@ static int exynos_devfreq_reboot(struct exynos_devfreq_data *data)
 
 }
 
+static unsigned long exynos_devfreq_freq_mapping(struct exynos_devfreq_data *data, unsigned long freq)
+{
+	int i, abs_tmp, min_idx = 0, min_val = INT_MAX;
+
+	for (i = 0; i < data->max_state; i++) {
+		abs_tmp = abs((int)data->opp_list[i].freq - (int)freq);
+		if (abs_tmp <= min_val) {
+			min_val = abs_tmp;
+			min_idx = i;
+		} else {
+			break;
+		}
+	}
+	return data->opp_list[min_idx].freq;
+}
+
 static unsigned long _exynos_devfreq_get_freq(unsigned int devfreq_type)
 {
 	struct exynos_devfreq_data *data = NULL;
@@ -518,13 +553,18 @@ static unsigned long _exynos_devfreq_get_freq(unsigned int devfreq_type)
 	}
 
 	if (data->clk) {
-		if (preemptible() && !in_interrupt())
-			freq = (clk_get_rate(data->clk) / 1000) / 2;
-		else
+		if (preemptible() && !in_interrupt()) {
+			if (devfreq_type == DEVFREQ_MIF)
+				freq = (clk_get_rate(data->clk) / 1000) / 2;
+			else
+				freq = (clk_get_rate(data->clk) / 1000);
+			freq = exynos_devfreq_freq_mapping(data, freq);
+		} else {
 			freq = data->old_freq;
-	}
-	else
+		}
+	} else {
 		freq = cal_dfs_get_rate(data->dfs_id);
+	}
 
 	if ((u32)freq == 0) {
 		if (data->clk)
@@ -532,7 +572,7 @@ static unsigned long _exynos_devfreq_get_freq(unsigned int devfreq_type)
 		else
 			dev_err(data->dev, "failed get frequency from CAL\n");
 
-		return 0;
+		freq = data->old_freq;
 	}
 
 	return freq;
@@ -912,6 +952,47 @@ static ssize_t store_scaling_devfreq_min(struct device *dev,
 
 static DEVICE_ATTR(scaling_devfreq_min, 0640, show_scaling_devfreq_min, store_scaling_devfreq_min);
 
+static ssize_t show_scaling_devfreq_max(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct device *parent = dev->parent;
+	struct platform_device *pdev = container_of(parent, struct platform_device, dev);
+	struct exynos_devfreq_data *data = platform_get_drvdata(pdev);
+	ssize_t count = 0;
+	int val;
+
+	val = exynos_pm_qos_read_req_value(data->pm_qos_class_max, &data->sys_pm_qos_max);
+	if (val < 0) {
+		dev_err(dev, "failed to read requested value\n");
+		return count;
+	}
+
+	count += snprintf(buf, PAGE_SIZE, "%d\n", val);
+
+	return count;
+}
+
+static ssize_t store_scaling_devfreq_max(struct device *dev,
+					struct device_attribute *attr,
+					const char *buf, size_t count)
+{
+	struct device *parent = dev->parent;
+	struct platform_device *pdev = container_of(parent, struct platform_device, dev);
+	struct exynos_devfreq_data *data = platform_get_drvdata(pdev);
+	int ret;
+	u32 qos_value;
+
+	ret = sscanf(buf, "%u", &qos_value);
+	if (ret != 1)
+		return -EINVAL;
+
+	if (exynos_pm_qos_request_active(&data->sys_pm_qos_max))
+		exynos_pm_qos_update_request(&data->sys_pm_qos_max, qos_value);
+
+	return count;
+}
+
+static DEVICE_ATTR(scaling_devfreq_max, 0640, show_scaling_devfreq_max, store_scaling_devfreq_max);
+
 /* get frequency and delay time data from string */
 static unsigned int *get_tokenized_data(const char *buf, int *num_tokens)
 {
@@ -1027,7 +1108,7 @@ static ssize_t store_delay_time(struct device *dev,
 
 	new_delay_time = get_tokenized_data(buf , &ntokens);
 	if (IS_ERR(new_delay_time))
-		return PTR_RET(new_delay_time);
+		return PTR_ERR_OR_ZERO(new_delay_time);
 
 	mutex_lock(&data->devfreq->lock);
 	kfree(data->simple_interactive_data.delay_time);
@@ -1084,15 +1165,17 @@ static int change_target_load(struct exynos_devfreq_data *data, const char *buf)
 	int *new_target_load = NULL;
 	struct devfreq_alt_dvfs_param *alt_user_mode = data->simple_interactive_data.alt_data.alt_user_mode;
 
-	new_target_load = get_tokenized_data(buf , &ntokens);
-	if (IS_ERR(new_target_load))
-		return PTR_RET(new_target_load);
+	if (alt_user_mode) {
+		new_target_load = get_tokenized_data(buf , &ntokens);
+		if (IS_ERR(new_target_load))
+			return PTR_ERR_OR_ZERO(new_target_load);
 
-	mutex_lock(&data->devfreq->lock);
-	kfree(alt_user_mode->target_load);
-	alt_user_mode->target_load = new_target_load;
-	alt_user_mode->num_target_load = ntokens;
-	mutex_unlock(&data->devfreq->lock);
+		mutex_lock(&data->devfreq->lock);
+		kfree(alt_user_mode->target_load);
+		alt_user_mode->target_load = new_target_load;
+		alt_user_mode->num_target_load = ntokens;
+		mutex_unlock(&data->devfreq->lock);
+	}
 
 	return 0;
 }
@@ -1110,15 +1193,18 @@ static ssize_t show_current_target_load(struct device *dev,
 	ssize_t count = 0;
 	int i;
 
-	mutex_lock(&data->devfreq->lock);
-	for (i = 0; i < alt_param->num_target_load; i++) {
-		count += snprintf(buf + count, PAGE_SIZE, "%d%s",
-				  alt_param->target_load[i],
-				  (i == alt_param->num_target_load - 1) ?
-				  "" : (i % 2) ? ":" : " ");
+	if (alt_param) {
+		mutex_lock(&data->devfreq->lock);
+		for (i = 0; i < alt_param->num_target_load; i++) {
+			count += snprintf(buf + count, PAGE_SIZE, "%d%s",
+					alt_param->target_load[i],
+					(i == alt_param->num_target_load - 1) ?
+					"" : (i % 2) ? ":" : " ");
+		}
+		count += snprintf(buf + count, PAGE_SIZE, "\n");
+		mutex_unlock(&data->devfreq->lock);
 	}
-	count += snprintf(buf + count, PAGE_SIZE, "\n");
-	mutex_unlock(&data->devfreq->lock);
+
 	return count;
 }
 
@@ -1133,10 +1219,13 @@ static ssize_t show_current_hold_sample_time(struct device *dev, struct device_a
 	struct devfreq_alt_dvfs_param *alt_param = data->simple_interactive_data.alt_data.alt_param;
 	ssize_t count = 0;
 
-	mutex_lock(&data->devfreq->lock);
-	count += snprintf(buf, PAGE_SIZE, "%u\n",
-			  alt_param->hold_sample_time);
-	mutex_unlock(&data->devfreq->lock);
+	if (alt_param) {
+		mutex_lock(&data->devfreq->lock);
+		count += snprintf(buf, PAGE_SIZE, "%u\n",
+				alt_param->hold_sample_time);
+		mutex_unlock(&data->devfreq->lock);
+	}
+
 	return count;
 }
 
@@ -1154,15 +1243,18 @@ static ssize_t show_user_target_load(struct device *dev,
 	ssize_t count = 0;
 	int i;
 
-	mutex_lock(&data->devfreq->lock);
-	for (i = 0; i < alt_user_mode->num_target_load; i++) {
-		count += snprintf(buf + count, PAGE_SIZE, "%d%s",
-				  alt_user_mode->target_load[i],
-				  (i == alt_user_mode->num_target_load - 1) ?
-				  "" : (i % 2) ? ":" : " ");
+	if (alt_user_mode) {
+		mutex_lock(&data->devfreq->lock);
+		for (i = 0; i < alt_user_mode->num_target_load; i++) {
+			count += snprintf(buf + count, PAGE_SIZE, "%d%s",
+					alt_user_mode->target_load[i],
+					(i == alt_user_mode->num_target_load - 1) ?
+					"" : (i % 2) ? ":" : " ");
+		}
+		count += snprintf(buf + count, PAGE_SIZE, "\n");
+		mutex_unlock(&data->devfreq->lock);
 	}
-	count += snprintf(buf + count, PAGE_SIZE, "\n");
-	mutex_unlock(&data->devfreq->lock);
+
 	return count;
 }
 
@@ -1192,10 +1284,12 @@ static ssize_t show_user_hold_sample_time(struct device *dev, struct device_attr
 	struct devfreq_alt_dvfs_param *alt_user_mode = data->simple_interactive_data.alt_data.alt_user_mode;
 	ssize_t count = 0;
 
-	mutex_lock(&data->devfreq->lock);
-	count += snprintf(buf, PAGE_SIZE, "%u\n",
-			  alt_user_mode->hold_sample_time);
-	mutex_unlock(&data->devfreq->lock);
+	if (alt_user_mode) {
+		mutex_lock(&data->devfreq->lock);
+		count += snprintf(buf, PAGE_SIZE, "%u\n",
+				alt_user_mode->hold_sample_time);
+		mutex_unlock(&data->devfreq->lock);
+	}
 	return count;
 }
 
@@ -1211,11 +1305,13 @@ static ssize_t store_user_hold_sample_time(struct device *dev,
 	struct devfreq_alt_dvfs_param *alt_user_mode = data->simple_interactive_data.alt_data.alt_user_mode;
 	int ret;
 
-	mutex_lock(&data->devfreq->lock);
-	ret = sscanf(buf, "%u", &alt_user_mode->hold_sample_time);
-	mutex_unlock(&data->devfreq->lock);
-	if (ret != 1)
-		return -EINVAL;
+	if (alt_user_mode) {
+		mutex_lock(&data->devfreq->lock);
+		ret = sscanf(buf, "%u", &alt_user_mode->hold_sample_time);
+		mutex_unlock(&data->devfreq->lock);
+		if (ret != 1)
+			return -EINVAL;
+	}
 
 	return count;
 }
@@ -1231,10 +1327,13 @@ static ssize_t show_user_hispeed_load(struct device *dev, struct device_attribut
 	struct devfreq_alt_dvfs_param *alt_user_mode = data->simple_interactive_data.alt_data.alt_user_mode;
 	ssize_t count = 0;
 
-	mutex_lock(&data->devfreq->lock);
-	count += snprintf(buf, PAGE_SIZE, "%u\n",
-			  alt_user_mode->hispeed_load);
-	mutex_unlock(&data->devfreq->lock);
+	if (alt_user_mode) {
+		mutex_lock(&data->devfreq->lock);
+		count += snprintf(buf, PAGE_SIZE, "%u\n",
+				alt_user_mode->hispeed_load);
+		mutex_unlock(&data->devfreq->lock);
+	}
+
 	return count;
 }
 
@@ -1250,11 +1349,13 @@ static ssize_t store_user_hispeed_load(struct device *dev,
 	struct devfreq_alt_dvfs_param *alt_user_mode = data->simple_interactive_data.alt_data.alt_user_mode;
 	int ret;
 
-	mutex_lock(&data->devfreq->lock);
-	ret = sscanf(buf, "%u", &alt_user_mode->hispeed_load);
-	mutex_unlock(&data->devfreq->lock);
-	if (ret != 1)
-		return -EINVAL;
+	if (alt_user_mode) {
+		mutex_lock(&data->devfreq->lock);
+		ret = sscanf(buf, "%u", &alt_user_mode->hispeed_load);
+		mutex_unlock(&data->devfreq->lock);
+		if (ret != 1)
+			return -EINVAL;
+	}
 
 	return count;
 }
@@ -1270,10 +1371,13 @@ static ssize_t show_user_hispeed_freq(struct device *dev, struct device_attribut
 	struct devfreq_alt_dvfs_param *alt_user_mode = data->simple_interactive_data.alt_data.alt_user_mode;
 	ssize_t count = 0;
 
-	mutex_lock(&data->devfreq->lock);
-	count += snprintf(buf, PAGE_SIZE, "%u\n",
-			  alt_user_mode->hispeed_freq);
-	mutex_unlock(&data->devfreq->lock);
+	if (alt_user_mode) {
+		mutex_lock(&data->devfreq->lock);
+		count += snprintf(buf, PAGE_SIZE, "%u\n",
+				alt_user_mode->hispeed_freq);
+		mutex_unlock(&data->devfreq->lock);
+	}
+
 	return count;
 }
 
@@ -1289,11 +1393,13 @@ static ssize_t store_user_hispeed_freq(struct device *dev,
 	struct devfreq_alt_dvfs_param *alt_user_mode = data->simple_interactive_data.alt_data.alt_user_mode;
 	int ret;
 
-	mutex_lock(&data->devfreq->lock);
-	ret = sscanf(buf, "%u", &alt_user_mode->hispeed_freq);
-	mutex_unlock(&data->devfreq->lock);
-	if (ret != 1)
-		return -EINVAL;
+	if (alt_user_mode) {
+		mutex_lock(&data->devfreq->lock);
+		ret = sscanf(buf, "%u", &alt_user_mode->hispeed_freq);
+		mutex_unlock(&data->devfreq->lock);
+		if (ret != 1)
+			return -EINVAL;
+	}
 
 	return count;
 }
@@ -1394,19 +1500,24 @@ static ssize_t show_alt_dvfs_info(struct device *dev,
 	ssize_t count = 0;
 	int i;
 
-	mutex_lock(&data->devfreq->lock);
+	if (alt_param_set) {
+		mutex_lock(&data->devfreq->lock);
 
-	count += snprintf(buf + count, PAGE_SIZE, "Current Mode >> %d, # Modes >> %d\n", alt_data->current_mode, alt_data->num_modes);
+		count += snprintf(buf + count, PAGE_SIZE, "Current Mode >> %d, # Modes >> %d\n",
+				alt_data->current_mode, alt_data->num_modes);
 
-	for (i = 0; i < alt_data->num_modes; i++) {
-		count += snprintf(buf + count, PAGE_SIZE, "\n<< MODE %d >>\n", i);
-		print_alt_dvfs_info(&alt_param_set[i], buf, &count);
+		for (i = 0; i < alt_data->num_modes; i++) {
+			count += snprintf(buf + count, PAGE_SIZE, "\n<< MODE %d >>\n", i);
+			print_alt_dvfs_info(&alt_param_set[i], buf, &count);
+		}
+
+		if (alt_data->alt_user_mode) {
+			count += snprintf(buf + count, PAGE_SIZE, "\n<< MODE USER >>\n");
+			print_alt_dvfs_info(alt_data->alt_user_mode, buf, &count);
+		}
+
+		mutex_unlock(&data->devfreq->lock);
 	}
-
-	count += snprintf(buf + count, PAGE_SIZE, "\n<< MODE USER >>\n");
-	print_alt_dvfs_info(alt_data->alt_user_mode, buf, &count);
-
-	mutex_unlock(&data->devfreq->lock);
 
 	return count;
 }
@@ -1681,14 +1792,13 @@ static int exynos_devfreq_parse_dt(struct device_node *np, struct exynos_devfreq
 		data->boot_freq = boot_array[1];
 	}
 
-#if IS_ENABLED(CONFIG_ARM_EXYNOS_DEVFREQ_DISABLE_BOOT_LOCK)
+#if IS_ENABLED(CONFIG_SEC_FACTORY)
 	dev_info(data->dev, "%s flexable_dev_boot = %d\n", __func__, flexable_dev_boot);
 	if (flexable_dev_boot) {
 		dev_info(data->dev, "%s skip boot dev qos lock\n", devfreq_domain_name);
 		data->boot_qos_timeout = 0;
 	}
 #endif
-
 	if (of_property_read_u32(np, "governor", &data->gov_type))
 		return -ENODEV;
 	if (data->gov_type == SIMPLE_INTERACTIVE)
@@ -2037,8 +2147,8 @@ static int exynos_devfreq_notifier(struct notifier_block *nb, unsigned long val,
 
 	return NOTIFY_OK;
 }
-
 #endif
+
 static int exynos_devfreq_target(struct device *dev,
 		unsigned long *target_freq, u32 flags)
 {
@@ -2405,10 +2515,11 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 		goto err_devfreq;
 	}
 
+#if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 	/* Register device tracing for ALT-DVFS */
 	if (data->use_get_dev)
 		register_get_dev_status(data);
-
+#endif
 	data->time_in_state = devm_kcalloc(data->dev,
 			data->devfreq->profile->max_state,
 			sizeof(unsigned long),
@@ -2428,20 +2539,21 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 		goto err_dm_scaler;
 #endif
 
-	data->devfreq->min_freq = data->min_freq;
-	data->devfreq->max_freq = data->max_freq;
+//	dev_pm_qos_update_request(&data->devfreq->user_min_freq_req, data->min_freq);
+//	dev_pm_qos_update_request(&data->devfreq->user_max_freq_req, data->max_freq);
 
-	exynos_pm_qos_add_request(&data->sys_pm_qos_min, (int)data->pm_qos_class, data->min_freq);
+	exynos_pm_qos_add_request(&data->sys_pm_qos_min, (int)data->pm_qos_class, 0);
+	exynos_pm_qos_add_request(&data->sys_pm_qos_max, (int)data->pm_qos_class_max, INT_MAX);
 #if IS_ENABLED(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG)
-	exynos_pm_qos_add_request(&data->debug_pm_qos_min, (int)data->pm_qos_class, data->min_freq);
-	exynos_pm_qos_add_request(&data->debug_pm_qos_max, (int)data->pm_qos_class_max, data->max_freq);
+	exynos_pm_qos_add_request(&data->debug_pm_qos_min, (int)data->pm_qos_class, 0);
+	exynos_pm_qos_add_request(&data->debug_pm_qos_max, (int)data->pm_qos_class_max, INT_MAX);
 #endif
 	if (data->pm_qos_class_max)
 		exynos_pm_qos_add_request(&data->default_pm_qos_max, (int)data->pm_qos_class_max,
-				   data->max_freq);
-	exynos_pm_qos_add_request(&data->default_pm_qos_min, (int)data->pm_qos_class, data->default_qos);
+				   INT_MAX);
+	exynos_pm_qos_add_request(&data->default_pm_qos_min, (int)data->pm_qos_class, 0);
 	exynos_pm_qos_add_request(&data->boot_pm_qos, (int)data->pm_qos_class,
-			   data->devfreq_profile.initial_freq);
+			   0);
 
 	/* Initialize ALT-DVFS */
 #if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
@@ -2492,6 +2604,10 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 	if (ret)
 		dev_warn(data->dev, "failed create sysfs for devfreq exynos_pm_qos_min\n");
 
+	ret = sysfs_create_file(&data->devfreq->dev.kobj, &dev_attr_scaling_devfreq_max.attr);
+	if (ret)
+		dev_warn(data->dev, "failed create sysfs for devfreq exynos_pm_qos_max\n");
+
 	ret = sysfs_create_file(&data->devfreq->dev.kobj, &dev_attr_time_in_state.attr);
 	if (ret)
 		dev_warn(data->dev, "failed create sysfs for devfreq time_in_state\n");
@@ -2507,9 +2623,12 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 	data->devfreq_disabled = false;
 
 	if (!data->pm_domain) {
-		/* set booting frequency during booting time */
-		exynos_pm_qos_update_request_timeout(&data->boot_pm_qos, data->boot_freq,
+		if (data->devfreq_type != 0 || num_online_cpus() > 4)
+			/* set booting frequency during booting time */
+			exynos_pm_qos_update_request_timeout(&data->boot_pm_qos, data->boot_freq,
 					data->boot_qos_timeout * USEC_PER_SEC);
+		else
+			dev_info(data->dev, "skip boot freq setup\n");
 	} else {
 		pm_runtime_enable(&pdev->dev);
 		pm_runtime_get_sync(&pdev->dev);
@@ -2517,11 +2636,22 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 		pm_runtime_put_sync(&pdev->dev);
 	}
 
+	// Update all pm_qos handles
+	exynos_pm_qos_update_request(&data->sys_pm_qos_min, data->min_freq);
+	exynos_pm_qos_update_request(&data->debug_pm_qos_min, data->min_freq);
+	exynos_pm_qos_update_request(&data->default_pm_qos_min, data->default_qos);
+	if (data->pm_qos_class_max) {
+		exynos_pm_qos_update_request(&data->default_pm_qos_max, data->max_freq);
+		exynos_pm_qos_update_request(&data->debug_pm_qos_max, data->max_freq);
+	}
+
+#if IS_ENABLED(CONFIG_EXYNOS_THERMAL_V2) && IS_ENABLED(CONFIG_DEV_THERMAL)
 	// Init dev_cooling_device
 	if (data->use_dtm) {
 		exynos_dev_cooling_register(data->dev->of_node, data);
 		dev_info(data->dev, "devfreq cooling device registered");
 	}
+#endif
 
 	dev_info(data->dev, "devfreq is initialized!!\n");
 
@@ -2539,6 +2669,7 @@ err_opp_noti:
 	exynos_pm_qos_remove_request(&data->debug_pm_qos_max);
 #endif
 	exynos_pm_qos_remove_request(&data->sys_pm_qos_min);
+	exynos_pm_qos_remove_request(&data->sys_pm_qos_max);
 	devfreq_remove_device(data->devfreq);
 #if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 err_um:
@@ -2601,6 +2732,7 @@ static int exynos_devfreq_remove(struct platform_device *pdev)
 	exynos_pm_qos_remove_request(&data->debug_pm_qos_max);
 #endif
 	exynos_pm_qos_remove_request(&data->sys_pm_qos_min);
+	exynos_pm_qos_remove_request(&data->sys_pm_qos_max);
 #if IS_ENABLED(CONFIG_EXYNOS_ALT_DVFS)
 	exynos_alt_unregister_notifier(&data->um_nb->nb);
 	exynos_devfreq_um_exit(data);

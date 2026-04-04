@@ -297,7 +297,7 @@ out:
 		unsigned long expires = jiffies;
 		mod_timer(&data->freq_timer, expires +
 			msecs_to_jiffies(data->alt_data.alt_param->min_sample_time * 2));
-		if (*freq > df->min_freq) {
+		if (*freq > exynos_pm_qos_min) {
 			/* timer is bound to cpu0 */
 			mod_timer(&data->freq_slack_timer, expires +
 					 msecs_to_jiffies(data->alt_data.alt_param->hold_sample_time));
@@ -357,6 +357,7 @@ static int devfreq_simple_interactive_register_notifier(struct devfreq *df)
 
 	data->nb.df = df;
 	data->nb.nb.notifier_call = devfreq_simple_interactive_notifier;
+	data->nb.nb.priority = INT_MAX - 1;
 
 	ret = exynos_pm_qos_add_notifier(data->pm_qos_class, &data->nb.nb);
 	if (ret < 0)

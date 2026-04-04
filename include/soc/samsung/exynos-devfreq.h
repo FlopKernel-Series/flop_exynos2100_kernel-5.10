@@ -11,8 +11,8 @@
 #define __EXYNOS_DEVFREQ_H_
 
 #include <linux/devfreq.h>
-#include <soc/samsung/exynos_pm_qos.h>
 #include <linux/clk.h>
+#include <soc/samsung/exynos_pm_qos.h>
 #include <soc/samsung/exynos-devfreq-dep.h>
 #if IS_ENABLED(CONFIG_EXYNOS_DVFS_MANAGER)
 #include <soc/samsung/exynos-dm.h>
@@ -148,6 +148,8 @@ struct exynos_devfreq_freq_infos {
 
 struct exynos_devfreq_profile {
 	int num_stats;
+	int enabled;
+
 	/* Total time in state */
 	ktime_t *time_in_state;
 	ktime_t last_time_in_state;
@@ -200,6 +202,7 @@ struct exynos_devfreq_data {
 	u32					pm_qos_class;
 	u32					pm_qos_class_max;
 	struct exynos_pm_qos_request		sys_pm_qos_min;
+	struct exynos_pm_qos_request		sys_pm_qos_max;
 #if IS_ENABLED(CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG)
 	struct exynos_pm_qos_request		debug_pm_qos_min;
 	struct exynos_pm_qos_request		debug_pm_qos_max;
@@ -257,11 +260,15 @@ extern void exynos_alt_call_chain(void);
 #if IS_ENABLED(CONFIG_ARM_EXYNOS_DEVFREQ)
 extern unsigned long exynos_devfreq_get_domain_freq(unsigned int devfreq_type);
 extern void exynos_devfreq_get_freq_infos(unsigned int devfreq_type, struct exynos_devfreq_freq_infos *infos);
+extern void exynos_devfreq_set_profile(unsigned int devfreq_type, int enable);
 extern void exynos_devfreq_get_profile(unsigned int devfreq_type, ktime_t **time_in_state, u64 **tables);
 #else
 static inline unsigned long exynos_devfreq_get_domain_freq(unsigned int devfreq_type)
 {
 	return 0;
+}
+static inline void exynos_devfreq_set_profile(unsigned int devfreq_type, int enable)
+{
 }
 #endif
 #endif	/* __EXYNOS_DEVFREQ_H_ */
