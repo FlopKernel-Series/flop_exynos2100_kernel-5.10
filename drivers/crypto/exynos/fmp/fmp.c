@@ -10,6 +10,7 @@
  * (at your option) any later version.
  */
 
+#include <asm/unaligned.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <linux/of.h>
@@ -18,17 +19,20 @@
 #include <linux/slab.h>
 #include <asm/cacheflush.h>
 #include <linux/crypto.h>
-#include <linux/scatterlist.h>
+#include <linux/dma-mapping.h>
 #include <soc/samsung/exynos-smc.h>
+#include <crypto/aes.h>
+#include <crypto/algapi.h>
 #include <crypto/fmp.h>
 
 #include "fmp_fips_main.h"
 #ifdef CONFIG_EXYNOS_FMP_FIPS
 #include "fmp_test.h"
 #include "fmp_fips_info.h"
-#include "fmp_fips_func_test.h"
 #endif
-
+#ifndef CONFIG_KEYS_IN_PRDT
+#include "ufs-vs-mmio.h"
+#endif
 #include <linux/genhd.h>
 #include <linux/delay.h>
 #include <linux/fs.h>
@@ -45,13 +49,26 @@
 				((unsigned char *)(x) + 4 * (c))[1], \
 				((unsigned char *)(x) + 4 * (c))[2], \
 				((unsigned char *)(x) + 4 * (c))[3])
+/* Legacy Operation */
+#define FKL BIT(26)
+#define DKL BIT(27)
+#define SET_KEYLEN(d, v) ((d)->des3 |= (uint32_t)v)
+#define SET_FAS(d, v) \
+        ((d)->des3 = ((d)->des3 & 0xcfffffff) | v << 28)
+#define SET_DAS(d, v) \
+        ((d)->des3 = ((d)->des3 & 0x3fffffff) | v << 30)
+#define GET_FAS(d)      ((d)->des3 & 0x30000000)
+#define GET_DAS(d)      ((d)->des3 & 0xc0000000)
+#define GET_LENGTH(d) \
+        ((d)->des3 & 0x3ffffff)
 
 static struct device *fmp_dev;
 
-static inline struct exynos_fmp *get_fmp(void)
+struct exynos_fmp *get_fmp(void)
 {
 	return dev_get_drvdata(fmp_dev);
 }
+EXPORT_SYMBOL(get_fmp);
 
 static inline void dump_ci(struct fmp_crypto_info *c)
 {
@@ -70,16 +87,6 @@ static inline void dump_table(struct fmp_table_setting *table)
 {
 	print_hex_dump(KERN_CONT, "dump:", DUMP_PREFIX_OFFSET, 16, 1,
 		       table, sizeof(struct fmp_table_setting), false);
-}
-
-static inline int is_set_fmp_disk_key(struct exynos_fmp *fmp)
-{
-	return (fmp->status_disk_key == KEY_SET) ? TRUE : FALSE;
-}
-
-static inline int is_stored_fmp_disk_key(struct exynos_fmp *fmp)
-{
-	return (fmp->status_disk_key == KEY_STORED) ? TRUE : FALSE;
 }
 
 static inline int is_supported_ivsize(u32 ivlen)
@@ -117,7 +124,7 @@ int fmplib_set_algo_mode(struct fmp_table_setting *table,
 			 struct fmp_crypto_info *crypto, bool cmdq_enabled)
 {
 	int ret;
-	enum fmp_crypto_algo_mode algo_mode = crypto->algo_mode & EXYNOS_FMP_ALGO_MODE_MASK;
+	enum fmp_crypto_fips_algo_mode algo_mode = crypto->algo_mode & EXYNOS_FMP_ALGO_MODE_MASK;
 
 	if (algo_mode == EXYNOS_FMP_ALGO_MODE_AES_XTS) {
 		ret = check_aes_xts_size(table, cmdq_enabled);
@@ -135,12 +142,6 @@ int fmplib_set_algo_mode(struct fmp_table_setting *table,
 		else
 			SET_FAS(table, algo_mode);
 		break;
-	case EXYNOS_FMP_DISK_ENC:
-		if (cmdq_enabled)
-			SET_CMDQ_DAS(table, algo_mode);
-		else
-			SET_DAS(table, algo_mode);
-		break;
 	default:
 		pr_err("%s: Invalid fmp enc mode %d\n", __func__,
 		       crypto->enc_mode);
@@ -148,11 +149,17 @@ int fmplib_set_algo_mode(struct fmp_table_setting *table,
 	}
 	return 0;
 }
+#ifdef CONFIG_KEYS_IN_PRDT
+static inline __be32 fmp_key_word(const u8 *key, int j)
+{
+	return cpu_to_be32(get_unaligned_le32(
+			key + AES_KEYSIZE_256 - (j + 1) * sizeof(__le32)));
+}
 
 static int fmplib_set_file_key(struct fmp_table_setting *table,
 			struct fmp_crypto_info *crypto)
 {
-	enum fmp_crypto_algo_mode algo_mode = crypto->algo_mode & EXYNOS_FMP_ALGO_MODE_MASK;
+	enum fmp_crypto_fips_algo_mode algo_mode = crypto->algo_mode & EXYNOS_FMP_ALGO_MODE_MASK;
 	enum fmp_crypto_key_size key_size = crypto->fmp_key_size;
 	char *key = crypto->key;
 	int idx, max;
@@ -189,7 +196,69 @@ static int fmplib_set_file_key(struct fmp_table_setting *table,
 	}
 	return 0;
 }
+#else
+static int fmplib_set_file_key(struct fmp_handle *handle, struct fmp_crypto_info *ci)
+{
+	int ret = 0;
+	enum fmp_crypto_key_size key_size = ci->fmp_key_size;
+	enum fmp_crypto_fips_algo_mode algo_mode = ci->algo_mode & EXYNOS_FMP_ALGO_MODE_MASK;
+	struct  exynos_fmp_key_info fmp_key_info;
 
+	if (IS_ERR_OR_NULL(ci->key) || (ci->enc_mode != EXYNOS_FMP_FILE_ENC) ||
+		((key_size != EXYNOS_FMP_KEY_SIZE_32))) {
+		pr_err("%s: Invalid key_size:%d enc_mode:%d\n",
+			__func__, key_size, ci->enc_mode);
+		return -EINVAL;
+	}
+
+	if ((algo_mode == EXYNOS_FMP_ALGO_MODE_AES_XTS)
+	    && check_aes_xts_key(ci->key, key_size)) {
+		pr_err("%s: Fail FMP XTS due to the same enc and twkey\n",
+			__func__);
+		return -EINVAL;
+	}
+
+	fmp_key_info.raw = ci->key;
+	fmp_key_info.size = ci->fmp_key_size * 2;
+	fmp_key_info.slot = EXYNOS_FMP_FIPS_KEYSLOT;
+
+	ret = exynos_fmp_setkey(&fmp_key_info, handle);
+	if (ret) {
+		pr_err("%s: Fail to set FMP key in keyslot (ret: %d)\n", __func__, ret);
+		return ret;
+	}
+
+	return ret;
+}
+
+unsigned long exynos_fmp_set_kw_mode(uint64_t kw_mode)
+{
+	unsigned long ret;
+
+	ret = exynos_smc(SMC_CMD_FMP_KW_MODE, 0, FMP_EMBEDDED, kw_mode);
+	if (ret) {
+		pr_err("%s: SMC_CMD_FMP_KW_MODE failed to set kw_mode: %ld\n", __func__, ret);
+		return ret;
+	}
+
+	return 0;
+}
+
+unsigned long exynos_fmp_get_kw_mode(dma_addr_t kw_mode_addr)
+{
+	unsigned long ret;
+
+	ret = exynos_smc(SMC_CMD_FMP_GET_KW_MODE, 0, FMP_EMBEDDED, kw_mode_addr);
+	if (ret) {
+		pr_err("%s: SMC_CMD_FMP_GET_KW_MODE failed to set kw_mode: %ld\n", __func__, ret);
+		return ret;
+	}
+
+	return 0;
+}
+#endif /* CONFIG_KEYS_IN_PRDT */
+
+#ifdef CONFIG_KEYS_IN_PRDT
 static int fmplib_set_key_size(struct fmp_table_setting *table,
 			struct fmp_crypto_info *crypto, bool cmdq_enabled)
 {
@@ -213,55 +282,11 @@ static int fmplib_set_key_size(struct fmp_table_setting *table,
 			SET_KEYLEN(table,
 				   (key_size == FMP_KEY_SIZE_32) ? FKL : 0);
 		break;
-	case EXYNOS_FMP_DISK_ENC:
-		if (cmdq_enabled)
-			SET_CMDQ_KEYLEN(table,
-					(key_size ==
-					 FMP_KEY_SIZE_32) ? DKL_CMDQ : 0);
-		else
-			SET_KEYLEN(table,
-				   (key_size == FMP_KEY_SIZE_32) ? DKL : 0);
-		break;
 	default:
 		pr_err("%s: Invalid fmp enc mode %d\n", __func__,
 		       crypto->enc_mode);
 		return -EINVAL;
 	}
-	return 0;
-}
-
-static int fmplib_set_disk_key(struct exynos_fmp *fmp, u8 *key, u32 key_size)
-{
-	u64 ret;
-
-	/* TODO: only set for host0 */
-	// hack: mark on 5.4  __flush_dcache_area(key, (size_t) FMP_MAX_KEY_SIZE);
-	ret =
-	    exynos_smc(SMC_CMD_FMP_DISK_KEY_STORED, 0, virt_to_phys(key),
-		       key_size);
-	if (ret) {
-		pr_err("%s: Fail to set FMP disk key. ret = %d\n", __func__,
-		       ret);
-		fmp->status_disk_key = KEY_ERROR;
-		return -EINVAL;
-	}
-	fmp->status_disk_key = KEY_STORED;
-	return 0;
-}
-
-static int fmplib_clear_disk_key(struct exynos_fmp *fmp)
-{
-	u64 ret;
-
-	ret = exynos_smc(SMC_CMD_FMP_DISK_KEY_CLEAR, 0, 0, 0);
-	if (ret) {
-		pr_err("%s: Fail to clear FMP disk key. ret = %d\n",
-		       __func__, ret);
-		fmp->status_disk_key = KEY_ERROR;
-		return -EPERM;
-	}
-
-	fmp->status_disk_key = KEY_CLEAR;
 	return 0;
 }
 
@@ -276,11 +301,6 @@ static int fmplib_set_iv(struct fmp_table_setting *table,
 			*(&table->file_iv0 + idx) =
 			    get_word(iv, FMP_IV_MAX_IDX - (idx + 1));
 		break;
-	case EXYNOS_FMP_DISK_ENC:
-		for (idx = 0; idx < FMP_IV_MAX_IDX; idx++)
-			*(&table->disk_iv0 + idx) =
-			    get_word(iv, FMP_IV_MAX_IDX - (idx + 1));
-		break;
 	default:
 		pr_err("%s: Invalid fmp enc mode %d\n", __func__,
 		       crypto->enc_mode);
@@ -289,292 +309,344 @@ static int fmplib_set_iv(struct fmp_table_setting *table,
 	return 0;
 }
 
-static void fmp_dumpsfr(void)
-{
-	u64 fmp_sec = exynos_smc(SMC_CMD_FMP_SMU_DUMP, 0, 0, 0x10);
-	u64 fmp_ver = exynos_smc(SMC_CMD_FMP_SMU_DUMP, 0, 0, 0x1c);
-
-	pr_info("%s: sec:%x, ver:%x\n", __func__, fmp_sec, fmp_ver);
-}
-
-int gnum3;
-int exynos_fmp_crypt(struct fmp_crypto_info *fmp_ci, void *priv)
+int exynos_fmp_crypt(struct exynos_fmp_crypt_info *fmp_ci, struct fmp_table_setting *table)
 {
 	struct exynos_fmp *fmp = get_fmp();
-	struct fmp_request *r = priv;
-	struct fmp_crypto_info *ci = fmp_ci;
-	u64 ret = 0;
+	struct fmp_crypto_info *ci;
+	struct fmp_sg_entry *ent = (struct fmp_sg_entry *)table;
 	u8 iv[FMP_IV_SIZE_16];
-	bool fips = 0;
-	enum fmp_crypto_algo_mode algo_mode;
-	struct exynos_fmp_fips_test_vops *test_vops = NULL;
+	u64 ret = 0;
+	size_t j, limit;
 
-	if (!r || !fmp) {
-		pr_err("%s: invalid req or fmp\n", __func__);
+	if (!fmp) {
+		pr_err("%s: invalid fmp\n", __func__);
 		return -EINVAL;
 	}
 
-#ifdef CONFIG_EXYNOS_FMP_FIPS
-	test_vops = fmp->test_vops;
-#endif
-
-	if (unlikely(in_fmp_fips_err())) {
-#if defined(CONFIG_NODE_FOR_SELFTEST_FAIL)
-		pr_err("%s: Fail to work fmp config due to fips in error.\n",
-			__func__);
+	if (!table) {
+		pr_err("%s: invalid table setting\n", __func__);
 		return -EINVAL;
-#else
-	if (test_vops)
-		pr_err("%s: Fail to work fmp config due to fips in error.\n",
-			__func__);
-	else
-		panic("%s: Fail to work fmp config due to fips in error\n",
-			__func__);
-	return -EINVAL;
-#endif
 	}
 
-	/* check fips test mode */
-	if (r->fips) {
+	if (get_fmp_fips_state())
+		return -EINVAL;
+
+	if (fmp_ci->fips) {
+		/* check fips test data */
 		if (!fmp->test_data) {
-			pr_err("%s: no test_data for test mode\n", __func__);
-			goto out;
+			dev_err(fmp->dev, "%s:  no test_data for test mode\n", __func__);
+			return -EINVAL;
 		}
 
 		ci = &fmp->test_data->ci;
-		if (!(ci->algo_mode & EXYNOS_FMP_ALGO_MODE_TEST)) {
-			pr_err("%s: no test_data for algo mode\n", __func__);
-			goto out;
+		if (!ci || !(ci->algo_mode & EXYNOS_FMP_ALGO_MODE_TEST)) {
+			dev_err(fmp->dev, "%s: Invalid fmp crypto_info for test mode\n", __func__);
+			return -EINVAL;
 		}
-	}
-	algo_mode = ci->algo_mode & EXYNOS_FMP_ALGO_MODE_MASK;
 
-	/* check test mode */
-	if (ci->algo_mode & EXYNOS_FMP_ALGO_MODE_TEST) {
-		if (!algo_mode)
-			return 0;
+		if (!(ci->algo_mode & EXYNOS_FMP_ALGO_MODE_MASK)) {
+			dev_err(fmp->dev, "%s: no test_data for algo mode\n", __func__);
+			return -EINVAL;
+		}
 
-		/* use test manager's iv instead of host driver's iv */
-		r->iv = fmp->test_data->iv;
-		r->ivsize = sizeof(fmp->test_data->iv);
-		dev_dbg(fmp->dev, "%s: fips crypt: ivsize:%d, key_size: %d, %d\n",
-				__func__, r->ivsize, ci->key_size, ci->fmp_key_size);
-		fips = true;
-	}
-
-	/* check crypto info & input param */
-	if (!algo_mode || !is_supported_ivsize(r->ivsize) ||
-			!r->table || !r->iv) {
-		dev_err(fmp->dev, "%s: invalid mode:%d ivsize:%d\n",
-			__func__, algo_mode, r->ivsize);
-		ret = -EINVAL;
-		goto out;
-	}
-
-	/* set algo & enc mode into table */
-	ret = fmplib_set_algo_mode(r->table, ci, r->cmdq_enabled);
-	if (ret) {
-		dev_err(fmp->dev, "%s: Fail to set FMP encryption mode\n", __func__);
-
-		ret = -EINVAL;
-		goto out;
-	}
-
-	/* set key size into table */
-	switch (ci->enc_mode) {
-	case EXYNOS_FMP_FILE_ENC:
-		ret = fmplib_set_file_key(r->table, ci);
+		ret = fmplib_set_algo_mode(table, ci, CMDQ_DISABLED);
 		if (ret) {
-			dev_err(fmp->dev, "%s: Fail to set FMP key\n",
-				__func__);
+			dev_err(fmp->dev, "%s: Fail to set FMP encryption mode\n", __func__);
 			ret = -EINVAL;
 			goto out;
 		}
-		break;
-	case EXYNOS_FMP_DISK_ENC:
-		if (is_stored_fmp_disk_key(fmp)) {
-			ret = exynos_smc(SMC_CMD_FMP_DISK_KEY_SET, 0, 0, 0);
+
+		/* set key into table */
+		switch (ci->enc_mode) {
+		case EXYNOS_FMP_FILE_ENC:
+			ret = fmplib_set_file_key(table, ci);
 			if (ret) {
-				dev_err(fmp->dev,
-					"%s: Fail to set disk key\n", __func__);
+				dev_err(fmp->dev, "%s: Fail to set FMP key\n", __func__);
+				ret = -EINVAL;
 				goto out;
 			}
-			fmp->status_disk_key = KEY_SET;
-		} else if (!is_set_fmp_disk_key(fmp)) {
-			dev_err(fmp->dev,
-				"%s: Fail because disk key is clear\n",
-				__func__);
+			break;
+		default:
+			dev_err(fmp->dev, "%s: Invalid fmp enc mode %d\n", __func__, ci->enc_mode);
 			ret = -EINVAL;
 			goto out;
 		}
-		break;
-	default:
-		dev_err(fmp->dev, "%s: Invalid fmp enc mode %d\n", __func__,
-			ci->enc_mode);
-		ret = -EINVAL;
-		goto out;
+
+		/* set key size into table */
+		ret = fmplib_set_key_size(table, ci, CMDQ_DISABLED);
+		if (ret) {
+			dev_err(fmp->dev, "%s: Fail to set FMP key size\n", __func__);
+			goto out;
+		}
+
+		/* use test manager's iv instead of host driver's iv */
+		dev_dbg(fmp->dev, "%s: fips crypt: ivsize:%d, key_size: %d, %d\n",
+				__func__, sizeof(fmp->test_data->iv), ci->key_size, ci->fmp_key_size);
+
+		if (!is_supported_ivsize(sizeof(fmp->test_data->iv))) {
+			dev_err(fmp->dev, "%s: invalid (mode:%d ivsize:%d)\n",
+					 __func__, ci->algo_mode & EXYNOS_FMP_ALGO_MODE_MASK,
+					sizeof(fmp->test_data->iv));
+			ret = -EINVAL;
+			goto out;
+		}
+
+		/* set iv as intended size */
+		memset(iv, 0, FMP_IV_SIZE_16);
+		memcpy(iv, fmp->test_data->iv, sizeof(fmp->test_data->iv));
+		ret = fmplib_set_iv(table, ci, iv);
+		if (ret) {
+			dev_err(fmp->dev, "%s: Fail to set FMP IV\n", __func__);
+			ret = -EINVAL;
+			goto out;
+		}
+	} else {
+		if (!crypto_memneq(fmp_ci->enckey, fmp_ci->twkey, AES_KEYSIZE_256)) {
+			dev_err(fmp->dev, "Can't use weak AES-XTS key\n");
+			ret = -EKEYREJECTED;
+			goto out;
+		}
+
+		SET_FAS(ent, EXYNOS_FMP_ALGO_MODE_AES_XTS);
+		SET_KEYLEN(ent, FKL);
+
+		/* set the file/tweak key in table */
+		for (j = 0, limit = AES_KEYSIZE_256 / sizeof(u32); j < limit; j++) {
+			ent->file_enckey[j] = fmp_key_word(fmp_ci->enckey, j);
+			ent->file_twkey[j] = fmp_key_word(fmp_ci->twkey, j);
+		}
+
+		/* Set the IV. */
+		ent->file_iv[0] = cpu_to_be32(upper_32_bits(fmp_ci->dun_hi));
+		ent->file_iv[1] = cpu_to_be32(lower_32_bits(fmp_ci->dun_hi));
+		ent->file_iv[2] = cpu_to_be32(upper_32_bits(fmp_ci->dun_lo));
+		ent->file_iv[3] = cpu_to_be32(lower_32_bits(fmp_ci->dun_lo));
 	}
 
-	/* set key size into table */
-	ret = fmplib_set_key_size(r->table, ci, r->cmdq_enabled);
-	if (ret) {
-		dev_err(fmp->dev, "%s: Fail to set FMP key size\n", __func__);
-		ret = -EINVAL;
-		goto out;
-	}
-
-	/* set iv */
-	memset(iv, 0, FMP_IV_SIZE_16);
-	memcpy(iv, r->iv, r->ivsize);
-	ret = fmplib_set_iv(r->table, ci, iv);
-	if (ret) {
-		dev_err(fmp->dev, "%s: Fail to set FMP IV\n", __func__);
-		ret = -EINVAL;
-		goto out;
-	}
 out:
 	if (ret) {
 		dump_ci(ci);
-		if (r && r->table)
-			dump_table(r->table);
+		dump_table(table);
 	}
 	return ret;
 }
 EXPORT_SYMBOL(exynos_fmp_crypt);
+#else
 
-static inline void fmplib_clear_file_key(struct fmp_table_setting *table)
+int exynos_fmp_setkey(struct exynos_fmp_key_info *fmp_ki, struct fmp_handle *handle)
 {
-	memset(&table->file_iv0, 0, sizeof(__le32) * 24);
-}
-
-int exynos_fmp_clear(struct fmp_crypto_info *ci, void *priv)
-{
-	struct fmp_request *r = priv;
-#ifdef CONFIG_EXYNOS_FMP_FIPS
-	struct exynos_fmp *fmp = get_fmp();
-	struct exynos_fmp_fips_test_vops *test_vops = fmp->test_vops;
-	int ret;
-#endif
-
-	if (!r) {
-		pr_err("%s: Invalid input\n", __func__);
-		return -EINVAL;
-	}
-
-	if (!r->table) {
-		pr_err("%s: Invalid input table\n", __func__);
-		return -EINVAL;
-	}
-
-#ifdef CONFIG_EXYNOS_FMP_FIPS
-	if (test_vops) {
-		ret = test_vops->zeroization(r->table, "before");
-		if (ret)
-			dev_err(fmp->dev,
-				"%s: Fail to check zeroization(before)\n",
-				__func__);
-	}
-#endif
-	fmplib_clear_file_key(r->table);
-
-#ifdef CONFIG_EXYNOS_FMP_FIPS
-	if (test_vops) {
-		ret = test_vops->zeroization(r->table, "after");
-		if (ret)
-			dev_err(fmp->dev,
-				"%s: Fail to check zeroization(after)\n",
-				__func__);
-	}
-#endif
-
-	return 0;
-}
-EXPORT_SYMBOL(exynos_fmp_clear);
-
-int exynos_fmp_setkey(struct fmp_crypto_info *ci, u8 *in_key, u32 keylen,
-		      bool persistent)
-{
-	struct exynos_fmp *fmp = get_fmp();
 	int ret = 0;
-	int keylen_org = keylen;
-	enum fmp_crypto_algo_mode algo_mode = ci->algo_mode & EXYNOS_FMP_ALGO_MODE_MASK;
+	size_t i, limit;
+	u32 count = 0;
+	u32 kw_keyvalid;
+	u32 slot_offset;
+	const u8 *enckey, *twkey;
+	union {
+		u8 bytes[AES_256_XTS_KEY_SIZE];
+		u32 words[AES_256_XTS_KEY_SIZE / sizeof(u32)];
+	} fmp_key;
 
-	if (!fmp || !in_key) {
-		pr_err("%s: invalid input param\n", __func__);
+	/* Key length check. FMP only support 256b Key for AES-XTS */
+	if (fmp_ki->size != AES_256_XTS_KEY_SIZE) {
+		pr_err("%s: Does not support %d length of AES-XTS key\n", __func__, fmp_ki->size);
 		return -EINVAL;
 	}
 
-	/* set key_size & fmp_key_size */
-	if (algo_mode == EXYNOS_FMP_ALGO_MODE_AES_XTS)
-		keylen = keylen >> 1;
-	switch (keylen) {
-	case FMP_KEY_SIZE_16:
-		ci->fmp_key_size = EXYNOS_FMP_KEY_SIZE_16;
-		break;
-	case FMP_KEY_SIZE_32:
-		ci->fmp_key_size = EXYNOS_FMP_KEY_SIZE_32;
-		break;
-	default:
-		pr_err("%s: FMP doesn't support key size %d\n", __func__,
-		       keylen);
-		return -ENOKEY;
-	}
-	ci->key_size = keylen_org;
+	if (get_fmp_fips_state())
+		return -EINVAL;
 
-	/* set key */
-	if (persistent) {
-		ci->enc_mode = EXYNOS_FMP_DISK_ENC;
-		ret = fmplib_set_disk_key(fmp, in_key, ci->key_size);
-		if (ret)
-			pr_err("%s: Fail to set FMP disk key\n", __func__);
-	} else {
-		ci->enc_mode = EXYNOS_FMP_FILE_ENC;
-		memset(ci->key, 0, sizeof(ci->key));
-		memcpy(ci->key, in_key, ci->key_size);
+	/* In XTS mode, the blk_crypto_key's size is already doubled */
+	memcpy(fmp_key.bytes, fmp_ki->raw, fmp_ki->size);
+
+	enckey = fmp_ki->raw;
+	twkey = enckey + AES_KEYSIZE_256;
+
+	slot_offset = FMP_KW_SECUREKEY + (fmp_ki->slot * FMP_KW_SECUREKEY_OFFSET);
+
+	/* Reject weak AES-XTS keys */
+	if (!crypto_memneq(enckey, twkey, AES_KEYSIZE_256)) {
+		pr_err("%s: Can't use weak AES-XTS key\n", __func__);
+		return -EKEYREJECTED;
 	}
+
+	/* Key program in keyslot */
+	/* Swap File key and Tweak key */
+	for (i = 0, limit = fmp_ki->size / (sizeof(u32) * 2); i < limit; i++) {
+		ufsp_writel((struct ufs_vs_handle *)handle, le32_to_cpu(fmp_key.words[i]),
+			slot_offset + ((i + AES_256_XTS_TWK_OFFSET) * sizeof(u32)));
+		ufsp_writel((struct ufs_vs_handle *)handle, le32_to_cpu(fmp_key.words[i + AES_256_XTS_TWK_OFFSET]),
+			slot_offset + (i * sizeof(u32)));
+	}
+
+	/* Zeroise the key */
+	memzero_explicit(&fmp_key, fmp_ki->size);
+
+	/* Keyslot should be valid for crypto IO */
+	do {
+		kw_keyvalid = ufsp_readl((struct ufs_vs_handle *)handle, FMP_KW_KEYVALID);
+		if (!(kw_keyvalid & (0x1 << (fmp_ki->slot)))) {
+			pr_warn("%s: Key slot #%d is not valid yet\n", __func__, fmp_ki->slot);
+			udelay(2);
+			count++;
+			continue;
+		} else {
+			break;
+		}
+	} while (count < MAX_RETRY_COUNT);
+
+	if (!(kw_keyvalid & (0x1 << fmp_ki->slot))) {
+		pr_err("%s: Key slot #%d is not valid\n", __func__, fmp_ki->slot);
+		return -EINVAL;
+	}
+
+	pr_debug("%s: Key valid = 0x%x\n", __func__, kw_keyvalid);
+
 	return ret;
 }
 EXPORT_SYMBOL(exynos_fmp_setkey);
 
-int exynos_fmp_clearkey(struct fmp_crypto_info *ci)
+int exynos_fmp_crypt(struct exynos_fmp_crypt_info *fmp_ci, struct fmp_handle *handle)
 {
 	struct exynos_fmp *fmp = get_fmp();
+	struct fmp_crypto_info *ci;
 	int ret = 0;
 
 	if (!fmp) {
-		pr_err("%s: invalid input param\n", __func__);
-		ret = -EINVAL;
-		goto out;
+		pr_err("%s: invalid fmp\n", __func__);
+		return -EINVAL;
 	}
 
-	if (ci->enc_mode == EXYNOS_FMP_DISK_ENC) {
-		ret = fmplib_clear_disk_key(fmp);
-		if (ret)
-			pr_err("%s: fail to clear FMP disk key\n", __func__);
-	} else if (ci->enc_mode == EXYNOS_FMP_FILE_ENC) {
-		memset(ci->key, 0, sizeof(ci->key));
-		ci->key_size = 0;
-	} else {
-		pr_err("%s: invalid algo mode:%d\n", __func__, ci->enc_mode);
-		ret = -EINVAL;
+	if (!fmp_ci || !handle) {
+		dev_err(fmp->dev, "%s: Invalid fmp_crypt_info, fmp_handle parameter\n", __func__);
+		return -EINVAL;
 	}
+
+	if (get_fmp_fips_state())
+		return -EINVAL;
+
+	if (fmp_ci->fips) {
+		/* check fips test data */
+		if (!fmp->test_data) {
+			dev_err(fmp->dev, "%s: no test_data for test mode\n", __func__);
+			return -EINVAL;
+		}
+
+		ci = &fmp->test_data->ci;
+		if (!ci || !(ci->algo_mode & EXYNOS_FMP_ALGO_MODE_TEST)) {
+			dev_err(fmp->dev, "%s: Invalid fmp crypto_info for test mode\n", __func__);
+			return -EINVAL;
+		}
+
+		if (!(ci->algo_mode & EXYNOS_FMP_ALGO_MODE_MASK)) {
+			dev_err(fmp->dev, "%s: no test_data for algo mode\n", __func__);
+			return -EINVAL;
+		}
+
+		switch (ci->enc_mode) {
+		case EXYNOS_FMP_FILE_ENC:
+			ret = fmplib_set_file_key(handle, ci);
+			if (ret) {
+				dev_err(fmp->dev, "%s: Fail to set FMP key\n", __func__);
+				ret = -EINVAL;
+				goto out;
+			}
+			break;
+		default:
+			dev_err(fmp->dev, "%s: Invalid fmp enc mode %d\n", __func__, ci->enc_mode);
+			ret = -EINVAL;
+			goto out;
+		}
+
+		if (fmp->dun_swap == 1) {
+			fmp_ci->data_unit_num = cpu_to_be64(fmp->test_data->DataUnitSeqNumber);
+			fmp_ci->crypto_key_slot = EXYNOS_FMP_FIPS_KEYSLOT;
+		} else {
+			fmp_ci->data_unit_num = cpu_to_le64(fmp->test_data->DataUnitSeqNumber);
+			fmp_ci->crypto_key_slot = EXYNOS_FMP_FIPS_KEYSLOT;
+		}
+	}
+
 out:
 	return ret;
 }
+EXPORT_SYMBOL(exynos_fmp_crypt);
+#endif /* CONFIG_KEYS_IN_PRDT */
 
-int exynos_fmp_smu_abort(int id)
+#ifdef CONFIG_KEYS_IN_PRDT
+static inline void fmplib_clear_file_key(struct fmp_table_setting *table)
 {
-	u64 ret = 0;
-
-	if (id == SMU_ID_MAX)
-		return 0;
-
-	ret = exynos_smc(SMC_CMD_SMU, SMU_ABORT, id, 0);
-	if (ret)
-		pr_err("%s: Fail smc call. ret(%d)\n", __func__, ret);
-
-	return ret;
+	memset(&table->file_iv0, 0, sizeof(__le32) * 24);
 }
+#else
+static void fmplib_clear_file_key(struct ufs_vs_handle *handle, int slot)
+{
+	size_t i, limit;
+	int count = 0;
+	u32 kw_keyvalid;
+	u32 slot_offset = FMP_KW_SECUREKEY + (slot * FMP_KW_SECUREKEY_OFFSET);
+
+	union {
+		u8 bytes[AES_256_XTS_KEY_SIZE];
+		u32 words[AES_256_XTS_KEY_SIZE / sizeof(u32)];
+	} fmp_key;
+
+	if (slot > EXYNOS_FMP_FIPS_KEYSLOT)
+		return;
+
+	/* Make Zeroised key */
+	memzero_explicit(&fmp_key, AES_256_XTS_KEY_SIZE);
+
+	for (i = 0, limit = AES_256_XTS_KEY_SIZE / (sizeof(u32) * 2); i < limit; i++) {
+		ufsp_writel(handle, le32_to_cpu(fmp_key.words[i]),
+			slot_offset + ((i + AES_256_XTS_TWK_OFFSET) * sizeof(u32)));
+		ufsp_writel(handle, le32_to_cpu(fmp_key.words[i + AES_256_XTS_TWK_OFFSET]),
+			slot_offset + (i * sizeof(u32)));
+	}
+	/* Keyslot should be valid for crypto IO */
+	do {
+		kw_keyvalid = ufsp_readl(handle, FMP_KW_KEYVALID);
+		if (!(kw_keyvalid & (0x1 << slot))) {
+			pr_warn("%s: Key slot #%d is not zeroised yet - 0x%x\n",
+					__func__, slot, kw_keyvalid);
+			udelay(2);
+			count++;
+			continue;
+		} else {
+			break;
+		}
+	} while (count < MAX_RETRY_COUNT);
+
+	if (!(kw_keyvalid & (0x1 << slot))) {
+		pr_err("%s: Key slot #%d is not zeroised\n", __func__, slot);
+		return;
+	}
+
+	pr_debug("%s: Key valid = 0x%x\n", __func__, kw_keyvalid);
+}
+#endif
+
+#ifndef CONFIG_KEYS_IN_PRDT
+int exynos_fmp_clear(struct fmp_handle *handle, int slot)
+{
+	struct exynos_fmp *fmp = get_fmp();
+
+	if (slot > EXYNOS_FMP_FIPS_KEYSLOT) {
+		dev_err(fmp->dev, "%s: unable to clear %d keyslot. Keyslot num exceeded\n",
+				__func__, slot);
+		return -EINVAL;
+	}
+
+	if (!handle) {
+		dev_err(fmp->dev, "%s: vacant ufs handle\n", __func__);
+		return -EINVAL;
+	}
+
+	fmplib_clear_file_key((struct ufs_vs_handle *)handle, slot);
+
+	return 0;
+}
+EXPORT_SYMBOL(exynos_fmp_clear);
+#endif /* CONFIG_KEYS_IN_PRDT */
 
 static void fmplib_bypass(void *desc, bool cmdq_enabled)
 {
@@ -587,7 +659,6 @@ static void fmplib_bypass(void *desc, bool cmdq_enabled)
 	}
 }
 
-#ifdef CONFIG_EXYNOS_FMP_FIPS
 static bool fmp_check_fips(struct bio *bio, struct exynos_fmp *fmp)
 {
 	struct page *page;
@@ -598,132 +669,130 @@ static bool fmp_check_fips(struct bio *bio, struct exynos_fmp *fmp)
 	if (bio->bi_io_vec)  {
 		page = bio->bi_io_vec[0].bv_page;
 		if (page && !PageAnon(page) && page_has_buffers(page)) {
-			bh = (void *)page->private;
-			if (bh && ((void *)bh->b_private == (void *)fmp)) {
-				find = true;
-				if ((void *)page->private != (void *)fmp->bh) {
-					dev_err(fmp->dev, "%s: invalid fips bh\n", __func__);
-					return false;
-				}
+			bh = page_buffers(page);
+			if (bh != fmp->bh) {
+				dev_err(fmp->dev, "%s: invalid fips bh\n", __func__);
+				return false;
 			}
+
+			if (bh && ((void *)bh->b_private == (void *)fmp))
+				find = true;
 		}
 	}
 
 	if (find) {
-		fmp->fips_run--;
 		fmp->fips_fin++;
 		ci = &fmp->test_data->ci;
-		dev_dbg(fmp->dev, "%s: find fips run(%d) fin(%d)with algo:%d, enc:%d, key_size:%d\n",
-			__func__, fmp->fips_run, fmp->fips_fin, ci->algo_mode, ci->enc_mode, ci->key_size);
+		dev_dbg(fmp->dev, "%s: find fips run(%d) with algo:%d, enc:%d, key_size:%d\n",
+			__func__, fmp->fips_run, ci->algo_mode, ci->enc_mode, ci->key_size);
 		if (ci->algo_mode == (EXYNOS_FMP_ALGO_MODE_TEST | EXYNOS_FMP_BYPASS_MODE)) {
 			dev_dbg(fmp->dev, "%s: find fips for bypass mode\n", __func__);
 			return 0;
 		}
 	}
+
 	return find;
 }
-#endif
 
-int exynos_fmp_fips(struct bio *bio)
+static bool fmp_check_fips_clean(struct bio *bio, struct exynos_fmp *fmp)
 {
 	bool find = false;
-#ifdef CONFIG_EXYNOS_FMP_FIPS
-	struct exynos_fmp *fmp = get_fmp();
 	struct page *page;
 	struct buffer_head *bh;
 	struct fmp_crypto_info *ci;
 
-	if (fmp->fips_fin) {
-		if (bio->bi_io_vec)  {
-			page = bio->bi_io_vec[0].bv_page;
-			if (page && !PageAnon(page) && page_has_buffers(page)) {
-				bh = (void *)page->private;
-				if (bh && ((void *)bh->b_private == (void *)fmp)) {
-					find = true;
-					if ((void *)page->private != (void *)fmp->bh) {
-						dev_err(fmp->dev, "%s: invalid fips bh\n", __func__);
-						return false;
-					}
-				}
+	if (bio->bi_io_vec)  {
+		page = bio->bi_io_vec[0].bv_page;
+		if (page && !PageAnon(page) && page_has_buffers(page)) {
+			bh = page_buffers(page);
+			if (bh != fmp->bh) {
+				dev_err(fmp->dev, "%s: invalid fips bh\n", __func__);
+				return false;
 			}
-		}
 
-		if (find) {
-			fmp->fips_fin--;
-			ci = &fmp->test_data->ci;
-			dev_dbg(fmp->dev, "%s: find fips run(%d) fin(%d)with algo:%d, enc:%d, key_size:%d\n",
-			__func__, fmp->fips_run, fmp->fips_fin, ci->algo_mode, ci->enc_mode, ci->key_size);
-			if (ci->algo_mode == (EXYNOS_FMP_ALGO_MODE_TEST | EXYNOS_FMP_BYPASS_MODE)) {
-				dev_dbg(fmp->dev, "%s: find fips for bypass mode\n", __func__);
-				return 0;
-			}
+			if (bh && ((void *)bh->b_private == (void *)fmp))
+				find = true;
 		}
 	}
-#endif
+
+	if (find) {
+		fmp->fips_fin--;
+		ci = &fmp->test_data->ci;
+		dev_dbg(fmp->dev, "%s: find fips run(%d) fin(%d)with algo:%d, enc:%d, key_size:%d\n",
+				__func__, fmp->fips_run, fmp->fips_fin, ci->algo_mode, ci->enc_mode, ci->key_size);
+		if (ci->algo_mode == (EXYNOS_FMP_ALGO_MODE_TEST | EXYNOS_FMP_BYPASS_MODE)) {
+			dev_dbg(fmp->dev, "%s: find fips for bypass mode\n", __func__);
+			return false;
+		}
+	}
+
 	return find;
 }
-EXPORT_SYMBOL(exynos_fmp_fips);
 
-int exynos_fmp_bypass(struct fmp_request *req, struct bio *bio)
+bool is_fmp_fips_op(struct bio *bio)
 {
-	int i;
-	void *prd;
-#ifdef CONFIG_EXYNOS_FMP_FIPS
 	struct exynos_fmp *fmp = get_fmp();
 
-	if (fmp->fips_run) {
-		if (fmp_check_fips(bio, fmp)) {
-			dev_dbg(fmp->dev, "%s: find fips\n", __func__);
-			return -EINVAL;
-		}
+	if (!fmp->fips_run)
+		return false;
+
+	if (!fmp->result.overall && fmp_check_fips(bio, fmp)) {
+		dev_dbg(fmp->dev, "%s: find fips\n", __func__);
+		return true;
+	}
+
+	return false;
+}
+EXPORT_SYMBOL(is_fmp_fips_op);
+
+bool is_fmp_fips_clean(struct bio *bio)
+{
+	struct exynos_fmp *fmp = get_fmp();
+
+	if (fmp->fips_fin && fmp_check_fips_clean(bio, fmp)) {
+		dev_dbg(fmp->dev, "%s: find fips\n", __func__);
+		return true;
+	}
+
+	return false;
+}
+EXPORT_SYMBOL(is_fmp_fips_clean);
+
+int get_fmp_fips_state(void)
+{
+#ifdef CONFIG_EXYNOS_FMP_FIPS
+	if (unlikely(in_fmp_fips_err())) {
+#if defined(CONFIG_NODE_FOR_SELFTEST_FAIL)
+		pr_err("%s: Fail to work fmp config due to fips in error.\n", __func__);
+#else
+		panic("%s: Fail to work fmp config due to fips in error\n", __func__);
+#endif
+		return -EINVAL;
 	}
 #endif
-	prd = req->table;
-	for (i = 0; i < req->prdt_cnt; i++) {
+
+	return 0;
+}
+
+int exynos_fmp_bypass(struct fmp_table_setting *table, u32 prdt_cnt, unsigned long prdt_off)
+{
+	u32 i;
+	void *prd = table;
+	for (i = 0; i < prdt_cnt; i++) {
 		fmplib_bypass(prd, 0);
-		prd = (void *)prd + req->prdt_off;
+		prd = (void *)prd + prdt_off;
 	}
 	return 0;
 }
 EXPORT_SYMBOL(exynos_fmp_bypass);
 
 #define CFG_DESCTYPE_3 0x3
-int exynos_fmp_sec_cfg(int fmp_id, int smu_id, bool init)
-{
-	u64 ret = 0;
-
-	/* configure fmp */
-	if (fmp_id != SMU_ID_MAX) {
-		ret = exynos_smc(SMC_CMD_FMP_SECURITY, 0, fmp_id, CFG_DESCTYPE_3);
-		if (ret)
-			pr_err("%s: Fail smc call for FMP_SECURITY. ret(%d)\n",
-					__func__, ret);
-	}
-
-	/* configure smu */
-	if (smu_id != SMU_ID_MAX) {
-		if (init)
-			ret = exynos_smc(SMC_CMD_SMU, SMU_INIT, smu_id, 0);
-		else
-			ret = exynos_smc(SMC_CMD_FMP_SMU_RESUME, 0, smu_id, 0);
-
-		if (ret)
-			pr_err("%s: Fail smc call for SMU_INIT/RESUME. ret(%d)\n",
-					__func__, ret);
-	}
-	if (ret)
-		fmp_dumpsfr();
-	return ret;
-}
-EXPORT_SYMBOL(exynos_fmp_sec_cfg);
-
-
 static void *exynos_fmp_init(struct platform_device *pdev)
 {
 	struct exynos_fmp *fmp;
-#ifdef CONFIG_EXYNOS_FMP_FIPS
+	struct device_node *np;
+	u8 dun_swap;
 	int ret = 0;
-#endif
 
 	if (!pdev) {
 		pr_err("%s: Invalid platform_device.\n", __func__);
@@ -740,11 +809,6 @@ static void *exynos_fmp_init(struct platform_device *pdev)
 		goto err_dev;
 	}
 
-	/* init disk key status */
-	fmp->status_disk_key = KEY_CLEAR;
-
-	dev_info(fmp->dev, "Exynos FMP Version: %s\n", FMP_DRV_VERSION);
-
 #ifdef CONFIG_EXYNOS_FMP_FIPS
 	atomic_set(&fmp->fips_start, 0);
 
@@ -756,7 +820,18 @@ static void *exynos_fmp_init(struct platform_device *pdev)
 	}
 #endif
 
+	/* Check fmp status for featuring */
+	np = fmp->dev->of_node;
+	ret = of_property_read_u8(np, "dun-swap", &dun_swap);
+	if (ret) {
+		dev_info(fmp->dev, "read dun_swap failed = 0x%x, set to 0\n", __func__, ret);
+		dun_swap = 0;
+	}
+	fmp->dun_swap = dun_swap;
+	dev_info(fmp->dev, "Exynos FMP dun swap = %d\n", fmp->dun_swap);
+	fmp->fips_run = 0;
 	dev_info(fmp->dev, "Exynos FMP driver is initialized\n");
+	dev_info(fmp->dev, "Exynos FMP driver Version: %s\n", FMP_DRV_VERSION);
 	return fmp;
 
 err_dev:
@@ -778,6 +853,7 @@ void exynos_fmp_exit(struct platform_device *pdev)
 static int exynos_fmp_probe(struct platform_device *pdev)
 {
 	struct exynos_fmp *fmp_ctx = exynos_fmp_init(pdev);
+	int ret;
 
 	if (!fmp_ctx) {
 		dev_err(&pdev->dev,
@@ -787,18 +863,20 @@ static int exynos_fmp_probe(struct platform_device *pdev)
 	fmp_dev = &pdev->dev;
 	dev_set_drvdata(&pdev->dev, fmp_ctx);
 
+	ret = dma_coerce_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(36));
+	if (ret) {
+		dev_warn(&pdev->dev,
+			"%s: No suitable DMA available (%d)\n", __func__, ret);
+	}
+
 	return 0;
 }
 
 static int exynos_fmp_remove(struct platform_device *pdev)
 {
-	void *drv_data = dev_get_drvdata(&pdev->dev);
+	exynos_fmp_exit(pdev);
 
-	if (!drv_data) {
-		pr_err("%s: Fail to get drvdata\n", __func__);
-		return 0;
-	}
-	exynos_fmp_exit(drv_data);
+	dev_info(&pdev->dev, "%s: complete remove fmp driver\n", __func__);
 	return 0;
 }
 

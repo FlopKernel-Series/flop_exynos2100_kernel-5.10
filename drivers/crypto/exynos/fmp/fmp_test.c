@@ -18,11 +18,12 @@
 #include <linux/delay.h>
 #include <linux/fs.h>
 #include <linux/blk_types.h>
-#include <crypto/fmp.h>
 #include <linux/mm_types.h>
+#include <linux/blkdev.h>
+#include <crypto/fmp.h>
+
 #include "fmp_test.h"
 
-#define MAX_RETRY_COUNT (0x100)
 #define FIPS_BLOCK_NAME	"/dev/block/by-name/fmp_selftest"
 
 /* test block device init for fmp test */
@@ -76,7 +77,7 @@ struct fmp_test_data *fmp_test_init(struct exynos_fmp *fmp)
 
 	return data;
 err_data:
-	kzfree(data);
+	kfree_sensitive(data);
 err:
 	return NULL;
 }
@@ -110,12 +111,10 @@ int fmp_cipher_run(struct exynos_fmp *fmp, struct fmp_test_data *fdata,
 
 	get_bh(bh);
 
-	/* priv is diskc for crypto test. */
 	if (!priv) {
 		/* ci is fmp_test_data->ci */
 		fmp->test_data = fdata;
 		ci->ctx = fmp;
-		ci->use_diskc = 0;
 		ci->enc_mode = EXYNOS_FMP_FILE_ENC;
 		bh->b_private = fmp;
 		fmp->bh = bh;
@@ -126,6 +125,7 @@ int fmp_cipher_run(struct exynos_fmp *fmp, struct fmp_test_data *fdata,
 	}
 
 	if (write == WRITE_MODE) {
+		memset(bh->b_data, 0, FMP_BLK_SIZE);
 		memcpy(bh->b_data, data, len);
 		set_buffer_dirty(bh);
 		ret = __sync_dirty_buffer(bh, REQ_SYNC);
@@ -156,57 +156,6 @@ out:
 	return ret;
 }
 
-int fmp_test_crypt(struct exynos_fmp *fmp, struct fmp_test_data *fdata,
-		uint8_t *src, uint8_t *dst, uint32_t len, uint32_t enc,
-		void *priv, struct fmp_crypto_info *ci)
-{
-	int ret = 0;
-
-	if (!fdata) {
-		pr_err("%s: Invalid exynos fmp struct\n", __func__);
-		return -1;
-	}
-
-	if (enc == ENCRYPT) {
-		ret = fmp_cipher_run(fmp, fdata, src, len, 0,
-				WRITE_MODE, priv, ci);
-		if (ret) {
-			pr_err("Fail to run fmp cipher ret(%d)\n",
-				ret);
-			goto err;
-		}
-		ret = fmp_cipher_run(fmp, fdata, dst, len, 1,
-				READ_MODE, priv, ci);
-		if (ret) {
-			pr_err("Fail to run fmp cipher ret(%d)\n",
-				ret);
-			goto err;
-		}
-	} else if (enc == DECRYPT) {
-		ret = fmp_cipher_run(fmp, fdata, src, len, 1,
-				WRITE_MODE, priv, ci);
-		if (ret) {
-			pr_err("Fail to run fmp cipher ret(%d)\n",
-				ret);
-			goto err;
-		}
-		ret = fmp_cipher_run(fmp, fdata, dst, len, 0,
-				READ_MODE, priv, ci);
-		if (ret) {
-			pr_err("Fail to run fmp cipher ret(%d)\n",
-				ret);
-			goto err;
-		}
-	} else {
-		pr_err("%s: Invalid enc %d mode\n", __func__, enc);
-		goto err;
-	}
-
-	return 0;
-err:
-	return -EINVAL;
-}
-
 /* test block device release for fmp test */
 void fmp_test_exit(struct fmp_test_data *fdata)
 {
@@ -218,5 +167,5 @@ void fmp_test_exit(struct fmp_test_data *fdata)
 	}
 	if (fdata->bdev)
 		blkdev_put(fdata->bdev, fmode);
-	kzfree(fdata);
+	kfree_sensitive(fdata);
 }

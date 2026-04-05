@@ -12,6 +12,7 @@
 #include <linux/slab.h>
 #include <linux/buffer_head.h>
 #include <crypto/fmp.h>
+
 #include "fmp_fips_info.h"
 
 int fmp_cipher_set_key(struct fmp_test_data *fdata,
@@ -89,5 +90,19 @@ int fmp_cipher_set_iv(struct fmp_test_data *fdata,
 	memcpy(fdata->iv, iv, iv_len);
 
 err:
+	return ret;
+}
+
+int fmp_cipher_set_DataUnitSeqNumber(struct fmp_test_data *fdata, u64 DataUnitSeqNumber)
+{
+	int ret = 0;
+
+	if (!fdata) {
+		pr_err("%s: Invalid fdata\n", __func__);
+		return -EINVAL;
+	}
+
+	fdata->DataUnitSeqNumber = DataUnitSeqNumber;
+
 	return ret;
 }
