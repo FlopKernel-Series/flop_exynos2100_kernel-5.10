@@ -175,17 +175,6 @@ config SCSI_UFS_EXYNOS
 	  Select this if you have UFS host controller on Samsung Exynos SoC.
 	  If unsure, say N.
 
-config SCSI_UFS_EXYNOS_FMP
-	bool "EXYNOS Flash Memory Protector for UFS Host"
-	depends on SCSI_UFS_EXYNOS && EXYNOS_FMP && SCSI_UFS_CRYPTO
-	default y
-	help
-	  This selects the EXYNOS UFS FMP Driver.
-
-	  If you have a controller with this interface, say Y or M here.
-
-	  If unsure, say N.
-
 config SCSI_UFS_EXYNOS_SRPMB
 	bool "EXYNOS Secure RPMB(Replay Protected Memory Block) UFS Host"
 	depends on SCSI_UFS_EXYNOS && UFS_SRPMB
@@ -199,6 +188,40 @@ config SCSI_UFS_EXYNOS_SRPMB
 
 	  If you have a controller with this interface, say Y or M here. If unsure, say N.
 
+config SCSI_UFS_EXYNOS_FMP
+	bool "EXYNOS Flash Memory Protector for UFS Host"
+	depends on SCSI_UFS_EXYNOS && SCSI_UFS_CRYPTO
+	help
+	  This selects the EXYNOS UFS FMP Driver.
+
+	  Select this if you need a inline crypto engine for your UFS controller.
+	  If unsure, say N.
+
+choice
+	prompt "Option for FMP mode"
+	depends on SCSI_UFS_EXYNOS_FMP
+	default HW_KEYS_IN_CUSTOM_KEYSLOT
+
+config KEYS_IN_PRDT
+	bool "Init fmp to use keys in prdt"
+	depends on SCSI_UFS_EXYNOS_FMP
+	help
+	  Choose here to select that fmp mode to use keys in custom prdt.
+
+config HW_KEYS_IN_CUSTOM_KEYSLOT
+	bool "Init fmp to use hw wrapped keys in custom keyslot"
+	depends on SCSI_UFS_EXYNOS_FMP
+	help
+	  Choose here to select that fmp mode to use hw wrapped keys in custom keyslot.
+
+config KEYS_IN_CUSTOM_KEYSLOT
+	bool "Init fmp to use keys in custom keyslot"
+	depends on SCSI_UFS_EXYNOS_FMP
+	help
+	  Choose here to select that fmp mode to use keys in custom keyslot.
+
+endchoice
+
 config SEC_UFS_WB_FEATURE
 	tristate "SEC specific UFS Write Booster Support"
 	depends on SCSI_UFS_EXYNOS
@@ -206,13 +229,6 @@ config SEC_UFS_WB_FEATURE
 	  Enable Samsung Write Booster feature support
 	  Enabling this allows kernel to use SEC WB feature defined
 	  and implemented by SEC.
-
-config SCSI_UFS_TEST_MODE
-	bool "Samsung UFS TEST feature"
-	depends on SCSI_UFSHCD && SCSI_UFSHCD_PLATFORM
-	help
-	  This selects support for test mode for debugging.
-	  Select this option if this feature is needed on working.
 
 config SCSI_UFS_CRYPTO
 	bool "UFS Crypto Engine Support"

@@ -145,7 +145,7 @@ static int ufs_perf_handler(void *data)
 				freq_qos_update_request(&perf->qos_req_cpu_cl2,
 						perf->pm_qos_cluster2_value);
 #endif
-				ufshcd_wb_ctrl(perf->hba, true);
+				ufshcd_wb_toggle(perf->hba, true);
 				spin_lock_irqsave(&perf->lock, flags);
 				trace_ufs_exynos_perf_lock(1);
 				spin_unlock_irqrestore(&perf->lock, flags);
@@ -160,7 +160,7 @@ static int ufs_perf_handler(void *data)
 				spin_lock_irqsave(&perf->lock, flags);
 				trace_ufs_exynos_perf_lock(3);
 				spin_unlock_irqrestore(&perf->lock, flags);
-				ufshcd_wb_ctrl(perf->hba, false);
+				ufshcd_wb_toggle(perf->hba, false);
 #if IS_ENABLED(CONFIG_EXYNOS_PM_QOS) || IS_ENABLED(CONFIG_EXYNOS_PM_QOS_MODULE)
 				if (perf->pm_qos_int_value)
 					exynos_pm_qos_update_request(&perf->pm_qos_int, 0);
