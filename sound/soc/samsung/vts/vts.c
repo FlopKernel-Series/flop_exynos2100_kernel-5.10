@@ -614,7 +614,7 @@ static int vts_download_firmware(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 
 	vts_dev_info(dev, "%s\n", __func__);
-	if (!data->firmware) {
+	if (!data->firmware || !data->firmware->size) {
 		vts_dev_err(dev, "firmware is not loaded\n");
 		return -EAGAIN;
 	}
@@ -2720,7 +2720,7 @@ int vts_start_runtime_resume(struct device *dev, int skip_log)
 		result = vts_request_firmware(pdev, "vts.bin");
 		if (result < 0) {
 			vts_dev_err(dev, "Failed to load firmware: %d\n", result);
-			return result;
+			return 0;
 		}
 	}
 #endif
@@ -3456,14 +3456,29 @@ static int vts_component_probe(struct snd_soc_component *component)
 
 #if (IS_ENABLED(CONFIG_SOC_EXYNOS9830) || IS_ENABLED(CONFIG_SOC_EXYNOS2100))
 	if (!data->firmware) {
-		result = vts_request_firmware(pdev, "vts.bin");
+		vts_dev_info(dev, "%s : request_firmware_direct\n", __func__);
+		result = request_firmware_direct(
+			(const struct firmware **)&data->firmware,
+			"vts.bin", dev);
+		if (result >= 0 && data->firmware && data->firmware->size < SZ_1K) {
+			release_firmware(data->firmware);
+			data->firmware = NULL;
+			result = -ENOENT;
+		}
+
 		if (result < 0) {
+			vts_dev_err(dev, "%s: Failed to request_firmware_direct\n",
+					__func__);
 			result = request_firmware_nowait(THIS_MODULE, FW_ACTION_HOTPLUG,
 					"vts.bin", dev, GFP_KERNEL, pdev,
 					vts_complete_firmware_request);
 			if (result < 0)
 				vts_dev_err(dev, "Failed to request firmware: %d\n",
 						result);
+		} else {
+			vts_dev_info(dev, "%s: complete_firmware_request : OK - Size: %zu\n",
+					__func__, data->firmware->size);
+			vts_complete_firmware_request(data->firmware, pdev);
 		}
 	}
 #endif
