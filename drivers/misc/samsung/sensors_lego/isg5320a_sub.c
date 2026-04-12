@@ -12,7 +12,6 @@
  *  GNU General Public License for more details.
  *
  */
-
 #include <linux/module.h>
 #include <linux/slab.h>
 #include <linux/i2c.h>
@@ -30,60 +29,38 @@
 #include <linux/sensor/sensors_core.h>
 #endif
 #include <linux/vmalloc.h>
-#if IS_ENABLED(CONFIG_VBUS_NOTIFIER)
-#include <linux/vbus_notifier.h>
-#endif
-#if 0
-#if IS_ENABLED(CONFIG_MUIC_NOTIFIER)
-#include <linux/muic/common/muic.h>
-#include <linux/muic/common/muic_notifier.h>
-#endif
 #if IS_ENABLED(CONFIG_CCIC_NOTIFIER) || IS_ENABLED(CONFIG_PDIC_NOTIFIER)
-#if defined(CONFIG_USE_PDIC_LEGO)
 #include <linux/usb/typec/common/pdic_notifier.h>
-#else
-#include <linux/usb/typec/pdic_notifier.h>
-#endif /* CONFIG_USE_PDIC_LEGO */
 #endif
 #if IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
-#if defined(CONFIG_USE_PDIC_LEGO)
 #include <linux/usb/typec/manager/usb_typec_manager_notifier.h>
-#else
-#include <linux/usb/typec/usb_typec_manager_notifier.h>
-#endif /* CONFIG_USE_PDIC_LEGO */
 #endif
+#if IS_ENABLED(CONFIG_HALL_NOTIFIER)
+#include <linux/hall/hall_ic_notifier.h>
+#define HALL_NAME		"hall"
+#define HALL_CERT_NAME		"certify_hall"
+#define HALL_FLIP_NAME		"flip"
+#define HALL_ATTACH		1
+#define HALL_DETACH		0
 #endif
 
-#include "isg5320a_sub_reg.h"
+#include "isg5320a_reg.h"
 
 #define CHIP_ID                 0x32
-#define DEVICE_NAME             "ISG5320A_SUB"
 #define VENDOR_NAME             "IMAGIS"
-#define MODULE_NAME             "grip_sensor_sub"
-#define NOTI_MODULE_NAME        "grip_notifier"
-
 #define ISG5320A_MODE_SLEEP      0
 #define ISG5320A_MODE_NORMAL     1
 #define ISG5320A_DIFF_AVR_CNT    10
 #define ISG5320A_DISPLAY_TIME    30
-#define ISG5320A_TAG             "[ISG5320A_SUB]"
+
+#define ISG5320A_INIT_DELAYEDWORK
+#define GRIP_LOG_TIME            40 /* 20 sec */
 
 #define TYPE_USB   1
 #define TYPE_HALL  2
 #define TYPE_BOOT  3
 #define TYPE_FORCE 4
-
-#if defined(CONFIG_SENSORS_HALL) || IS_ENABLED(CONFIG_INPUT_HALL_IC)
-#define HALLIC_PATH            "/sys/class/sec/hall_ic/hall_detect"
-#endif
-#if defined(CONFIG_CERTIFY_HALL)
-#define HALLIC_CERT_PATH	"/sys/class/sec/hall_ic/certify_hall_detect"
-#elif defined(CONFIG_FLIP_COVER_DETECTOR_FACTORY) || defined(CONFIG_SENSORS_FLIP_COVER_DETECTOR)
-#define HALLIC_CERT_PATH	"/sys/class/sensors/flip_cover_detector_sensor/nfc_cover_status"
-#endif
-
-#define ISG5320A_INIT_DELAYEDWORK
-#define GRIP_LOG_TIME            40 /* 20 sec */
+#define TYPE_COVER 5
 
 #pragma pack(1)
 typedef struct {
@@ -92,6 +69,17 @@ typedef struct {
 	u8 val;
 } direct_info;
 #pragma pack()
+
+enum grip_error_state {
+	FAIL_UPDATE_PREV_STATE = 0,
+	FAIL_SETUP_REGISTER,
+	FAIL_I2C_ENABLE,
+	FAIL_I2C_READ_3_TIMES,
+	FAIL_DATA_STUCK,
+	FAIL_RESET,
+	FAIL_MCC_RESET,
+	FAIL_IRQ_MISS_MATCH
+};
 
 struct isg5320a_data {
 	struct i2c_client *client;
@@ -107,16 +95,14 @@ struct isg5320a_data {
 #endif
 	struct wakeup_source *grip_ws;
 	struct mutex lock;
-#if IS_ENABLED(CONFIG_VBUS_NOTIFIER)
-	struct notifier_block vbus_nb;
-#endif
-#if 0
-#if IS_ENABLED(CONFIG_MUIC_NOTIFIER)
-	struct notifier_block cpuidle_muic_nb;
-#endif
 #if IS_ENABLED(CONFIG_CCIC_NOTIFIER) || IS_ENABLED(CONFIG_PDIC_NOTIFIER)
-	struct notifier_block cpuidle_ccic_nb;
+	struct notifier_block pdic_nb;
+	int pdic_status;
+	int pdic_pre_attach;
+	int pre_otg_attach;
 #endif
+#if IS_ENABLED(CONFIG_HALL_NOTIFIER)
+	struct notifier_block hall_nb;
 #endif
 	direct_info direct;
 
@@ -132,11 +118,9 @@ struct isg5320a_data {
 	int cdc_avg;
 	int initialized;
 
-	int hall_flag;
-	int hall_cert_flag;
-	int hallic_detect;
-	int hallic_cert_detect;
 	int reg_size;
+
+	int pre_attach;
 
 	int intr_debug_size;
 	int debug_cnt;
@@ -148,6 +132,7 @@ struct isg5320a_data {
 	s32 diff;
 	s32 max_diff;
 	s32 max_normal_diff;
+	u32 err_state;
 
 	u32 debug_cdc[3];
 	u32 debug_base[2];
@@ -161,61 +146,86 @@ struct isg5320a_data {
 	u16 normal_th;
 	u16 fine_coarse;
 
-	unsigned char hall_ic[6];
-
 	u8 setup_reg[320];
 	u8 intr_debug_addr;
+	u8 debug_val[3];
+	u8 ic_num;
+	u8 prev_state;
+	u8 state_miss_matching_count;
 
+	bool is_irq_active;
 	bool skip_data;
 	bool bfcal_chk_ready;
 	bool bfcal_chk_start;
 	bool setup_reg_exist;
 	bool cal_done_flag;
 	bool cdc_ret_flag;
+	bool check_abnormal_working;
 
+	bool i2c_fail_err;
+	bool reg_err;
+
+#if !IS_ENABLED(CONFIG_SAMSUNG_PRODUCT_SHIP)
+	u8 freq_step;
+	u8 freq_value;
+#endif
 	int is_unknown_mode;
 	int motion;
 	bool first_working;
 };
-#if defined(CONFIG_SENSORS_HALL) || defined(CONFIG_CERTIFY_HALL) || IS_ENABLED(CONFIG_INPUT_HALL_IC) || defined(CONFIG_FLIP_COVER_DETECTOR_FACTORY) || defined(CONFIG_SENSORS_FLIP_COVER_DETECTOR)
-static int check_hallic_state(char *file_path, unsigned char hall_ic_status[])
+
+static void isg5320a_enter_unknown_mode(struct isg5320a_data *data, int type);
+static void enter_error_mode(struct isg5320a_data *data, enum grip_error_state err_state)
 {
-	int ret = 0;
-	mm_segment_t old_fs;
-	struct file *filep;
-	u8 hall_sysfs[5];
-
-	old_fs = get_fs();
-	set_fs(KERNEL_DS);
-
-	filep = filp_open(file_path, O_RDONLY, 0666);
-	if (IS_ERR(filep)) {
-		ret = PTR_ERR(filep);
-		set_fs(old_fs);
-		goto exit;
+	GRIP_INFO("%s - %d enter\n", __func__, data->err_state);
+	if (data->is_irq_active) {
+		disable_irq(data->client->irq);
+		disable_irq_wake(data->client->irq);
+		data->is_irq_active = false;
 	}
 
-	ret = filep->f_op->read(filep, hall_sysfs,
-				 sizeof(hall_sysfs), &filep->f_pos);
-
-	if (ret != sizeof(hall_sysfs))
-		ret = -EIO;
-	else
-		strncpy(hall_ic_status, hall_sysfs, sizeof(hall_sysfs));
-
-	filp_close(filep, current->files);
-	set_fs(old_fs);
-
-exit:
-	return ret;
+	data->check_abnormal_working = true;
+	data->err_state |= 0x1 << err_state;
+	isg5320a_enter_unknown_mode(data, TYPE_FORCE);
+	GRIP_INFO("%s - %d exit\n",  __func__, data->err_state);
 }
-#endif
+
+static void check_irq_error(struct isg5320a_data *data, u8 irq_state, bool is_irq_func, bool is_enable_func)
+{
+	u8 state;
+	if (data->is_irq_active && data->check_abnormal_working == false) {
+		state = irq_state & (1 << ISG5320A_PROX_STATE);
+
+		if (is_irq_func) {
+			data->state_miss_matching_count = 0;
+			data->prev_state = state;
+		} else if (is_enable_func) {
+			data->prev_state = state;
+		} else if (data->prev_state != state) {
+			GRIP_INFO("%s prev %x state %x\n", __func__, data->prev_state, state);
+			data->state_miss_matching_count++;
+			data->prev_state = state;
+		}
+
+		if (data->state_miss_matching_count >= 3) {
+			GRIP_ERR("%s - enter_error_mode with IRQ\n",  __func__);
+			enter_error_mode(data, FAIL_IRQ_MISS_MATCH);
+		} else
+			GRIP_INFO("%s - %d\n", __func__, data->state_miss_matching_count);
+	}
+}
+
+
 static int isg5320a_i2c_write(struct isg5320a_data *data, u8 cmd, u8 *val)
 {
-	int ret;
+	int ret = 0;
 	u8 buf[3];
 	struct i2c_msg msg;
 	int retry = 0;
+
+	if (data->check_abnormal_working == true)
+		return ret;
+
 	buf[0] = cmd;
 	memcpy(buf + sizeof(cmd), val, 2);
 
@@ -227,20 +237,26 @@ static int isg5320a_i2c_write(struct isg5320a_data *data, u8 cmd, u8 *val)
 	while (retry < 3) {
 		ret = i2c_transfer(data->client->adapter, &msg, 1);
 		if (ret == 1)
-			break;
-		pr_err("%s %s: i2c_transfer failed(%d) retry : %d\n", ISG5320A_TAG, __func__, ret, retry);
+			return ret;
+		GRIP_ERR("i2c_transfer failed(%d) retry : %d\n", ret, retry);
 		usleep_range(5000, 5100);
 		retry++;
 	}
+	enter_error_mode(data, FAIL_I2C_READ_3_TIMES);
+
 	return ret;
 }
 
 static int isg5320a_i2c_write_one(struct isg5320a_data *data, u8 cmd, u8 val)
 {
-	int ret;
+	int ret = 0;
 	u8 buf[2];
 	struct i2c_msg msg;
 	int retry = 0;
+
+	if (data->check_abnormal_working == true)
+		return ret;
+
 	buf[0] = cmd;
 	buf[1] = val;
 
@@ -252,18 +268,21 @@ static int isg5320a_i2c_write_one(struct isg5320a_data *data, u8 cmd, u8 val)
 	while (retry < 3) {
 		ret = i2c_transfer(data->client->adapter, &msg, 1);
 		if (ret == 1)
-			break;
-		pr_err("%s %s: i2c_transfer failed(%d) retry : %d\n", ISG5320A_TAG, __func__, ret, retry);
+			return ret;
+		GRIP_ERR("i2c_transfer failed(%d) retry : %d\n", ret, retry);
+		data->i2c_fail_err = true;
 		usleep_range(5000, 5100);
 		retry++;
 	}
+	enter_error_mode(data, FAIL_I2C_READ_3_TIMES);
+
 	return ret;
 }
 
 static int isg5320a_i2c_read(struct isg5320a_data *data, u8 cmd, u8 *val,
 			     int len)
 {
-	int ret;
+	int ret = 0;
 	int retry = 0;
 	struct i2c_msg msgs[2] = {
 		{
@@ -279,15 +298,19 @@ static int isg5320a_i2c_read(struct isg5320a_data *data, u8 cmd, u8 *val,
 			.buf = val,
 		},
 	};
+	if (data->check_abnormal_working == true)
+		return ret;
 
 	while (retry < 3) {
 		ret = i2c_transfer(data->client->adapter, msgs, 2);
 		if (ret == 2)
-			break;
-		pr_err("%s %s: i2c_transfer failed(%d) retry : %d\n", ISG5320A_TAG, __func__, ret, retry);
+			return ret;
+		GRIP_ERR("i2c_transfer failed(%d) retry : %d\n", ret, retry);
+		data->i2c_fail_err = true;
 		usleep_range(5000, 5100);
 		retry++;
 	}
+	enter_error_mode(data, FAIL_I2C_READ_3_TIMES);
 
 	return ret;
 }
@@ -298,14 +321,14 @@ static int isg5320a_reset(struct isg5320a_data *data)
 	int cnt = 0;
 	u8 val;
 
-	pr_info("%s %s\n", ISG5320A_TAG, __func__);
+	GRIP_INFO("\n");
 
 	if (data->initialized == OFF)
 		usleep_range(5000, 5100);
 
 	ret = isg5320a_i2c_read(data, ISG5320A_IRQSRC_REG, &val, 1);
 	if (ret < 0) {
-		pr_err("%s irq to high failed(%d)\n", ISG5320A_TAG, ret);
+		GRIP_ERR("irq to high failed(%d)\n", ret);
 		return ret;
 	}
 
@@ -313,19 +336,19 @@ static int isg5320a_reset(struct isg5320a_data *data)
 		usleep_range(5000, 5100);
 
 	if (cnt >= 10)
-		pr_err("%s wait irq to high failed\n", ISG5320A_TAG);
+		GRIP_ERR("wait irq to high failed\n");
 
 	ret = isg5320a_i2c_write_one(data, ISG5320A_PROTECT_REG,
 				     ISG5320A_PRT_VALUE);
 	if (ret < 0) {
-		pr_err("%s unlock protect failed(%d)\n", ISG5320A_TAG, ret);
+		GRIP_ERR("unlock protect failed(%d)\n", ret);
 		return ret;
 	}
 
 	ret = isg5320a_i2c_write_one(data, ISG5320A_SOFTRESET_REG,
 				     ISG5320A_RST_VALUE);
 	if (ret < 0) {
-		pr_err("%s soft reset failed(%d)\n", ISG5320A_TAG, ret);
+		GRIP_ERR("soft reset failed(%d)\n", ret);
 		return ret;
 	}
 
@@ -336,15 +359,15 @@ static int isg5320a_reset(struct isg5320a_data *data)
 		usleep_range(5000, 5100);
 
 	if (cnt >= 10) {
-		pr_err("%s wait soft reset failed\n", ISG5320A_TAG);
+		GRIP_ERR("wait soft reset failed\n");
 		return -EIO;
 	} else if (cnt != 1) {
-		pr_info("%s wait cnt:%d\n", ISG5320A_TAG, cnt);
+		GRIP_INFO("wait cnt:%d\n", cnt);
 	}
 
 	ret = isg5320a_i2c_read(data, ISG5320A_IRQSRC_REG, &val, 1);
 	if (ret < 0) {
-		pr_err("%s irq to high failed(%d)\n", ISG5320A_TAG, ret);
+		GRIP_ERR("irq to high failed(%d)\n", ret);
 		return ret;
 	}
 
@@ -356,39 +379,42 @@ static void isg5320a_force_calibration(struct isg5320a_data *data,
 				       bool only_bfcal)
 
 {
+	int retry = 3;
 	int ret;
-	u8 buf;
+	u8 calbuf = 0;
 
 	mutex_lock(&data->lock);
+	GRIP_INFO("(%d)\n", only_bfcal ? 1 : 0);
+	while (retry--) {
+		if (!only_bfcal) {
+			isg5320a_i2c_write_one(data, 0x38, 0x80);
+			usleep_range(10000, 10100);
+			isg5320a_i2c_write_one(data, 0x38, 0x00);
+			isg5320a_i2c_write_one(data, 0x19, 0x0A);
+			usleep_range(10000, 10100);
+			isg5320a_i2c_write_one(data, 0xCD, 0xDE);
+			isg5320a_i2c_write_one(data, 0xC9, 0x10);
+			usleep_range(10000, 10100);
+			isg5320a_i2c_write_one(data, 0xCD, 0xDE);
+			isg5320a_i2c_write_one(data, 0xC9, 0x00);
+			usleep_range(10000, 10100);
+			isg5320a_i2c_write_one(data, 0x19, 0x8A);
+			isg5320a_i2c_write_one(data, 0x38, 0xDD);
+			msleep(400);
+		}
 
-	pr_info("%s %s(%d)\n", ISG5320A_TAG, __func__, only_bfcal ? 1 : 0);
+		isg5320a_i2c_write_one(data, ISG5320A_SCANCTRL2_REG, ISG5320A_BFCAL_START);
+		msleep(100);
+		ret = isg5320a_i2c_read(data, ISG5320A_CFCAL_RTN_REG, &calbuf, 1);
+		if (ret < 0)
+			GRIP_INFO("fail to get cal done flag\n");
 
-	if (!only_bfcal) {
-		isg5320a_i2c_write_one(data, 0x38, 0x80);
-		isg5320a_i2c_write_one(data, 0x38, 0x00);
-		isg5320a_i2c_write_one(data, 0x19, 0x0A);
-		usleep_range(10000, 10100);
-		isg5320a_i2c_write_one(data, 0xCD, 0xDE);
-		isg5320a_i2c_write_one(data, 0xC9, 0x10);
-		usleep_range(10000, 10100);
-		isg5320a_i2c_write_one(data, 0xCD, 0xDE);
-		isg5320a_i2c_write_one(data, 0xC9, 0x00);
-		usleep_range(10000, 10100);
-		isg5320a_i2c_write_one(data, 0x19, 0x8A);
-		isg5320a_i2c_write_one(data, 0x38, 0xDD);
-		msleep(400);
+		data->cal_done_flag = calbuf & 1;
+		if (data->cal_done_flag)
+			break;
+		GRIP_INFO("cal_retry %d\n", retry);
 	}
-
-	isg5320a_i2c_write_one(data, ISG5320A_SCANCTRL2_REG, ISG5320A_BFCAL_START);
-	isg5320a_i2c_read(data, ISG5320A_IRQSRC_REG, &buf, 1);
-
 	mutex_unlock(&data->lock);
-
-	ret = isg5320a_i2c_read(data, ISG5320A_CFCAL_RTN_REG, &buf, 1);
-	if (ret < 0)
-		pr_info("%s fail to get Cal_OK\n", ISG5320A_TAG);
-
-	data->cal_done_flag = buf & 1;
 }
 
 static inline unsigned char str2int(unsigned char c)
@@ -404,91 +430,7 @@ static inline unsigned char str2int(unsigned char c)
 
 	return 0;
 }
-#if !IS_ENABLED(CONFIG_SAMSUNG_PRODUCT_SHIP)
-static int isg5320a_setup_reg(struct isg5320a_data *data)
-{
-	int ret;
-	int i;
-	long file_size = 0;
-	uint8_t *file_data;
-	struct file *fp = NULL;
-	loff_t pos;
-	mm_segment_t old_fs = { 0 };
-	u8 addr = 0;
-	u8 val = 0;
 
-	old_fs = get_fs();
-	set_fs(KERNEL_DS);
-
-	fp = filp_open("/sdcard/isg5320a_sub.reg", O_RDONLY, 0);
-	if (IS_ERR(fp)) {
-		pr_err("%s %s - file not exist:%ld\n", ISG5320A_TAG, __func__,
-		       PTR_ERR(fp));
-		set_fs(old_fs);
-		return -1;
-	}
-
-	file_size = fp->f_path.dentry->d_inode->i_size;
-	pr_info("%s %s - size of the file : %ld(bytes)\n", ISG5320A_TAG,
-		__func__, file_size);
-	file_data = vzalloc(file_size);
-	pos = 0;
-	ret = fp->f_op->read(fp, (char __user *)file_data, file_size, &pos);
-	if (ret != file_size) {
-		pr_err("%s %s - failed to read file (ret = %d)\n", ISG5320A_TAG,
-		       __func__, ret);
-		vfree(file_data);
-		filp_close(fp, current->files);
-		set_fs(old_fs);
-		return -1;
-	}
-
-	filp_close(fp, current->files);
-	set_fs(old_fs);
-
-	for (i = 0; i < file_size; i++) {
-		if (file_data[i] == 'W') {
-			if ((i + 6) >= file_size)
-				break;
-			addr = (u8)((str2int(file_data[i + 2]) * 16) +
-				    str2int(file_data[i + 3]));
-			val = (u8)((str2int(file_data[i + 5]) * 16) +
-				   str2int(file_data[i + 6]));
-			ret = isg5320a_i2c_write_one(data, addr, val);
-			if (ret < 0) {
-				pr_info("%s %s - i2c write fail(%d)", ISG5320A_TAG, __func__, ret);
-				return ret;
-			}
-			pr_info("%s W %02X %02X\n", ISG5320A_TAG, addr, val);
-			ret = isg5320a_i2c_read(data, addr, &val, 1);
-			if (ret < 0) {
-				pr_info("%s %s - i2c read fail(%d)", ISG5320A_TAG, __func__, ret);
-				return ret;
-			}
-			pr_info("%s   %02X %02X\n", ISG5320A_TAG, addr, val);
-		} else if (file_data[i] == 'R') {
-			if ((i + 3) >= file_size)
-				break;
-			addr = (u8)((str2int(file_data[i + 2]) * 16) +
-				    str2int(file_data[i + 3]));
-			ret = isg5320a_i2c_read(data, addr, &val, 1);
-			if (ret < 0) {
-				pr_info("%s %s - i2c read fail(%d)", ISG5320A_TAG, __func__, ret);
-				return ret;
-			}
-			pr_info("%s R %02X %02X\n", ISG5320A_TAG, addr, val);
-		}
-	}
-
-	vfree(file_data);
-
-	return 0;
-}
-#else
-static int isg5320a_setup_reg(struct isg5320a_data *data){
-	return -1;
-}
-#endif
 static int isg5320a_get_raw_data(struct isg5320a_data *data, bool log_print)
 {
 	int ret = 0;
@@ -497,13 +439,18 @@ static int isg5320a_get_raw_data(struct isg5320a_data *data, bool log_print)
 	u16 cpbuf;
 	u32 temp;
 
+	if (data->check_abnormal_working == true) {
+		GRIP_ERR("abnormal skip\n");
+		return ret;
+	}
+
 	ret = isg5320a_i2c_read(data, ISG5320A_CFCAL_RTN_REG, &calbuf, 1);
 	if (ret < 0)
-		pr_info("%s fail to get cal done flag\n", ISG5320A_TAG);
+		GRIP_INFO("fail to get cal done flag\n");
 
 	data->cal_done_flag = calbuf & 1;
 	if (!data->cal_done_flag) {
-		pr_info("%s under calibration\n", ISG5320A_TAG);
+		GRIP_INFO("under calibration\n");
 		data->diff = 0;
 		data->cdc = 0;
 		data->base = 0;
@@ -516,7 +463,7 @@ static int isg5320a_get_raw_data(struct isg5320a_data *data, bool log_print)
 	ret = isg5320a_i2c_read(data, ISG5320A_CDC16_T_H_REG, buf, sizeof(buf));
 
 	if (ret < 0) {
-		pr_info("%s fail to get data\n", ISG5320A_TAG);
+		GRIP_INFO("fail to get data\n");
 	} else {
 		temp = ((u32)buf[2] << 8) | (u32)buf[3];
 		if ((temp != 0) && (temp != 0xFFFF) && (temp > 500)) {
@@ -532,7 +479,7 @@ static int isg5320a_get_raw_data(struct isg5320a_data *data, bool log_print)
 		}
 		ret = isg5320a_i2c_read(data, ISG5320A_COARSE_OUT_B_REG, (u8 *)&cpbuf, 2);
 		if (ret < 0)
-			pr_info("%s fail to get capMain\n", ISG5320A_TAG);
+			GRIP_INFO("fail to get capMain\n");
 		else
 			data->fine_coarse = cpbuf;
 	}
@@ -540,14 +487,14 @@ static int isg5320a_get_raw_data(struct isg5320a_data *data, bool log_print)
 	mutex_unlock(&data->lock);
 
 	if (log_print) {
-		pr_info("%s capMain: %d%02d, cdc: %d, baseline:%d, diff:%d, skip_data:%d\n",
-			ISG5320A_TAG, (data->fine_coarse & 0xFF),
+		GRIP_INFO("capMain: %d%02d, cdc: %d, baseline:%d, diff:%d, skip_data:%d\n",
+			(data->fine_coarse & 0xFF),
 			((data->fine_coarse >> 8) & 0x3F), data->cdc, data->base,
 			data->diff, data->skip_data);
 	} else {
 		if (data->debug_cnt >= GRIP_LOG_TIME) {
-			pr_info("%s capMain: %d%02d, cdc: %d, baseline:%d, diff:%d, skip_data:%d\n",
-				ISG5320A_TAG, (data->fine_coarse & 0xFF),
+			GRIP_INFO("capMain: %d%02d, cdc: %d, baseline:%d, diff:%d, skip_data:%d\n",
+				(data->fine_coarse & 0xFF),
 				((data->fine_coarse >> 8) & 0x3F), data->cdc, data->base,
 				data->diff, data->skip_data);
 			data->debug_cnt = 0;
@@ -561,7 +508,7 @@ static int isg5320a_get_raw_data(struct isg5320a_data *data, bool log_print)
 static void force_far_grip(struct isg5320a_data *data)
 {
 	if (data->state == CLOSE) {
-		pr_info("%s %s\n", ISG5320A_TAG, __func__);
+		GRIP_INFO("\n");
 
 		if (data->skip_data == true)
 			return;
@@ -578,7 +525,7 @@ static void report_event_data(struct isg5320a_data *data, u8 intr_msg)
 	int state;
 
 	if (data->skip_data == true) {
-		pr_info("%s - skip grip event\n", ISG5320A_TAG);
+		GRIP_INFO("skip grip event\n");
 		return;
 	}
 
@@ -594,40 +541,41 @@ static void report_event_data(struct isg5320a_data *data, u8 intr_msg)
 
 	if (state == CLOSE) {
 		if (data->state == FAR) {
-			pr_info("%s CLOSE\n", ISG5320A_TAG);
+			GRIP_INFO("CLOSE\n");
 			data->state = CLOSE;
 			data->bfcal_chk_start = true;
 			data->bfcal_chk_ready = false;
 			data->bfcal_chk_count = 0;
 		} else {
-			pr_info("%s still CLOSE\n", ISG5320A_TAG);
+			GRIP_INFO("still CLOSE\n");
 		}
 	} else {
 		if (data->state == CLOSE) {
-			pr_info("%s FAR\n", ISG5320A_TAG);
+			GRIP_INFO("FAR\n");
 			data->state = FAR;
 			data->bfcal_chk_start = false;
 			data->bfcal_chk_ready = false;
 			data->bfcal_chk_count = 0;
 		} else {
-			pr_info("%s already FAR\n", ISG5320A_TAG);
+			GRIP_INFO("already FAR\n");
 		}
 	}
 
 	if (data->state == CLOSE) {
+		input_report_rel(data->input_dev, REL_MISC, 1);
 		if (data->is_unknown_mode == UNKNOWN_ON && data->motion)
 			data->first_working = true;
-		input_report_rel(data->input_dev, REL_MISC, 1);
 	} else {
 		input_report_rel(data->input_dev, REL_MISC, 2);
 		if (data->is_unknown_mode == UNKNOWN_ON && data->motion) {
 			if (data->first_working) {
-				pr_info("%s unknown mode off\n", ISG5320A_TAG);
+				GRIP_INFO("unknown mode off\n");
 				data->is_unknown_mode = UNKNOWN_OFF;
 				data->first_working = false;
 			}
 		}
 	}
+
 	input_report_rel(data->input_dev, REL_X, data->is_unknown_mode);
 	input_sync(data->input_dev);
 }
@@ -647,44 +595,45 @@ static irqreturn_t isg5320a_irq_thread(int irq, void *ptr)
 
 	ret = isg5320a_get_raw_data(data, true);
 	if (ret < 0) {
-		pr_err("%s fail to read state(%d)\n", ISG5320A_TAG, ret);
+		GRIP_ERR("fail to read state(%d)\n", ret);
 		goto irq_end;
 	}
 
 	ret = isg5320a_i2c_read(data, ISG5320A_IRQSRC_REG, &intr_msg, 1);
 	if (ret < 0) {
-		pr_err("%s fail to read state(%d)\n", ISG5320A_TAG, ret);
+		GRIP_ERR("fail to read state(%d)\n", ret);
 		goto irq_end;
 	}
 
 	if (data->intr_debug_size > 0) {
 		buf8 = kzalloc(data->intr_debug_size, GFP_KERNEL);
 		if (buf8) {
-			pr_info("%s Intr_debug1 (0x%02X)\n", ISG5320A_TAG,
+			GRIP_INFO("Intr_debug1 (0x%02X)\n",
 				data->intr_debug_addr);
 			ret = isg5320a_i2c_read(data, data->intr_debug_addr, buf8,
 					  data->intr_debug_size);
 			if (ret < 0) {
-				pr_err("%s fail to read state(%d)\n", ISG5320A_TAG, ret);
+				GRIP_ERR("fail to read state(%d)\n", ret);
 				kfree(buf8);
 				goto irq_end;
 			}
 
 			for (i = 0; i < data->intr_debug_size; i++)
-				pr_info("%s \t%02X\n", ISG5320A_TAG, buf8[i]);
+				GRIP_INFO("\t%02X\n", buf8[i]);
 			kfree(buf8);
 		}
 	}
 
 	ret = isg5320a_i2c_read(data, ISG5320A_IRQSTS_REG, &intr_msg, 1);
 	if (ret < 0) {
-		pr_err("%s fail to read state(%d)\n", ISG5320A_TAG, ret);
+		GRIP_ERR("fail to read state(%d)\n", ret);
 		goto irq_end;
 	}
 
-	pr_info("%s intr msg: 0x%02X\n", ISG5320A_TAG, intr_msg);
+	GRIP_INFO("intr msg: 0x%02X\n", intr_msg);
 
 	report_event_data(data, intr_msg);
+	check_irq_error(data, intr_msg, true, false);
 
 irq_end:
 	__pm_relax(data->grip_ws);
@@ -699,61 +648,94 @@ static void isg5320a_enter_unknown_mode(struct isg5320a_data *data, int type)
 		data->first_working = false;
 		if (data->is_unknown_mode == UNKNOWN_OFF) {
 			data->is_unknown_mode = UNKNOWN_ON;
-			if (!data->skip_data) {
+			input_report_rel(data->input_dev, REL_X, data->is_unknown_mode);
+			if (data->check_abnormal_working == true)
+				input_report_rel(data->input_dev, REL_MISC, -1);
+			input_sync(data->input_dev);
+			GRIP_INFO("UNKNOWN Re-enter\n");
+		} else {
+			GRIP_INFO("already UNKNOWN\n");
+			if (data->check_abnormal_working && data->enable) {
 				input_report_rel(data->input_dev, REL_X, data->is_unknown_mode);
+				input_report_rel(data->input_dev, REL_MISC, -1);
 				input_sync(data->input_dev);
 			}
-			pr_info("%s UNKNOWN Re-enter\n", ISG5320A_TAG);
-		} else {
-			pr_info("%s already UNKNOWN\n", ISG5320A_TAG);
 		}
 		input_report_rel(data->noti_input_dev, REL_X, type);
 		input_sync(data->noti_input_dev);
 	}
 }
+
 static void isg5320a_initialize(struct isg5320a_data *data)
 {
 	int ret;
 	int i;
 	u8 val;
 	u8 buf[2];
-	u8 buf8[2] = {0, 0};
+	u8 buf8[2];
 
-	pr_info("%s %s\n", ISG5320A_TAG, __func__);
+	if (data->check_abnormal_working == true)
+		return;
+
+	GRIP_INFO("\n");
 	mutex_lock(&data->lock);
 	force_far_grip(data);
 
 	ret = isg5320a_i2c_read(data, ISG5320A_IRQSRC_REG, &val, 1);
 	if (ret < 0) {
-		pr_err("%s %s - i2c read fail(%d)\n", ISG5320A_TAG, __func__, ret);
+		GRIP_ERR("i2c read fail(%d)\n", ret);
 		mutex_unlock(&data->lock);
 		return;
 	}
 	ret = isg5320a_i2c_write_one(data, ISG5320A_SCANCTRL1_REG, ISG5320A_SCAN_STOP);
 	if (ret < 0) {
-		pr_err("%s %s - i2c write fail(%d)\n", ISG5320A_TAG, __func__, ret);
+		GRIP_ERR("i2c write fail(%d)\n", ret);
 		mutex_unlock(&data->lock);
 		return;
 	}
 	msleep(30);
 
-	ret = isg5320a_setup_reg(data);
-	if (ret < 0 && data->setup_reg_exist) {
+	if (data->setup_reg_exist) {
 		for (i = 0; i < data->reg_size ; i++) {
 			int index = i * 2;
-			isg5320a_i2c_write_one(data, data->setup_reg[index], data->setup_reg[index + 1]);
-#if defined(CONFIG_SEC_FACTORY) || defined(CONFIG_TEST_FOR_GRIP)  
+			int retry = 3;
+
+			if (data->setup_reg[index] == ISG5320A_IBAS_REG)
+				data->debug_val[0] = data->setup_reg[index + 1];
+			else if (data->setup_reg[index] == ISG5320A_THD_REG)
+				data->debug_val[1] = data->setup_reg[index + 1];
+			else if (data->setup_reg[index] == ISG5320A_TARGET_CDC_REG)
+				data->debug_val[2] = data->setup_reg[index + 1];
+
+			while (retry--) {
+				ret = isg5320a_i2c_write_one(data, data->setup_reg[index],
+					data->setup_reg[index + 1]);
+				if (ret >= 0) {
+					ret  = isg5320a_i2c_read(data, data->setup_reg[index], &val, 1);
+					if (ret >= 0 && val == data->setup_reg[index + 1])
+						break;
+				} else {
+					usleep_range(5000, 510);
+				}
+			}
+
+			if (ret < 0 && retry == 0) {
+				GRIP_ERR("%s setup reg fail\n",  __func__);
+				enter_error_mode(data, FAIL_SETUP_REGISTER);
+				mutex_unlock(&data->lock);
+				return;
+			}
+#if defined(CONFIG_SEC_FACTORY) || defined(CONFIG_TEST_FOR_GRIP)
 			if ((data->setup_reg[index] != setup_reg[i].addr)
-				|| (data->setup_reg[index + 1] != setup_reg[i].val))
-			{
-				pr_info("%s %02X %02X\n", ISG5320A_TAG, data->setup_reg[index],
-					data->setup_reg[index + 1]);				
-				pr_info("%s %02X %02X\n", ISG5320A_TAG, setup_reg[i].addr,
+				|| (data->setup_reg[index + 1] != setup_reg[i].val)) {
+				GRIP_INFO("%02X %02X\n", data->setup_reg[index],
+					data->setup_reg[index + 1]);
+				GRIP_INFO("%02X %02X\n", setup_reg[i].addr,
 					setup_reg[i].val);
 			}
 /*
 			isg5320a_i2c_read(data, data->setup_reg[index], &val, 1);
-			pr_info("%s   %02X %02X\n", ISG5320A_TAG, data->setup_reg[index], val);
+			GRIP_INFO("%02X %02X\n", data->setup_reg[index], val);
 */
 #endif
 		}
@@ -768,20 +750,22 @@ static void isg5320a_initialize(struct isg5320a_data *data)
 
 	ret = isg5320a_i2c_read(data, ISG5320A_DIGITAL_ACC_REG, &val, 1);
 	if (ret < 0)
-		pr_err("%s fail to read DIGITAL ACC(%d)\n", ISG5320A_TAG, ret);
+		GRIP_ERR("fail to read DIGITAL ACC(%d)\n", ret);
 	else
 		data->cfcal_th = ISG5320A_RESET_CONDITION * val / 8;
-	
-	isg5320a_i2c_read(data, ISG5320A_B_PROXCTL3_REG, buf8, sizeof(buf8));
-	data->normal_th = ((u32)buf8[0] << 8) | (u32)buf8[1];
-
 	mutex_unlock(&data->lock);
 	data->initialized = ON;
+
+	isg5320a_i2c_read(data, ISG5320A_B_PROXCTL3_REG, buf8, sizeof(buf8));
+	data->normal_th = ((u32)buf8[0] << 8) | (u32)buf8[1];
 }
 
 static void isg5320a_set_debug_work(struct isg5320a_data *data, bool enable,
 				    unsigned int delay_ms)
 {
+	if (data->check_abnormal_working == true)
+		return;
+
 	if (enable == ON) {
 		data->debug_cnt = 0;
 		schedule_delayed_work(&data->debug_work, msecs_to_jiffies(delay_ms));
@@ -795,17 +779,29 @@ static void isg5320a_set_debug_work(struct isg5320a_data *data, bool enable,
 static void isg5320a_set_enable(struct isg5320a_data *data, int enable)
 {
 	u8 state;
+	u8 buf;
 	int ret = 0;
 
-	pr_info("%s %s\n", ISG5320A_TAG, __func__);
+	GRIP_INFO("\n");
 
 	if (data->enable == enable) {
-		pr_info("%s - already enabled\n", ISG5320A_TAG);
+		GRIP_INFO("already enabled\n");
+		return;
+	}
+
+	if (data->check_abnormal_working == true) {
+		data->enable = enable;
+
+		if (enable == ON) {
+			pr_info("[GRIP_%d] abnormal working\n", data->ic_num);
+			enter_error_mode(data, FAIL_UPDATE_PREV_STATE);
+		}
+
 		return;
 	}
 
 	if (enable == ON) {
-		pr_info("%s %s - enable\n", ISG5320A_TAG, __func__);
+		GRIP_INFO("enable\n");
 
 		data->diff_avg = 0;
 		data->diff_cnt = 0;
@@ -813,7 +809,7 @@ static void isg5320a_set_enable(struct isg5320a_data *data, int enable)
 
 		ret = isg5320a_i2c_read(data, ISG5320A_IRQSTS_REG, &state, 1);
 		if (ret < 0) {
-			pr_err("%s %s - i2c read fail(%d)\n", ISG5320A_TAG, __func__, ret);
+			GRIP_ERR("i2c read fail(%d)\n", ret);
 			return;
 		}
 
@@ -833,22 +829,29 @@ static void isg5320a_set_enable(struct isg5320a_data *data, int enable)
 		}
 		input_sync(data->input_dev);
 
-		isg5320a_i2c_read(data, ISG5320A_IRQSRC_REG, &state, 1);
+		isg5320a_i2c_read(data, ISG5320A_IRQSRC_REG, &buf, 1);
 		isg5320a_i2c_write_one(data, ISG5320A_IRQFUNC_REG, ISG5320A_IRQ_ENABLE);
 
-		enable_irq(data->client->irq);
-		enable_irq_wake(data->client->irq);
+		if (data->is_irq_active == false) {
+			enable_irq(data->client->irq);
+			enable_irq_wake(data->client->irq);
+			data->is_irq_active = true;
+			check_irq_error(data, state, false, true);
+		}
 	} else {
-		pr_info("%s %s - disable\n", ISG5320A_TAG, __func__);
+		GRIP_INFO("disable\n");
 
 		ret = isg5320a_i2c_write_one(data, ISG5320A_IRQFUNC_REG, ISG5320A_IRQ_DISABLE);
 		if (ret < 0) {
-			pr_err("%s %s - i2c write fail(%d)\n", ISG5320A_TAG, __func__, ret);
+			GRIP_ERR("i2c write fail(%d)\n", ret);
 			return;
 		}
 
-		disable_irq(data->client->irq);
-		disable_irq_wake(data->client->irq);
+		if (data->is_irq_active) {
+			disable_irq(data->client->irq);
+			disable_irq_wake(data->client->irq);
+			data->is_irq_active = false;
+		}
 	}
 
 	data->enable = enable;
@@ -861,7 +864,7 @@ static int isg5320a_set_mode(struct isg5320a_data *data, unsigned char mode)
 
 	ret = isg5320a_i2c_read(data, ISG5320A_IRQSRC_REG, &state, 1);
 	if (ret < 0) {
-		pr_err("%s %s - i2c read fail(%d)\n", ISG5320A_TAG, __func__, ret);
+		GRIP_ERR("i2c read fail(%d)\n", ret);
 		return ret;
 	}
 
@@ -875,7 +878,7 @@ static int isg5320a_set_mode(struct isg5320a_data *data, unsigned char mode)
 		isg5320a_force_calibration(data, false);
 	}
 
-	pr_info("%s %s - change the mode : %u\n", ISG5320A_TAG, __func__, mode);
+	GRIP_INFO("change the mode : %u\n", mode);
 
 	return ret;
 }
@@ -883,15 +886,19 @@ static int isg5320a_set_mode(struct isg5320a_data *data, unsigned char mode)
 static ssize_t isg5320a_name_show(struct device *dev,
 				  struct device_attribute *attr, char *buf)
 {
-	pr_info("%s %s%s\n", ISG5320A_TAG, __func__, DEVICE_NAME);
+	struct isg5320a_data *data = dev_get_drvdata(dev);
 
-	return sprintf(buf, "%s\n", DEVICE_NAME);
+	GRIP_INFO("%s\n", isg5320a_device_name[data->ic_num]);
+
+	return sprintf(buf, "%s\n", isg5320a_device_name[data->ic_num]);
 }
 
 static ssize_t isg5320a_vendor_show(struct device *dev,
 				    struct device_attribute *attr, char *buf)
 {
-	pr_info("%s %s%s\n", ISG5320A_TAG, __func__, VENDOR_NAME);
+	struct isg5320a_data *data = dev_get_drvdata(dev);
+
+	GRIP_INFO("%s\n", VENDOR_NAME);
 
 	return sprintf(buf, "%s\n", VENDOR_NAME);
 }
@@ -923,28 +930,26 @@ static ssize_t isg5320a_onoff_store(struct device *dev,
 
 	ret = kstrtou8(buf, 2, &val);
 	if (ret) {
-		pr_err("%s invalid argument\n", ISG5320A_TAG);
+		GRIP_ERR("invalid argument\n");
 		return ret;
 	}
 
-
 	if (val == 0) {
 		data->skip_data = true;
-		data->is_unknown_mode = UNKNOWN_OFF;
-		data->first_working = false;
-		data->motion = 1;
 		if (data->enable == ON) {
 			data->state = FAR;
 			input_report_rel(data->input_dev, REL_MISC, 2);
-			input_report_rel(data->input_dev, REL_X, data->is_unknown_mode);
+			input_report_rel(data->input_dev, REL_X, UNKNOWN_OFF);
 			input_sync(data->input_dev);
 		}
+		data->motion = 1;
+		data->is_unknown_mode = UNKNOWN_OFF;
+		data->first_working = false;
 	} else {
 		data->skip_data = false;
-		isg5320a_enter_unknown_mode(data, TYPE_FORCE);
 	}
 
-	pr_info("%s %d\n", ISG5320A_TAG, (int)val);
+	GRIP_INFO("%d\n", (int)val);
 
 	return count;
 }
@@ -961,19 +966,40 @@ static ssize_t isg5320a_sw_reset_show(struct device *dev,
 				      struct device_attribute *attr, char *buf)
 {
 	struct isg5320a_data *data = dev_get_drvdata(dev);
+	u8 debug_buf[3];
 
-	pr_info("%s %s\n", ISG5320A_TAG, __func__);
+	if (data->check_abnormal_working == true)
+		return sprintf(buf, "-1\n");
+
+	GRIP_INFO("\n");
 
 	cancel_delayed_work_sync(&data->cal_work);
+
+	//for check if registers need recovery
+	isg5320a_i2c_read(data, ISG5320A_IBAS_REG, &debug_buf[0], sizeof(debug_buf[0]));
+	isg5320a_i2c_read(data, ISG5320A_THD_REG, &debug_buf[1], sizeof(debug_buf[1]));
+	isg5320a_i2c_read(data, ISG5320A_TARGET_CDC_REG, &debug_buf[2], sizeof(debug_buf[2]));
+
+	if (debug_buf[0] != data->debug_val[0] || debug_buf[1] != data->debug_val[1] || debug_buf[2] != data->debug_val[2]) {
+		GRIP_ERR("sw_reset initial");
+		isg5320a_reset(data);
+		isg5320a_set_mode(data, ISG5320A_MODE_SLEEP);
+		isg5320a_initialize(data);
+		isg5320a_set_mode(data, ISG5320A_MODE_NORMAL);
+		data->reg_err = true;
+	} else {
 #if defined(CONFIG_SENSORS_ISG5320A_USE_BFCAL)
-	isg5320a_force_calibration(data, true);
+		isg5320a_force_calibration(data, true);
 #else
-	isg5320a_force_calibration(data, false);
+		isg5320a_force_calibration(data, false);
 #endif
-	msleep(300);
+	}
 	isg5320a_get_raw_data(data, true);
 
 	schedule_delayed_work(&data->cal_work, msecs_to_jiffies(1000));
+
+	if (!data->cal_done_flag)
+		return sprintf(buf, "-1\n");
 
 	return sprintf(buf, "%d\n", 0);
 }
@@ -988,12 +1014,11 @@ static ssize_t isg5320a_normal_threshold_store(struct device *dev,
 	sscanf(buf, "%d", &val);
 
 	if (val < 0) {
-		pr_err("%s invalid argument\n", ISG5320A_TAG);
+		GRIP_ERR("invalid argument\n");
 		return size;
 	}
 
-	pr_info("%s change threshold(%d->%d)\n", ISG5320A_TAG, data->normal_th,
-		val);
+	GRIP_INFO("change threshold(%d->%d)\n", data->normal_th, val);
 
 	data->normal_th = val;
 
@@ -1112,12 +1137,11 @@ static ssize_t isg5320a_enable_store(struct device *dev,
 
 	ret = kstrtou8(buf, 2, &enable);
 	if (ret) {
-		pr_err("%s invalid argument\n", ISG5320A_TAG);
+		GRIP_ERR("invalid argument\n");
 		return size;
 	}
 
-	pr_info("%s new_value=%d old_value=%d\n", ISG5320A_TAG, (int)enable,
-		pre_enable);
+	GRIP_INFO("new_value=%d old_value=%d\n", (int)enable, pre_enable);
 
 	if (pre_enable == enable)
 		return size;
@@ -1248,7 +1272,7 @@ static ssize_t isg5320a_irq_count_show(struct device *dev,
 		max_diff_val = data->max_normal_diff;
 	}
 
-	pr_info("%s %s - called\n", ISG5320A_TAG, __func__);
+	GRIP_INFO("called\n");
 
 	return snprintf(buf, PAGE_SIZE, "%d,%d,%d\n", ret, data->irq_count,
 			max_diff_val);
@@ -1264,7 +1288,7 @@ static ssize_t isg5320a_irq_count_store(struct device *dev,
 
 	ret = kstrtou8(buf, 10, &onoff);
 	if (ret < 0) {
-		pr_err("%s invalid argument\n", ISG5320A_TAG);
+		GRIP_ERR("invalid argument\n");
 		return count;
 	}
 
@@ -1278,12 +1302,12 @@ static ssize_t isg5320a_irq_count_store(struct device *dev,
 		data->max_diff = 0;
 		data->max_normal_diff = 0;
 	} else {
-		pr_err("%s invalid value %d\n", ISG5320A_TAG, onoff);
+		GRIP_ERR("invalid value %d\n", onoff);
 	}
 
 	mutex_unlock(&data->lock);
 
-	pr_info("%s %s - %d\n", ISG5320A_TAG, __func__, onoff);
+	GRIP_INFO("%d\n", onoff);
 
 	return count;
 }
@@ -1308,20 +1332,20 @@ static ssize_t isg5320a_motion_store(struct device *dev,
 
 	ret = kstrtoint(buf, 10, &val);
 	if (ret) {
-		pr_info("%s %s - Invalid Argument\n", ISG5320A_TAG, __func__);
+		GRIP_ERR("Invalid Argument\n");
 		return ret;
 	}
 
 	if (val == 0) {
-		pr_info("%s %s - motion event off\n", ISG5320A_TAG, __func__);
+		GRIP_INFO("motion event off\n");
 		data->motion = val;
 	} else if (val == 1) {
-		pr_info("%s %s - motion event\n", ISG5320A_TAG, __func__);
+		GRIP_INFO("motion event\n");
 		data->motion = val;
 	} else {
-		pr_info("%s %s - Invalid Argument : %u\n", ISG5320A_TAG, __func__, val);
+		GRIP_INFO("Invalid Argument : %u\n", val);
 	}
-	pr_info("%s %s - %u\n", ISG5320A_TAG, __func__, val);
+	GRIP_INFO("%u\n", val);
 	return count;
 }
 
@@ -1343,7 +1367,7 @@ static ssize_t isg5320a_unknown_state_store(struct device *dev,
 
 	ret = kstrtoint(buf, 10, &val);
 	if (ret) {
-		pr_info("%s %s - Invalid Argument\n", ISG5320A_TAG, __func__);
+		GRIP_INFO("Invalid Argument\n");
 		return ret;
 	}
 
@@ -1352,47 +1376,10 @@ static ssize_t isg5320a_unknown_state_store(struct device *dev,
 	else if (val == 0)
 		data->is_unknown_mode = UNKNOWN_OFF;
 	else
-		pr_info("%s %s - Invalid Argument(%d)\n", ISG5320A_TAG, __func__, val);
+		GRIP_INFO("Invalid Argument(%d)\n", val);
 
-	pr_info("%s %s - %u\n", ISG5320A_TAG, __func__, val);
+	GRIP_INFO("%u\n", val);
 	return count;
-}
-
-static ssize_t isg5320a_noti_enable_store(struct device *dev,
-				     struct device_attribute *attr, const char *buf, size_t size)
-{
-	int ret;
-	u8 enable;
-	struct isg5320a_data *data = dev_get_drvdata(dev);
-
-	ret = kstrtou8(buf, 2, &enable);
-	if (ret) {
-		pr_err("%s invalid argument\n", ISG5320A_TAG);
-		return size;
-	}
-
-	pr_info("%s %s - noti_enable=%d\n", ISG5320A_TAG, __func__, (int)enable);
-
-	data->noti_enable = enable;
-
-    if (data->noti_enable)
-		isg5320a_enter_unknown_mode(data, TYPE_BOOT);
-    else {
-		data->motion = 1;
-		data->first_working = false;
-		data->is_unknown_mode = UNKNOWN_OFF;
-    }
-
-	return size;
-}
-
-static ssize_t isg5320a_noti_enable_show(struct device *dev,
-				    struct device_attribute *attr, char *buf)
-{
-	struct isg5320a_data *data = dev_get_drvdata(dev);
-
-	pr_info("%s %s - noti_enable = %d\n", ISG5320A_TAG, __func__, data->noti_enable);
-	return sprintf(buf, "%d\n", data->noti_enable);
 }
 
 #if !IS_ENABLED(CONFIG_SAMSUNG_PRODUCT_SHIP)
@@ -1408,7 +1395,7 @@ static ssize_t isg5320a_debug_raw_data_show(struct device *dev,
 	ret = isg5320a_i2c_read(data, ISG5320A_CDC16_A_H_REG, buff, sizeof(buff));
 	mutex_unlock(&data->lock);
 	if (ret < 0) {
-		pr_info("%s fail to get data\n", ISG5320A_TAG);
+		GRIP_INFO("fail to get data\n");
 	} else {
 		temp = ((u32)buff[0] << 8) | (u32)buff[1];
 		if ((temp != 0) && (temp != 0xFFFF))
@@ -1487,21 +1474,27 @@ static ssize_t isg5320a_direct_store(struct device *dev,
 	direct->addr = tmp1;
 	direct->val = tmp2;
 
-	pr_info("%s direct cmd: %c, addr: %x, val: %x\n", ISG5320A_TAG, direct->cmd,
+	GRIP_INFO("direct cmd: %c, addr: %x, val: %x\n", direct->cmd,
 		direct->addr, direct->val);
 
 	if ((direct->cmd != DIRECT_CMD_WRITE) && (direct->cmd != DIRECT_CMD_READ)) {
-		pr_err("%s direct cmd is not correct!\n", ISG5320A_TAG);
+		GRIP_ERR("direct cmd is not correct!\n");
 		return size;
 	}
 
 	if (direct->cmd == DIRECT_CMD_WRITE) {
+		if (direct->addr == ISG5320A_IBAS_REG)
+			data->debug_val[0] = direct->val;
+		else if (direct->addr == ISG5320A_THD_REG)
+			data->debug_val[1] = direct->val;
+		else if (direct->addr == ISG5320A_TARGET_CDC_REG)
+			data->debug_val[2] = direct->val;
+
 		ret = isg5320a_i2c_write_one(data, direct->addr, direct->val);
 		if (ret < 0)
-			pr_err("%s direct write fail\n", ISG5320A_TAG);
+			GRIP_ERR("direct write fail\n");
 		else
-			pr_info("%s direct write addr: %x, val: %x\n", ISG5320A_TAG,
-				direct->addr, direct->val);
+			GRIP_INFO("direct write addr: %x, val: %x\n", direct->addr, direct->val);
 	}
 
 	return size;
@@ -1515,7 +1508,7 @@ static ssize_t isg5320a_direct_show(struct device *dev,
 	int len;
 	u8 addr;
 	const int msg_len = 256;
-	char msg[msg_len];
+	char msg[256]; //msg_len
 	struct isg5320a_data *data = dev_get_drvdata(dev);
 	direct_info *direct = (direct_info *)&data->direct;
 	u8 buf8[DIRECT_BUF_COUNT] = {0,};
@@ -1528,7 +1521,8 @@ static ssize_t isg5320a_direct_show(struct device *dev,
 	addr = direct->addr;
 
 	while (len > 0) {
-		if (len < max_len) max_len = len;
+		if (len < max_len)
+			max_len = len;
 
 		ret = isg5320a_i2c_read(data, addr, buf8, max_len);
 		if (ret < 0) {
@@ -1560,7 +1554,7 @@ static ssize_t isg5320a_intr_debug_store(struct device *dev,
 
 	data->intr_debug_addr = tmp1;
 
-	pr_info("%s intr debug addr: 0x%x, count: %d\n", ISG5320A_TAG,
+	GRIP_INFO("intr debug addr: 0x%x, count: %d\n",
 		data->intr_debug_addr, data->intr_debug_size);
 
 	return size;
@@ -1571,7 +1565,7 @@ static ssize_t isg5320a_intr_debug_show(struct device *dev,
 {
 	struct isg5320a_data *data = dev_get_drvdata(dev);
 
-	pr_info("%s intr debug addr: 0x%x, count: %d\n", ISG5320A_TAG,
+	GRIP_INFO("intr debug addr: 0x%x, count: %d\n",
 		data->intr_debug_addr, data->intr_debug_size);
 
 	return sprintf(buf, "intr debug addr: 0x%x, count: %d\n",
@@ -1587,10 +1581,10 @@ static ssize_t isg5320a_cp_show(struct device *dev,
 
 	ret = isg5320a_i2c_read(data, ISG5320A_COARSE_B_REG, (u8 *)&buff, 2);
 	if (ret < 0) {
-		pr_info("%s fail to get cp\n", ISG5320A_TAG);
+		GRIP_INFO("fail to get cp\n");
 	} else {
 		data->fine_coarse = buff;
-		pr_info("%s coarse B:%04X\n", ISG5320A_TAG, data->fine_coarse);
+		GRIP_INFO("coarse B:%04X\n", data->fine_coarse);
 	}
 
 	return sprintf(buf, "%d%02d,0\n", (data->fine_coarse & 0xFF),
@@ -1607,10 +1601,10 @@ static ssize_t isg5320a_scan_int_show(struct device *dev,
 
 	ret = isg5320a_i2c_write_one(data, ISG5320A_IRQCON_REG, SCAN_INT);
 	if (ret < 0) {
-		pr_err("%s fail to set scan done int\n", ISG5320A_TAG);
+		GRIP_ERR("fail to set scan done int\n");
 		return sprintf(buf, "FAIL\n");
 	} else {
-		pr_info("%s set scan done int\n", ISG5320A_TAG);
+		GRIP_INFO("set scan done int\n");
 		return sprintf(buf, "OK\n");
 	}
 }
@@ -1623,10 +1617,10 @@ static ssize_t isg5320a_far_close_int_show(struct device *dev,
 
 	ret = isg5320a_i2c_write_one(data, ISG5320A_IRQCON_REG, FAR_CLOSE_INT);
 	if (ret < 0) {
-		pr_err("%s fail to set normal int\n", ISG5320A_TAG);
+		GRIP_ERR("fail to set normal int\n");
 		return sprintf(buf, "FAIL\n");
 	} else {
-		pr_info("%s set normal int\n", ISG5320A_TAG);
+		GRIP_INFO("set normal int\n");
 		return sprintf(buf, "OK\n");
 	}
 }
@@ -1653,8 +1647,106 @@ static ssize_t isg5320a_cml_show(struct device *dev,
 
 	return snprintf(buf, PAGE_SIZE, "%d\n", (buff & 0x07));
 }
+
+static ssize_t isg5320a_init_freq_test_show(struct device *dev,
+					   struct device_attribute *attr, char *buf)
+{
+	struct isg5320a_data *data = dev_get_drvdata(dev);
+
+	data->freq_step = 1;
+	data->freq_value = 0;
+
+	return sprintf(buf, "OK\n");
+}
+
+static ssize_t isg5320a_change_freq_step_show(struct device *dev,
+					   struct device_attribute *attr, char *buf)
+{
+	struct isg5320a_data *data = dev_get_drvdata(dev);
+
+	data->freq_step++;
+
+	if (data->freq_step > ISG5320A_MAX_FREQ_STEP)
+		data->freq_step = 1;
+
+	return sprintf(buf, "%d\n", data->freq_step);
+}
+
+static ssize_t isg5320a_change_freq_value_show(struct device *dev,
+					   struct device_attribute *attr, char *buf)
+{
+	struct isg5320a_data *data = dev_get_drvdata(dev);
+
+	data->freq_value += data->freq_step;
+
+	return sprintf(buf, "%d\n", data->freq_value);
+}
+
+static ssize_t isg5320a_change_freq_show(struct device *dev,
+					   struct device_attribute *attr, char *buf)
+{
+	struct isg5320a_data *data = dev_get_drvdata(dev);
+
+	mutex_lock(&data->lock);
+	isg5320a_i2c_write_one(data, 0x38, 0x00);
+	isg5320a_i2c_write_one(data, 0x19, 0x0A);
+	usleep_range(10000, 11000);
+
+	isg5320a_i2c_write_one(data, ISG5320A_NUM_OF_CLK, data->freq_value);
+
+	isg5320a_i2c_write_one(data, 0xCD, 0xDE);
+	isg5320a_i2c_write_one(data, 0xC9, 0x10);
+	usleep_range(10000, 11000);
+
+	isg5320a_i2c_write_one(data, 0xCD, 0xDE);
+	isg5320a_i2c_write_one(data, 0xC9, 0x00);
+	usleep_range(10000, 11000);
+
+	isg5320a_i2c_write_one(data, 0x19, 0x8A);
+	isg5320a_i2c_write_one(data, 0x38, 0xDD);
+	msleep(500);
+
+	isg5320a_i2c_write_one(data, ISG5320A_SCANCTRL2_REG, ISG5320A_BFCAL_START);
+	msleep(100);
+
+	mutex_unlock(&data->lock);
+
+	return sprintf(buf, "%d\n", 0);
+}
 #endif
-	   
+
+static ssize_t isg5320a_noti_enable_store(struct device *dev,
+				     struct device_attribute *attr, const char *buf, size_t size)
+{
+	int ret;
+	u8 enable;
+	struct isg5320a_data *data = dev_get_drvdata(dev);
+
+	ret = kstrtou8(buf, 2, &enable);
+	if (ret) {
+		GRIP_ERR("invalid argument\n");
+		return size;
+	}
+
+	GRIP_INFO("new_value=%d\n", (int)enable);
+
+	data->noti_enable = enable;
+
+	if (data->noti_enable)
+		isg5320a_enter_unknown_mode(data, TYPE_BOOT);
+
+	return size;
+}
+
+static ssize_t isg5320a_noti_enable_show(struct device *dev,
+				    struct device_attribute *attr, char *buf)
+{
+	struct isg5320a_data *data = dev_get_drvdata(dev);
+
+	GRIP_INFO("noti_enable = %d\n", data->noti_enable);
+	return sprintf(buf, "%d\n", data->noti_enable);
+}
+
 static DEVICE_ATTR(name, S_IRUGO, isg5320a_name_show, NULL);
 static DEVICE_ATTR(vendor, S_IRUGO, isg5320a_vendor_show, NULL);
 static DEVICE_ATTR(mode, S_IRUGO, isg5320a_mode_show, NULL);
@@ -1681,9 +1773,9 @@ static DEVICE_ATTR(temp_enable, S_IRUGO, isg5320a_temp_enable_show, NULL);
 static DEVICE_ATTR(irq_count, S_IRUGO | S_IWUSR | S_IWGRP,
 		   isg5320a_irq_count_show, isg5320a_irq_count_store);
 static DEVICE_ATTR(motion, 0664, isg5320a_motion_show, isg5320a_motion_store);
-static DEVICE_ATTR(unknown_state, 0664, isg5320a_unknown_state_show, isg5320a_unknown_state_store);
-static DEVICE_ATTR(noti_enable, S_IRUGO | S_IWUSR | S_IWGRP,
-		   isg5320a_noti_enable_show, isg5320a_noti_enable_store);
+static DEVICE_ATTR(unknown_state, 0664,
+	isg5320a_unknown_state_show, isg5320a_unknown_state_store);
+static DEVICE_ATTR(noti_enable, 0664, isg5320a_noti_enable_show, isg5320a_noti_enable_store);
 #if !IS_ENABLED(CONFIG_SAMSUNG_PRODUCT_SHIP)
 static DEVICE_ATTR(debug_raw_data, S_IRUGO, isg5320a_debug_raw_data_show, NULL);
 static DEVICE_ATTR(debug_data, S_IRUGO, isg5320a_debug_data_show, NULL);
@@ -1697,6 +1789,12 @@ static DEVICE_ATTR(scan_int, S_IRUGO, isg5320a_scan_int_show, NULL);
 static DEVICE_ATTR(far_close_int, S_IRUGO, isg5320a_far_close_int_show, NULL);
 static DEVICE_ATTR(toggle_enable, S_IRUGO, isg5320a_toggle_enable_show, NULL);
 static DEVICE_ATTR(cml, S_IRUGO, isg5320a_cml_show, NULL);
+static DEVICE_ATTR(init_freq_test, S_IRUGO, isg5320a_init_freq_test_show, NULL);
+static DEVICE_ATTR(change_freq_step, S_IRUGO, isg5320a_change_freq_step_show,
+		NULL);
+static DEVICE_ATTR(change_freq_value, S_IRUGO, isg5320a_change_freq_value_show,
+		NULL);
+static DEVICE_ATTR(change_freq, S_IRUGO, isg5320a_change_freq_show, NULL);
 #endif
 
 static struct device_attribute *sensor_attrs[] = {
@@ -1736,6 +1834,10 @@ static struct device_attribute *sensor_attrs[] = {
 	&dev_attr_far_close_int,
 	&dev_attr_toggle_enable,
 	&dev_attr_cml,
+	&dev_attr_init_freq_test,
+	&dev_attr_change_freq_step,
+	&dev_attr_change_freq_value,
+	&dev_attr_change_freq,
 #endif
 	NULL,
 };
@@ -1783,15 +1885,18 @@ static void bfcal_work_func(struct work_struct *work)
 
 static void isg5320a_check_first_working(struct isg5320a_data *data)
 {
-	if (data->normal_th < data->diff) {
-		if (!data->first_working) {
-			data->first_working = true;
-			pr_info("%s first working detected %d\n", ISG5320A_TAG, data->diff);
-		}
-	} else {
-		if (data->first_working) {
-			data->is_unknown_mode = UNKNOWN_OFF;
-			pr_info("%s Release detected %d, unknown mode off\n", ISG5320A_TAG, data->diff);
+	if (data->noti_enable && data->motion) {
+		if (data->normal_th < data->diff) {
+			if (!data->first_working) {
+				data->first_working = true;
+				GRIP_INFO("first working detected %d\n", data->diff);
+			}
+		} else {
+			if (data->first_working &&
+				(data->is_unknown_mode == UNKNOWN_ON)) {
+				data->is_unknown_mode = UNKNOWN_OFF;
+				GRIP_INFO("Release detected %d, unknown mode off\n", data->diff);
+			}
 		}
 	}
 }
@@ -1803,19 +1908,38 @@ static void cal_work_func(struct work_struct *work)
 	struct isg5320a_data *data = container_of(delayed_work,
 						  struct isg5320a_data, cal_work);
 	bool force_cal = false;
+	u8 buf[3];
+
+	if (data->check_abnormal_working == true)
+		return;
 
 	isg5320a_get_raw_data(data, false);
-	if (data->is_unknown_mode == UNKNOWN_ON && data->motion && data->noti_enable)
+	if (data->is_unknown_mode == UNKNOWN_ON && data->motion)
 		isg5320a_check_first_working(data);
 	// check cfcal
 	if ((data->cdc < data->cfcal_th) || !data->cal_done_flag || data->cdc_ret_flag) {
-		pr_info("%s cdc : %d, cfcal_th %d, cal_ok = %d cdc_fail = %d\n", ISG5320A_TAG, data->cdc,
-			data->cfcal_th, data->cal_done_flag, data->cdc_ret_flag);
+		//for check if registers need recovery
+		isg5320a_i2c_read(data, ISG5320A_IBAS_REG, &buf[0], sizeof(buf[0]));
+		isg5320a_i2c_read(data, ISG5320A_THD_REG, &buf[1], sizeof(buf[1]));
+		isg5320a_i2c_read(data, ISG5320A_TARGET_CDC_REG, &buf[2], sizeof(buf[2]));
+
+		if (buf[0] != data->debug_val[0] || buf[1] != data->debug_val[1] || buf[2] != data->debug_val[2]) {
+			GRIP_ERR("reg check fail - reg[0] : %d %d, reg[1] : %d %d, reg[2] : %d %d\n",
+				buf[0], data->debug_val[0], buf[1], data->debug_val[1], buf[2], data->debug_val[2]);
+
+			isg5320a_reset(data);
+			isg5320a_set_mode(data, ISG5320A_MODE_SLEEP);
+			isg5320a_initialize(data);
+			isg5320a_set_mode(data, ISG5320A_MODE_NORMAL);
+			data->reg_err = true;
+		}
+
+		GRIP_INFO("cdc : %d, cfcal_th %d, cal_ok = %d cdc_fail = %d setup_parse_check = %d i2c_err = %d, reg_err = %d\n", data->cdc,
+			data->cfcal_th, data->cal_done_flag, data->cdc_ret_flag, data->setup_reg_exist, data->i2c_fail_err, data->reg_err);
 		isg5320a_force_calibration(data, false);
 		isg5320a_enter_unknown_mode(data, TYPE_FORCE);
 		force_cal = true;
 	}
-
 #if 0
 	// check bfcal
 	if (data->bfcal_chk_start) {
@@ -1845,7 +1969,6 @@ static void cal_work_func(struct work_struct *work)
 		}
 	}
 #endif
-
 	if (force_cal)
 		schedule_delayed_work(&data->cal_work, msecs_to_jiffies(1000));
 	else
@@ -1855,59 +1978,20 @@ static void cal_work_func(struct work_struct *work)
 static void debug_work_func(struct work_struct *work)
 {
 	int ret;
+	u8 irq_state;
+
 	struct delayed_work *delayed_work = to_delayed_work(work);
 	struct isg5320a_data *data = container_of(delayed_work,
 						  struct isg5320a_data, debug_work);
 
-#if defined(CONFIG_SENSORS_HALL) || IS_ENABLED(CONFIG_INPUT_HALL_IC)
-	if (data->hallic_detect) {
-		ret = check_hallic_state(HALLIC_PATH, data->hall_ic);
-		if (ret < 0)
-			pr_err("%s hallic detect fail = %d\n", ISG5320A_TAG, ret);
+	if (data->check_abnormal_working == true)
+		return;
 
-		if (strcmp(data->hall_ic, "CLOSE") == 0) {
-			if (data->hall_flag) {
-				pr_info("%s hall IC is closed\n", ISG5320A_TAG);
-				schedule_work(&data->bfcal_work);
-				isg5320a_enter_unknown_mode(data, TYPE_HALL);
-				data->hall_flag = 0;
-			}
-		} else {
-			if (!data->hall_flag) {
-				pr_info("%s hall IC is opened\n", ISG5320A_TAG);
-				isg5320a_enter_unknown_mode(data, TYPE_HALL);
-				data->hall_flag = 1;
-			}
-		}
-	}
-#endif
-#if defined(CONFIG_CERTIFY_HALL) || defined(CONFIG_FLIP_COVER_DETECTOR_FACTORY) || defined(CONFIG_SENSORS_FLIP_COVER_DETECTOR)
-	if (data->hallic_cert_detect) {
-		ret = check_hallic_state(HALLIC_CERT_PATH, data->hall_ic);
-		if (ret < 0)
-			pr_err("%s Cert hall IC detect fail = %d\n", ISG5320A_TAG, ret);
-
-		if (strcmp(data->hall_ic, "CLOSE") == 0) {
-			if (data->hall_cert_flag) {
-				pr_info("%s Cert hall IC is closed\n", ISG5320A_TAG);
-				schedule_work(&data->bfcal_work);
-				isg5320a_enter_unknown_mode(data, TYPE_HALL);
-				data->hall_cert_flag = 0;
-			}
-		} else {
-			if (!data->hall_cert_flag) {
-				pr_info("%s Cert hall IC is opened\n", ISG5320A_TAG);
-				isg5320a_enter_unknown_mode(data, TYPE_HALL);
-				data->hall_cert_flag = 1;
-			}
-		}
-	}
-#endif
 	if (data->enable == ON) {
 		if (data->abnormal_mode) {
 			ret = isg5320a_get_raw_data(data, true);
 			if (ret < 0) {
-				pr_err("%s fail to read state(%d)\n", ISG5320A_TAG, ret);
+				GRIP_ERR("fail to read state(%d)\n", ret);
 				return;
 			}
 			if (data->max_normal_diff < data->diff)
@@ -1915,163 +1999,125 @@ static void debug_work_func(struct work_struct *work)
 		}
 	}
 
-	schedule_delayed_work(&data->debug_work, msecs_to_jiffies(2000));
-}
-
-#if IS_ENABLED(CONFIG_VBUS_NOTIFIER)
-static int isg5320a_cpuidle_vbus_notifier(struct notifier_block *nb,
-				unsigned long action, void *vbus_data)
-{
-	vbus_status_t vbus_type = *(vbus_status_t *) vbus_data;
-	struct isg5320a_data *data = container_of(nb, struct isg5320a_data, vbus_nb);
-	static int vbus_pre_attach;
-
-	if (vbus_pre_attach == vbus_type)
-		return 0;
-
-	switch (vbus_type) {
-	case STATUS_VBUS_HIGH:
-		if (data->initialized == ON) {
-			schedule_work(&data->bfcal_work);
-			isg5320a_enter_unknown_mode(data, TYPE_USB);
-		}
-		pr_info("%s TA/USB is inserted\n", ISG5320A_TAG);
-		break;
-	case STATUS_VBUS_LOW:
-		if (data->initialized == ON) {
-			schedule_work(&data->bfcal_work);
-			isg5320a_enter_unknown_mode(data, TYPE_USB);
-		}
-		pr_info("%s TA/USB is removed\n", ISG5320A_TAG);
-		break;
-	default:
-		pr_info("%s not initialized\n", ISG5320A_TAG);
-		break;
+	if (data->enable == ON) {
+		isg5320a_i2c_read(data, ISG5320A_IRQSTS_REG, &irq_state, 1);
+		GRIP_INFO("debug_work : irq_state %x\n", irq_state);
+		check_irq_error(data, irq_state, false, false);
 	}
 
-	vbus_pre_attach = vbus_type;
+	schedule_delayed_work(&data->debug_work, msecs_to_jiffies(5000));
+}
+
+#if IS_ENABLED(CONFIG_PDIC_NOTIFIER) && IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
+static int isg5320a_pdic_handle_notification(struct notifier_block *nb,
+					   unsigned long action, void *pdic_data)
+{
+	PD_NOTI_ATTACH_TYPEDEF usb_event = *(PD_NOTI_ATTACH_TYPEDEF *) pdic_data;
+	struct isg5320a_data *data = container_of(nb, struct isg5320a_data, pdic_nb);
+
+	GRIP_INFO("src %d id %d attach %d\n", usb_event.src, usb_event.id, usb_event.attach);
+	if (!(usb_event.id == PDIC_NOTIFY_ID_ATTACH || usb_event.id == PDIC_NOTIFY_ID_OTG))
+		return 0;
+
+	if (data->pre_attach == usb_event.attach)
+		return 0;
+
+	if (data->initialized == ON) {
+		if ((usb_event.attach == 0) || (usb_event.attach == 1)) {
+			GRIP_INFO("accept attach = %d\n", (int)usb_event.attach);
+			isg5320a_enter_unknown_mode(data, TYPE_USB);
+			schedule_work(&data->cfcal_work);
+		}
+	}
+
+	if (usb_event.rprd == PDIC_NOTIFY_HOST) {
+		data->pre_otg_attach = usb_event.rprd;
+		GRIP_INFO("otg attach");
+	} else if (usb_event.id == PDIC_NOTIFY_ID_OTG) {
+		data->pre_otg_attach = usb_event.attach;
+		GRIP_INFO("otg attach");
+	} else if (data->pre_otg_attach) {
+		data->pre_otg_attach = 0;
+		GRIP_INFO("otg detach");
+	}
+	data->pre_attach = usb_event.attach;
+
 	return 0;
 }
 #endif
 
-#if 0
-#if (IS_ENABLED(CONFIG_CCIC_NOTIFIER) || IS_ENABLED(CONFIG_PDIC_NOTIFIER)) && IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
-static int isg5320a_ccic_handle_notification(struct notifier_block *nb,
-					     unsigned long action, void *data)
+#if IS_ENABLED(CONFIG_HALL_NOTIFIER)
+static int isg5320a_hall_notifier(struct notifier_block *nb,
+				unsigned long action, void *hall_data)
 {
-#if IS_ENABLED(CONFIG_PDIC_NOTIFIER)
-	PD_NOTI_USB_STATUS_TYPEDEF usb_status = *(PD_NOTI_USB_STATUS_TYPEDEF *)data;
-#else
-	CC_NOTI_USB_STATUS_TYPEDEF usb_status = *(CC_NOTI_USB_STATUS_TYPEDEF *)data;
-#endif
-	struct isg5320a_data *pdata = container_of(nb, struct isg5320a_data,
-						   cpuidle_ccic_nb);
-	static int pre_attach;
+	struct hall_notifier_context *hall_notifier;
+	struct isg5320a_data *data =
+			container_of(nb, struct isg5320a_data, hall_nb);
+	hall_notifier = hall_data;
 
-	if (pre_attach == usb_status.attach)
-		return 0;
-	/*
-	 * USB_STATUS_NOTIFY_DETACH = 0,
-	 * USB_STATUS_NOTIFY_ATTACH_DFP = 1, // Host
-	 * USB_STATUS_NOTIFY_ATTACH_UFP = 2, // Device
-	 * USB_STATUS_NOTIFY_ATTACH_DRP = 3, // Dual role
-	 */
-
-	if (pdata->initialized == ON) {
-		switch (usb_status.drp) {
-		case USB_STATUS_NOTIFY_ATTACH_UFP:
-		case USB_STATUS_NOTIFY_ATTACH_DFP:
-		case USB_STATUS_NOTIFY_DETACH:
-			pr_info("%s - drp = %d attat = %d\n", ISG5320A_TAG, usb_status.drp,
-				usb_status.attach);
-			isg5320a_force_calibration(pdata, false);
-			break;
-		default:
-			pr_info("%s - DRP type : %d\n", ISG5320A_TAG, usb_status.drp);
-			break;
-		}
+	if (action == HALL_ATTACH) {
+		GRIP_INFO("%s attach\n", hall_notifier->name);
+		schedule_work(&data->bfcal_work);
+	} else {
+		GRIP_INFO("%s detach\n", hall_notifier->name);
 	}
 
-	pre_attach = usb_status.attach;
-
+	isg5320a_enter_unknown_mode(data, TYPE_HALL);
 	return 0;
 }
-#elif IS_ENABLED(CONFIG_MUIC_NOTIFIER)
-static int isg5320a_cpuidle_muic_notifier(struct notifier_block *nb,
-					  unsigned long action, void *muic_data)
-{
-
-	muic_attached_dev_t attached_dev = *(muic_attached_dev_t *)muic_data;
-
-	struct isg5320a_data *data = container_of(nb, struct isg5320a_data,
-						  cpuidle_muic_nb);
-
-	switch (attached_dev) {
-	case ATTACHED_DEV_OTG_MUIC:
-	case ATTACHED_DEV_USB_MUIC:
-	case ATTACHED_DEV_TA_MUIC:
-	case ATTACHED_DEV_AFC_CHARGER_PREPARE_MUIC:
-	case ATTACHED_DEV_AFC_CHARGER_9V_MUIC:
-		if (action == MUIC_NOTIFY_CMD_ATTACH)
-			pr_info("%s TA/USB is inserted\n", ISG5320A_TAG);
-		else if (action == MUIC_NOTIFY_CMD_DETACH)
-			pr_info("%s TA/USB is removed\n", ISG5320A_TAG);
-
-		if (data->initialized == ON)
-			isg5320a_force_calibration(data, false);
-		else
-			pr_info("%s not initialized\n", ISG5320A_TAG);
-
-		break;
-	default:
-		break;
-	}
-
-	pr_info("%s dev=%d, action=%lu\n", ISG5320A_TAG, attached_dev, action);
-
-	return NOTIFY_DONE;
-}
 #endif
-#endif
-
 static int isg5320a_parse_dt(struct isg5320a_data *data, struct device *dev)
 {
 	struct device_node *node = dev->of_node;
 	enum of_gpio_flags flags;
 	int ret;
 
-	data->gpio_int = of_get_named_gpio_flags(node, "isg5320a_sub,irq-gpio", 0,
-						 &flags);
-	if (data->gpio_int < 0) {
-		pr_err("%s get gpio_int error\n", ISG5320A_TAG);
-		return -ENODEV;
+	if (data->ic_num == MAIN_GRIP) {
+		data->gpio_int = of_get_named_gpio_flags(node, "isg5320a,irq-gpio", 0,
+							 &flags);
+		if (data->gpio_int < 0) {
+			GRIP_ERR("get gpio_int error\n");
+			return -ENODEV;
+		}
+
+		GRIP_INFO("gpio_int:%d\n", data->gpio_int);
+
+		ret = of_property_read_u32(node, "isg5320a,reg_num", &data->reg_size);
+		if (ret < 0)
+			data->reg_size = 150;
+
+		ret = of_property_read_u8_array(node, "isg5320a,set_reg", data->setup_reg, data->reg_size * 2);
+		if (ret < 0) {
+			GRIP_ERR("set_reg fail\n");
+			data->setup_reg_exist = false;
+		} else {
+			data->setup_reg_exist = true;
+		}
 	}
+#if IS_ENABLED(CONFIG_SENSORS_ISG5320A_SUB)
+	if (data->ic_num == SUB_GRIP) {
+		data->gpio_int = of_get_named_gpio_flags(node, "isg5320a_sub,irq-gpio", 0,
+							 &flags);
+		if (data->gpio_int < 0) {
+			GRIP_ERR("get gpio_int error\n");
+			return -ENODEV;
+		}
 
-	pr_info("%s gpio_int:%d\n", ISG5320A_TAG, data->gpio_int);
+		GRIP_INFO("gpio_int:%d\n", data->gpio_int);
 
-	ret = of_property_read_u32(node, "isg5320a_sub,hallic_detect",
-				   &data->hallic_detect);
-	if (ret < 0)
-		data->hallic_detect = 0;
+		ret = of_property_read_u32(node, "isg5320a_sub,reg_num", &data->reg_size);
+		if (ret < 0)
+			data->reg_size = 150;
 
-	ret = of_property_read_u32(node, "isg5320a_sub,hallic_cert_detect",
-				   &data->hallic_cert_detect);
-	if (ret < 0)
-		data->hallic_cert_detect = 0;
-
-	ret = of_property_read_u32(node, "isg5320a_sub,reg_num", &data->reg_size);
-	if(ret < 0) 
-		data->reg_size = 150;
-
-	ret = of_property_read_u8_array(node, "isg5320a_sub,set_reg", data->setup_reg, data->reg_size * 2);
-	if(ret < 0) {
-		pr_err("%s set_reg fail\n", ISG5320A_TAG);
-		data->setup_reg_exist = false;
-	} else {
-		data->setup_reg_exist = true;
+		ret = of_property_read_u8_array(node, "isg5320a_sub,set_reg", data->setup_reg, data->reg_size * 2);
+		if (ret < 0) {
+			GRIP_ERR("set_reg fail\n");
+			data->setup_reg_exist = false;
+		} else {
+			data->setup_reg_exist = true;
+		}
 	}
-
-
+#endif
 	return 0;
 }
 
@@ -2081,14 +2127,13 @@ static int isg5320a_gpio_init(struct isg5320a_data *data)
 
 	ret = gpio_request(data->gpio_int, "isg5320a_irq");
 	if (ret < 0) {
-		pr_err("%s gpio %d request failed\n", ISG5320A_TAG, data->gpio_int);
+		GRIP_ERR("gpio %d request failed\n", data->gpio_int);
 		return ret;
 	}
 
 	ret = gpio_direction_input(data->gpio_int);
 	if (ret < 0) {
-		pr_err("%s failed to set gpio %d(%d)\n", ISG5320A_TAG, data->gpio_int,
-		       ret);
+		GRIP_ERR("failed to set gpio %d(%d)\n", data->gpio_int, ret);
 		gpio_free(data->gpio_int);
 		return ret;
 	}
@@ -2103,29 +2148,42 @@ static int isg5320a_probe(struct i2c_client *client,
 	struct isg5320a_data *data;
 	struct input_dev *input_dev;
 	struct input_dev *noti_input_dev;
+	int ic_num = 0;
 
-	pr_info("%s ### %s probe ###\n", ISG5320A_TAG, DEVICE_NAME);
+	if (strcmp(client->name, "isg5320a") == 0)
+		ic_num = MAIN_GRIP;
+#if IS_ENABLED(CONFIG_SENSORS_ISG5320A_SUB)
+	else if (strcmp(client->name, "isg5320a_sub") == 0)
+		ic_num = SUB_GRIP;
+#endif
+	else {
+		pr_err("[GRIP] client->name : %s, can't find grip ic num", client->name);
+		return -1;
+	}
+	pr_info("[GRIP_%s] %s: start (0x%x)\n", isg5320a_grip_name[ic_num], __func__, client->addr);
 
 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C)) {
-		pr_err("%s i2c_check_functionality error\n", ISG5320A_TAG);
+		pr_err("[GRIP] i2c_check_functionality error\n");
 		goto err;
 	}
 
 	data = kzalloc(sizeof(struct isg5320a_data), GFP_KERNEL);
 	if (!data) {
-		pr_err("%s failed to allocate memory\n", ISG5320A_TAG);
+		pr_err("[GRIP] failed to allocate memory\n");
 		goto err_kzalloc;
 	}
 
+	data->ic_num = ic_num;
+
 	ret = isg5320a_parse_dt(data, &client->dev);
 	if (ret) {
-		pr_err("%s failed to parse dt\n", ISG5320A_TAG);
+		GRIP_ERR("failed to parse dt\n");
 		goto err_parse_dt;
 	}
 
 	ret = isg5320a_gpio_init(data);
 	if (ret) {
-		pr_err("%s failed to init sys\n", ISG5320A_TAG);
+		GRIP_ERR("failed to init sys\n");
 		goto err_gpio_init;
 	}
 
@@ -2134,14 +2192,14 @@ static int isg5320a_probe(struct i2c_client *client,
 
 	input_dev = input_allocate_device();
 	if (!input_dev) {
-		pr_err("%s input_allocate_device failed\n", ISG5320A_TAG);
+		GRIP_ERR("input_allocate_device failed\n");
 		goto err_input_alloc;
 	}
 
 	data->dev = &client->dev;
 	data->input_dev = input_dev;
 
-	input_dev->name = MODULE_NAME;
+	input_dev->name = isg5320a_module_name[data->ic_num];
 	input_dev->id.bustype = BUS_I2C;
 
 	input_set_capability(input_dev, EV_REL, REL_MISC);
@@ -2151,7 +2209,7 @@ static int isg5320a_probe(struct i2c_client *client,
 
 	noti_input_dev = input_allocate_device();
 	if (!noti_input_dev) {
-		pr_err("%s input_allocate_device failed\n", ISG5320A_TAG);
+		pr_err("[GRIP_%d] input_allocate_device failed\n", data->ic_num);
 		input_free_device(input_dev);
 		goto err_noti_input_alloc;
 	}
@@ -2167,15 +2225,11 @@ static int isg5320a_probe(struct i2c_client *client,
 
 	ret = isg5320a_reset(data);
 	if (ret < 0) {
-		pr_err("%s IMAGIS reset failed\n", ISG5320A_TAG);
+		GRIP_ERR("IMAGIS reset failed\n");
 		input_free_device(input_dev);
 		input_free_device(noti_input_dev);
 		goto err_soft_reset;
 	}
-
-	data->is_unknown_mode = UNKNOWN_OFF;
-	data->first_working = false;
-	data->motion = 1;
 
 	data->skip_data = false;
 	data->state = FAR;
@@ -2188,8 +2242,6 @@ static int isg5320a_probe(struct i2c_client *client,
 	data->bfcal_chk_ready = false;
 	data->bfcal_chk_start = false;
 	data->bfcal_chk_count = 0;
-	data->hall_flag = 1;
-	data->hall_cert_flag = 1;
 	data->debug_cdc[0] = 0;
 	data->debug_cdc[1] = 0;
 	data->debug_cdc[2] = 0;
@@ -2199,79 +2251,79 @@ static int isg5320a_probe(struct i2c_client *client,
 	data->debug_diff[1] = 0;
 	data->cal_done_flag = 0;
 	data->cdc_ret_flag = 0;
+	data->i2c_fail_err = false;
+	data->reg_err = false;
+	data->is_unknown_mode = UNKNOWN_OFF;
+	data->first_working = false;
+	data->motion = 1;
 
 	client->irq = gpio_to_irq(data->gpio_int);
 	ret = request_threaded_irq(client->irq, NULL, isg5320a_irq_thread,
-				   IRQF_TRIGGER_FALLING | IRQF_ONESHOT, DEVICE_NAME, data);
+				   IRQF_TRIGGER_FALLING | IRQF_ONESHOT, isg5320a_device_name[data->ic_num], data);
 	if (ret < 0) {
-		pr_err("%s failed to register interrupt\n", ISG5320A_TAG);
+		GRIP_ERR("failed to register interrupt\n");
 		input_free_device(input_dev);
 		input_free_device(noti_input_dev);
 		goto err_irq;
 	}
 	disable_irq(client->irq);
+	data->is_irq_active = false;
+
 	mutex_init(&data->lock);
 
 	ret = input_register_device(input_dev);
 	if (ret) {
-		pr_err("%s failed to register input dev (%d)\n", ISG5320A_TAG, ret);
+		GRIP_ERR("failed to register input dev (%d)\n", ret);
 		input_free_device(input_dev);
 		input_free_device(noti_input_dev);
 		goto err_register_input_dev;
+	}
+
+	ret = input_register_device(noti_input_dev);
+	if (ret) {
+		GRIP_ERR("failed to register input dev for noti (%d)\n", ret);
+		input_free_device(noti_input_dev);
+		goto err_register_input_dev_noti;
 	}
 
 #if defined(CONFIG_SENSORS_CORE_AP)
 	ret = sensors_create_symlink(&data->input_dev->dev.kobj,
 				     data->input_dev->name);
 	if (ret < 0) {
-		pr_err("%s failed to create symlink (%d)\n", ISG5320A_TAG, ret);
-		input_free_device(noti_input_dev);
+		GRIP_ERR("failed to create symlink (%d)\n", ret);
 		goto err_create_symlink;
 	}
 
 	ret = sysfs_create_group(&data->input_dev->dev.kobj, &isg5320a_attribute_group);
 	if (ret < 0) {
-		pr_err("%s failed to create sysfs group (%d)\n", ISG5320A_TAG, ret);
-		input_free_device(noti_input_dev);
+		GRIP_ERR("failed to create sysfs group (%d)\n", ret);
 		goto err_sysfs_create_group;
+	}
+
+	ret = sensors_register(&data->dev, data, sensor_attrs, (char *)isg5320a_module_name[data->ic_num]);
+	if (ret) {
+		GRIP_ERR("could not register sensor(%d).\n", ret);
+		goto err_sensor_register;
 	}
 #else
 	ret = sensors_create_symlink(input_dev);
 	if (ret < 0) {
-		pr_err("%s failed to create symlink (%d)\n", ISG5320A_TAG, ret);
-		input_free_device(noti_input_dev);
+		GRIP_ERR("failed to create symlink (%d)\n", ret);
 		goto err_create_symlink;
 	}
 
 	ret = sysfs_create_group(&input_dev->dev.kobj, &isg5320a_attribute_group);
 	if (ret < 0) {
-		pr_err("%s failed to create sysfs group (%d)\n", ISG5320A_TAG, ret);
-		input_free_device(noti_input_dev);
+		GRIP_ERR("failed to create sysfs group (%d)\n", ret);
 		goto err_sysfs_create_group;
 	}
-#endif
 
-	ret = input_register_device(noti_input_dev);
+	ret = sensors_register(&data->dev, data, sensor_attrs, (char *)isg5320a_module_name[data->ic_num]);
 	if (ret) {
-		pr_err("%s failed to register input dev for noti (%d)\n", ISG5320A_TAG, ret);
-		input_free_device(noti_input_dev);
-		goto err_register_input_dev_noti;
-	}
-
-#if defined(CONFIG_SENSORS_CORE_AP)
-	ret = sensors_register(&data->dev, data, sensor_attrs, MODULE_NAME);
-	if (ret) {
-		pr_err("%s could not register sensor(%d).\n", ISG5320A_TAG, ret);
-		goto err_sensor_register;
-	}
-#else
-	ret = sensors_register(&data->dev, data, sensor_attrs, MODULE_NAME);
-	if (ret) {
-		pr_err("%s could not register sensor(%d).\n", ISG5320A_TAG, ret);
+		GRIP_ERR("could not register sensor(%d).\n", ret);
 		goto err_sensor_register;
 	}
 #endif
-
 
 	data->grip_ws = wakeup_source_register(&client->dev, "grip_wake_lock");
 	INIT_DELAYED_WORK(&data->debug_work, debug_work_func);
@@ -2286,31 +2338,26 @@ static int isg5320a_probe(struct i2c_client *client,
 	isg5320a_set_mode(data, ISG5320A_MODE_NORMAL);
 	isg5320a_set_debug_work(data, ON, 2000);
 #endif
-#if IS_ENABLED(CONFIG_VBUS_NOTIFIER)
-	vbus_notifier_register(&data->vbus_nb,
-		isg5320a_cpuidle_vbus_notifier, VBUS_NOTIFY_DEV_CHARGER);
-#endif
-#if 0
 #if IS_ENABLED(CONFIG_PDIC_NOTIFIER) && IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
-	manager_notifier_register(&data->cpuidle_ccic_nb,
-				  isg5320a_ccic_handle_notification,
-				  MANAGER_NOTIFY_PDIC_SENSORHUB);
-#elif IS_ENABLED(CONFIG_CCIC_NOTIFIER) && IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
-	manager_notifier_register(&data->cpuidle_ccic_nb,
-				  isg5320a_ccic_handle_notification,
-				  MANAGER_NOTIFY_CCIC_SENSORHUB);
-#elif IS_ENABLED(CONFIG_MUIC_NOTIFIER)
-	muic_notifier_register(&data->cpuidle_muic_nb,
-			       isg5320a_cpuidle_muic_notifier, MUIC_NOTIFY_DEV_CPUIDLE);
+	data->pdic_status = OFF;
+	data->pdic_pre_attach = 0;
+	data->pre_otg_attach = 0;
+	manager_notifier_register(&data->pdic_nb,
+								isg5320a_pdic_handle_notification,
+								MANAGER_NOTIFY_PDIC_SENSORHUB);
 #endif
+#if IS_ENABLED(CONFIG_HALL_NOTIFIER)
+		GRIP_INFO("register hall notifier\n");
+		data->hall_nb.priority = 1;
+		data->hall_nb.notifier_call = isg5320a_hall_notifier;
+		hall_notifier_register(&data->hall_nb);
 #endif
-	pr_info("%s ### IMAGIS probe done ###\n", ISG5320A_TAG);
+
+	GRIP_INFO("### IMAGIS probe done ###\n");
 
 	return 0;
 
 err_sensor_register:
-	input_unregister_device(noti_input_dev);
-err_register_input_dev_noti:
 	sysfs_remove_group(&input_dev->dev.kobj, &isg5320a_attribute_group);
 err_sysfs_create_group:
 #if defined(CONFIG_SENSORS_CORE_AP)
@@ -2319,21 +2366,23 @@ err_sysfs_create_group:
 	sensors_remove_symlink(input_dev);
 #endif
 err_create_symlink:
+	input_unregister_device(noti_input_dev);
+err_register_input_dev_noti:
 	input_unregister_device(input_dev);
 err_register_input_dev:
 	mutex_destroy(&data->lock);
 	free_irq(client->irq, data);
 err_irq:
 err_soft_reset:
-err_noti_input_alloc:
 err_input_alloc:
+err_noti_input_alloc:
 	gpio_free(data->gpio_int);
 err_gpio_init:
 err_parse_dt:
 	kfree(data);
 err_kzalloc:
 err:
-	pr_info("%s ### IMAGIS probe failed ###\n", ISG5320A_TAG);
+	pr_err("### IMAGIS probe failed ###\n");
 
 	return -ENODEV;
 }
@@ -2342,7 +2391,7 @@ static int isg5320a_remove(struct i2c_client *client)
 {
 	struct isg5320a_data *data = i2c_get_clientdata(client);
 
-	pr_info("%s %s\n", ISG5320A_TAG, __func__);
+	GRIP_INFO("\n");
 
 	isg5320a_set_debug_work(data, OFF, 0);
 	if (data->enable == ON)
@@ -2360,7 +2409,6 @@ static int isg5320a_remove(struct i2c_client *client)
 	sensors_remove_symlink(data->input_dev);
 #endif
 	sysfs_remove_group(&data->input_dev->dev.kobj, &isg5320a_attribute_group);
-
 	input_unregister_device(data->input_dev);
 	mutex_destroy(&data->lock);
 
@@ -2373,11 +2421,14 @@ static int isg5320a_suspend(struct device *dev)
 {
 	struct isg5320a_data *data = dev_get_drvdata(dev);
 
-	pr_info("%s %s\n", ISG5320A_TAG, __func__);
+	GRIP_INFO("current_state : %d\n", data->enable);
 	isg5320a_set_debug_work(data, OFF, 0);
 
 	cancel_work_sync(&data->cfcal_work);
 	cancel_work_sync(&data->bfcal_work);
+
+	if (data->enable && data->is_irq_active)
+		disable_irq(data->client->irq);
 
 	return 0;
 }
@@ -2386,8 +2437,11 @@ static int isg5320a_resume(struct device *dev)
 {
 	struct isg5320a_data *data = dev_get_drvdata(dev);
 
-	pr_info("%s %s\n", ISG5320A_TAG, __func__);
+	GRIP_INFO("current_state : %d\n", data->enable);
 	isg5320a_set_debug_work(data, ON, 1000);
+
+	if (data->enable && data->is_irq_active)
+		enable_irq(data->client->irq);
 
 	return 0;
 }
@@ -2396,7 +2450,7 @@ static void isg5320a_shutdown(struct i2c_client *client)
 {
 	struct isg5320a_data *data = i2c_get_clientdata(client);
 
-	pr_info("%s %s\n", ISG5320A_TAG, __func__);
+	GRIP_INFO("\n");
 
 	isg5320a_set_debug_work(data, OFF, 0);
 	if (data->enable == ON)
@@ -2405,12 +2459,12 @@ static void isg5320a_shutdown(struct i2c_client *client)
 }
 
 static const struct of_device_id isg5320a_match_table[] = {
-	{ .compatible = "isg5320a_sub", },
+	{ .compatible = "isg5320a", },
 	{ },
 };
 
 static struct i2c_device_id isg5320a_id_table[] = {
-	{ DEVICE_NAME, 0 },
+	{ "ISG5320A", 0 },
 	{ },
 };
 MODULE_DEVICE_TABLE(i2c, isg5320a_id_table);
@@ -2422,7 +2476,7 @@ static const struct dev_pm_ops isg5320a_pm_ops = {
 
 static struct i2c_driver isg5320a_driver = {
 	.driver = {
-		.name = DEVICE_NAME,
+		.name = "ISG5320A",
 		.owner = THIS_MODULE,
 		.of_match_table = isg5320a_match_table,
 		.pm = &isg5320a_pm_ops,
@@ -2433,15 +2487,43 @@ static struct i2c_driver isg5320a_driver = {
 	.shutdown = isg5320a_shutdown,
 };
 
+#if IS_ENABLED(CONFIG_SENSORS_ISG5320A_SUB)
+static const struct of_device_id isg5320a_sub_match_table[] = {
+	{ .compatible = "isg5320a_sub", },
+	{ },
+};
+
+static struct i2c_device_id isg5320a_sub_id_table[] = {
+	{ "ISG5320A_SUB", 0 },
+	{ },
+};
+MODULE_DEVICE_TABLE(i2c, isg5320a_sub_id_table);
+
+static struct i2c_driver isg5320a_sub_driver = {
+	.driver = {
+		.name = "ISG5320A_SUB",
+		.owner = THIS_MODULE,
+		.of_match_table = isg5320a_sub_match_table,
+		.pm = &isg5320a_pm_ops,
+	},
+	.id_table = isg5320a_sub_id_table,
+	.probe = isg5320a_probe,
+	.remove = isg5320a_remove,
+	.shutdown = isg5320a_shutdown,
+};
+#endif
 static int __init isg5320a_init(void)
 {
-#if IS_ENABLED(CONFIG_BATTERY_SAMSUNG)
-	if (lpcharge) {
-		pr_err("%s lpm : Do not load driver\n", ISG5320A_TAG);
-		return 0;
-	}
+	int ret = 0;
+	ret = i2c_add_driver(&isg5320a_driver);
+	if (ret != 0)
+		pr_err("[GRIP] isg5320a_driver probe fail\n");
+#if IS_ENABLED(CONFIG_SENSORS_ISG5320A_SUB)
+	ret = i2c_add_driver(&isg5320a_sub_driver);
+	if (ret != 0)
+		pr_err("[GRIP_SUB] isg5320a_sub_driver probe fail\n");
 #endif
-	return i2c_add_driver(&isg5320a_driver);
+	return ret;
 }
 
 static void __exit isg5320a_exit(void)

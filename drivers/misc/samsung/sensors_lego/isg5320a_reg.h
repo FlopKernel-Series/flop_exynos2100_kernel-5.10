@@ -16,6 +16,29 @@
 #ifndef __ISG5320A_REG_H__
 #define __ISG5320A_REG_H__
 
+enum ic_num {
+	MAIN_GRIP = 0,
+	SUB_GRIP,
+	GRIP_MAX_CNT
+};
+
+const char *isg5320a_grip_name[GRIP_MAX_CNT] = {
+	"MAIN",
+	"SUB",
+};
+
+const char *isg5320a_device_name[GRIP_MAX_CNT] = {
+	"ISG5320A",
+	"ISG5320A_SUB",
+};
+
+const char *isg5320a_module_name[GRIP_MAX_CNT] = {
+	"grip_sensor",
+	"grip_sensor_sub",
+};
+
+#define NOTI_MODULE_NAME        "grip_notifier"
+
 enum registers {
 	ISG5320A_IRQSRC_REG = 0x00,
 	ISG5320A_IRQSTS_REG,
@@ -78,6 +101,7 @@ enum registers {
 	ISG5320A_PROTECT_REG = 0xCD,
 };
 
+#define ISG5320A_MAX_FREQ_STEP      16
 #define ISG5320A_PROX_STATE         4
 
 #define ISG5320A_IRQ_ENABLE         0x0D
@@ -108,6 +132,11 @@ enum registers {
 #define ISG5320A_BFCAL_CHK_RDY_TIME       (3 * 60 * 2) // 3min (unit: 500ms)
 #define ISG5320A_BFCAL_CHK_CYCLE_TIME     4   //  2sec (unit: 500ms)
 #define ISG5320A_BFCAL_CHK_DIFF_RATIO     3
+
+//debug parameter//
+#define ISG5320A_IBAS_REG         0x13
+#define ISG5320A_THD_REG          0x9C
+#define ISG5320A_TARGET_CDC_REG   0xAA
 
 #define UNKNOWN_ON  1
 #define UNKNOWN_OFF 2
@@ -280,6 +309,11 @@ static const struct isg5320a_reg_data setup_reg[] = {
 	{    .addr = 0xAD,    .val = 0x04,    },
 	{    .addr = 0xAE,    .val = 0x00,    },
 };
+
+#define GRIP_ERR(fmt, ...) pr_err("[GRIP_%s] %s: "fmt, isg5320a_grip_name[data->ic_num], __func__, ##__VA_ARGS__)
+#define GRIP_INFO(fmt, ...) pr_info("[GRIP_%s] %s: "fmt, isg5320a_grip_name[data->ic_num], __func__, ##__VA_ARGS__)
+#define GRIP_WARN(fmt, ...) pr_warn("[GRIP_%s] %s: "fmt, isg5320a_grip_name[data->ic_num], __func__, ##__VA_ARGS__)
+
 #ifndef CONFIG_SENSORS_CORE_AP
 extern int sensors_create_symlink(struct input_dev *inputdev);
 extern void sensors_remove_symlink(struct input_dev *inputdev);
