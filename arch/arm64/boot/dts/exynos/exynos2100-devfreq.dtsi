@@ -52,11 +52,11 @@
 
 				mode_0 {
 					mode_id = <0>;
-					target_load = "35 676000:45 1014000:55 1539000:65 2028000:75 2535000:90 3172000:95";
+					target_load = "45 676000:60 1014000:70 1539000:80 2028000:88 2535000:93 3172000:97";
 					min_sample_time = <50>;
 					hold_sample_time = <100>;
-					hispeed_load = <55>;
-					hispeed_freq = <2535000>;
+					hispeed_load = <70>;
+					hispeed_freq = <1539000>;
 				};
 
 				mode_1 {
