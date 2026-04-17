@@ -12,6 +12,7 @@
 #include <dt-bindings/battery/sec-battery.h>
 #include <dt-bindings/clock/exynos2100.h>
 #include <dt-bindings/display/exynos-display.h>
+#include <dt-bindings/display/panel-display.h>
 #include <dt-bindings/camera/exynos_is_dt.h>
 
 / {
@@ -5029,6 +5030,7 @@
 				native-mode = <&r9s_panel_display_mode_1080x2340_60hs>;
 				exposed-mode =
 						<&r9s_panel_display_mode_1080x2340_120hs>,
+						<&r9s_panel_display_mode_1080x2340_60phs>,
 						<&r9s_panel_display_mode_1080x2340_60hs>;
 
 				r9s_panel_display_mode_1080x2340_120hs: r9s_panel_display_mode_1080x2340_120hs {
@@ -5036,9 +5038,9 @@
 					width = <1080>;
 					height = <2340>;
 					refresh_rate = <120>;
-					refresh_mode = <1>;
+					refresh_mode = <REFRESH_MODE_HS>;
 					panel_refresh_rate = <120>;
-					panel_refresh_mode = <1>;
+					panel_refresh_mode = <PANEL_REFRESH_MODE_HS>;
 					panel_te_st = <0>;
 					panel_te_ed = <0>;
 					panel_te_sw_skip_count = <0>;
@@ -5051,14 +5053,36 @@
 					cmd_lp_ref = <2266>;
 				};
 
+				r9s_panel_display_mode_1080x2340_60phs: r9s_panel_display_mode_1080x2340_60phs {
+					id = "1080x2340_60HS_120HS_TE_HW_SKIP_1";
+					width = <1080>;
+					height = <2340>;
+					/* timing parameters */
+					refresh_rate = <60>; /* logical refresh rate */
+					refresh_mode = <REFRESH_MODE_PASSIVE_HS>;
+					panel_refresh_rate = <120>; /* panel internal refresh rate */
+					panel_refresh_mode = <PANEL_REFRESH_MODE_HS>;
+					panel_te_st = <0>;
+					panel_te_ed = <0>;
+					panel_te_sw_skip_count = <0>; /* s/w te modulation */
+					panel_te_hw_skip_count = <1>; /* h/w te modulation */
+					dsc_en = <1>;
+					dsc_cnt = <2>;
+					dsc_slice_num = <2>;
+					dsc_slice_w = <540>;
+					dsc_slice_h = <30>;
+					/* dsi parameters */
+					cmd_lp_ref = <2266>;
+				};
+
 				r9s_panel_display_mode_1080x2340_60hs: r9s_panel_display_mode_1080x2340_60hs {
 					id = "1080x2340_60HS";
 					width = <1080>;
 					height = <2340>;
 					refresh_rate = <60>;
-					refresh_mode = <1>;
+					refresh_mode = <REFRESH_MODE_HS>;
 					panel_refresh_rate = <60>;
-					panel_refresh_mode = <1>;
+					panel_refresh_mode = <PANEL_REFRESH_MODE_HS>;
 					panel_te_st = <0>;
 					panel_te_ed = <0>;
 					panel_te_sw_skip_count = <0>;
