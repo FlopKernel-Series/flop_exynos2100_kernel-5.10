@@ -22,6 +22,7 @@
 #include <linux/device.h>
 #include <linux/spinlock.h>
 #include <linux/slab.h>
+#include <linux/throttlers_protection.h>
 
 #include <gpexbe_devicetree.h>
 #include <gpex_utils.h>
@@ -93,10 +94,17 @@ static int gpex_qos_get_table_idx(int clock)
 
 int gpex_qos_set(gpex_qos_flag flags, int val)
 {
+	bool oc_enabled;
+
 	if (!qos_info.is_pm_qos_init) {
 		GPU_LOG(MALI_EXYNOS_ERROR, "%s: PM QOS ERROR : pm_qos not initialized\n", __func__);
 		return -ENOENT;
 	}
+
+	oc_enabled = gpex_clock_get_max_clock() == gpex_clock_get_unlock_max_clock();
+	if ((throttlers_block_max() || (oc_enabled && throttlers_current())) &&
+	    (flags & PMQOS_MAX))
+		return 0;
 
 	gpexbe_qos_request_update((mali_pmqos_flags)flags, val);
 

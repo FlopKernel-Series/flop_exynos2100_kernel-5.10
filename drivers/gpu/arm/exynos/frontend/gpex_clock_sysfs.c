@@ -160,7 +160,7 @@ GPEX_STATIC ssize_t set_max_lock_dvfs(const char *buf, size_t count)
 		return -ENOENT;
 
 	mutex_lock(&gpex_user_lock);
-	if (throttlers_block_max())
+	if (throttlers_block_max() || (gpu_unlock && throttlers_current()))
 		goto out;
 
 	clock = gpex_get_valid_gpu_clock(requested, false);
