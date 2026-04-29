@@ -71,6 +71,7 @@ build() {
     [ "$DO_BAKA" = "1" ] && FRAGMENTS="$FRAGMENTS bakasu.config"
     [ "$DO_KSUNEXT" = "1" ] && FRAGMENTS="$FRAGMENTS ksunext.config"
     [ "$DO_FINASU" = "1" ] && FRAGMENTS="$FRAGMENTS finasu.config"
+    [ "$DROIDSPACES" = "1" ] && [ "$DO_REGEN" != "1" ] && FRAGMENTS="$FRAGMENTS droidspaces.config"
 
     if [ "$DO_QUIET" = "1" ]; then
         run_make O=$OUTDIR CC="$CC" "$DEFCONFIG" $FRAGMENTS

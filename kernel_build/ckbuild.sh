@@ -125,6 +125,9 @@ USE_CCACHE="${USE_CCACHE:-1}"
 DO_TAR="${DO_TAR:-1}"
 DO_ZIP="${DO_ZIP:-1}"
 
+# Droidspaces support
+DROIDSPACES=1
+
 # Other variables
 DO_CLEAN=0
 DO_MENUCONFIG=0
