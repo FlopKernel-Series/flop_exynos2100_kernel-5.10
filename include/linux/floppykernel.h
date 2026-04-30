@@ -2,6 +2,7 @@
 #ifndef _FLOPPYKERNEL_H
 #define _FLOPPYKERNEL_H
 
+#include <linux/jump_label.h>
 #include <linux/types.h>
 
 /*
@@ -63,5 +64,26 @@ bool is_usb_aoffload_disabled(void);
 bool is_usb_sl_disabled(void);
 bool init_protection_enabled(void);
 bool is_init_debug_enabled(void);
+
+#if defined(CONFIG_DEFAULT_SUPPORT_AOSP)
+static inline bool is_aosp_mode(void)
+{
+	return true;
+}
+
+static inline bool is_aosp_mode_fast(void)
+{
+	return true;
+}
+#else
+bool is_aosp_mode(void);
+
+/* Optimized hot path version using static branch */
+extern struct static_key_false aosp_mode_key;
+static inline bool is_aosp_mode_fast(void)
+{
+	return static_branch_unlikely(&aosp_mode_key);
+}
+#endif
 
 #endif /* _FLOPPYKERNEL_H */

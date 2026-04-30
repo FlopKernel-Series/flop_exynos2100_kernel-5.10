@@ -201,6 +201,44 @@ char mali_selected_version[8] = "r38p1";
 EXPORT_SYMBOL(mali_selected_version);
 static char mali_selected_version_arg[] = "mali.version=r38p1";
 
+#if !defined(CONFIG_DEFAULT_SUPPORT_AOSP)
+static bool aosp_mode;
+static char aosp_mode_default_arg[] = "aosp_mode=0";
+DEFINE_STATIC_KEY_FALSE(aosp_mode_key);
+EXPORT_SYMBOL(aosp_mode_key);
+
+static int __init set_aosp_mode(char *val)
+{
+	int tmp = aosp_mode;
+
+	if (get_option(&val, &tmp))
+		aosp_mode = tmp != 0;
+
+	if (aosp_mode)
+		static_branch_enable(&aosp_mode_key);
+	else
+		static_branch_disable(&aosp_mode_key);
+
+	return 0;
+}
+__setup("aosp_mode=", set_aosp_mode);
+
+static void __init apply_aosp_mode_default(void)
+{
+	char *val;
+
+	val = strchr(aosp_mode_default_arg, '=');
+	if (val)
+		set_aosp_mode(val + 1);
+}
+
+bool is_aosp_mode(void)
+{
+	return aosp_mode;
+}
+EXPORT_SYMBOL(is_aosp_mode);
+#endif
+
 static int __init set_selinux_mode(char *val)
 {
 	int tmp = selinux_mode;
@@ -1183,6 +1221,12 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	apply_usb_sl_disable_default();
 	apply_init_protection_default();
 	apply_init_debug_default();
+#if !defined(CONFIG_DEFAULT_SUPPORT_AOSP)
+	apply_aosp_mode_default();
+#endif
+
+	pr_info("Workaround: aosp_mode=%s\n",
+		is_aosp_mode() ? "enabled" : "disabled");
 
 	switch (get_selinux_mode()) {
 	case FK_SELINUX_MODE_ENFORCING:
