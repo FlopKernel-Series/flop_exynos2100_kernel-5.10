@@ -19,6 +19,7 @@
 #include <linux/throttlers_protection.h>
 #include <linux/tick.h>
 #include <linux/pm_opp.h>
+#include <linux/kobject.h>
 #include <soc/samsung/cpu_cooling.h>
 #include <linux/suspend.h>
 #include <linux/platform_device.h>
@@ -41,6 +42,7 @@
  * list head of cpufreq domain
  */
 static LIST_HEAD(domains);
+static DEFINE_MUTEX(exynos_fc_lock);
 
 /*
  * list head of units which have cpufreq policy dependancy
@@ -62,6 +64,38 @@ static struct exynos_cpufreq_domain *find_domain(unsigned int cpu)
 	return NULL;
 }
 
+static struct exynos_cpufreq_domain *find_domain_by_id(unsigned int id)
+{
+	struct exynos_cpufreq_domain *domain;
+
+	list_for_each_entry(domain, &domains, list)
+		if (domain->id == id)
+			return domain;
+
+	return NULL;
+}
+
+static unsigned int exynos_fc_resolve_clamp(struct exynos_cpufreq_domain *domain,
+					   unsigned int freq)
+{
+	struct cpufreq_frequency_table *entry;
+	unsigned int limit = domain->min_freq;
+
+	cpufreq_for_each_valid_entry(entry, domain->freq_table)
+		if (entry->frequency <= freq && entry->frequency > limit)
+			limit = entry->frequency;
+
+	return limit;
+}
+
+static unsigned int exynos_fc_limit(struct exynos_cpufreq_domain *domain,
+				   unsigned int freq)
+{
+	unsigned int limit = READ_ONCE(domain->clamp_limit_freq);
+
+	return limit ? min(freq, limit) : freq;
+}
+
 static void enable_domain(struct exynos_cpufreq_domain *domain)
 {
 	mutex_lock(&domain->lock);
@@ -78,9 +112,11 @@ static void disable_domain(struct exynos_cpufreq_domain *domain)
 
 static void update_dm_min_max(struct exynos_cpufreq_domain *domain)
 {
+	unsigned int max_freq = min(domain->max_freq_qos, domain->clipped_freq);
+
+	max_freq = exynos_fc_limit(domain, max_freq);
 	policy_update_call_to_DM(domain->dm_type,
-			domain->min_freq_qos,
-			min(domain->max_freq_qos, domain->clipped_freq));
+				min(domain->min_freq_qos, max_freq), max_freq);
 }
 
 /*********************************************************************
@@ -221,7 +257,8 @@ static int exynos_cpufreq_init(struct cpufreq_policy *policy)
 static unsigned int exynos_cpufreq_resolve_freq(struct cpufreq_policy *policy,
 						unsigned int target_freq)
 {
-	unsigned int index;
+	struct exynos_cpufreq_domain *domain = find_domain(policy->cpu);
+	int index;
 
 	index = cpufreq_frequency_table_target(policy, target_freq, CPUFREQ_RELATION_L);
 	if (index < 0) {
@@ -229,7 +266,8 @@ static unsigned int exynos_cpufreq_resolve_freq(struct cpufreq_policy *policy,
 		return 0;
 	}
 
-	return policy->freq_table[index].frequency;
+	target_freq = policy->freq_table[index].frequency;
+	return domain ? exynos_fc_limit(domain, target_freq) : target_freq;
 }
 
 static int exynos_cpufreq_online(struct cpufreq_policy *policy)
@@ -293,14 +331,14 @@ static int exynos_cpufreq_verify(struct cpufreq_policy_data *new_policy)
 		pr_err("%s : failed to find a proper max frequency\n",__func__);
 		return -EINVAL;
 	}
-	max_freq = policy.freq_table[index].frequency;
+	max_freq = exynos_fc_limit(domain, policy.freq_table[index].frequency);
 
 	index = cpufreq_table_find_index_al(&policy, new_policy->min);
 	if (index == -1) {
 		pr_err("%s : failed to find a proper min frequency\n",__func__);
 		return -EINVAL;
 	}
-	min_freq = policy.freq_table[index].frequency;
+	min_freq = min(policy.freq_table[index].frequency, max_freq);
 
 	new_policy->max = domain->max_freq_qos = max_freq;
 	new_policy->min = domain->min_freq_qos = min_freq;
@@ -328,7 +366,7 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 	}
 
 	target_freq = cpufreq_driver_resolve_freq(policy, target_freq);
-	target_freq = min(target_freq, domain->clipped_freq);
+	target_freq = min(exynos_fc_limit(domain, target_freq), domain->clipped_freq);
 
 	/* Target is same as current, skip scaling */
 	if (domain->old == target_freq)
@@ -370,7 +408,7 @@ static int exynos_cpufreq_target(struct cpufreq_policy *policy,
 	if (list_empty(&domain->dm_list))
 		return __exynos_cpufreq_target(policy, target_freq, relation);
 
-	freq = (unsigned long)target_freq;
+	freq = exynos_fc_limit(domain, target_freq);
 
 	if (policy->cpu >= 4 &&
 	    (target_freq >= 2080000 || domain->old >= 2080000))
@@ -1410,6 +1448,98 @@ static int init_domain(struct exynos_cpufreq_domain *domain,
 	return 0;
 }
 
+static void exynos_fc_refresh_domain(struct exynos_cpufreq_domain *domain)
+{
+	struct cpufreq_policy *policy;
+	unsigned int cpu;
+
+	cpus_read_lock();
+	cpu = cpumask_any_and(&domain->cpus, cpu_online_mask);
+	if (cpu >= nr_cpu_ids)
+		goto out;
+
+	cpufreq_update_policy(cpu);
+	policy = cpufreq_cpu_get(cpu);
+	if (!policy)
+		goto out;
+
+	if (READ_ONCE(policy->cur) > READ_ONCE(policy->max))
+		cpufreq_driver_target(policy, READ_ONCE(policy->max), CPUFREQ_RELATION_H);
+	cpufreq_cpu_put(policy);
+out:
+	cpus_read_unlock();
+}
+
+struct exynos_fc_attr {
+	struct kobj_attribute attr;
+	unsigned int cluster;
+};
+
+static ssize_t exynos_fc_clamp_show(struct kobject *kobj,
+				   struct kobj_attribute *attr, char *buf)
+{
+	struct exynos_fc_attr *fc_attr = container_of(attr, struct exynos_fc_attr, attr);
+	struct exynos_cpufreq_domain *domain = find_domain_by_id(fc_attr->cluster);
+
+	if (!domain)
+		return -ENODEV;
+
+	return sysfs_emit(buf, "%u\n", READ_ONCE(domain->clamp_freq));
+}
+
+static ssize_t exynos_fc_clamp_store(struct kobject *kobj, struct kobj_attribute *attr,
+				    const char *buf, size_t count)
+{
+	struct exynos_fc_attr *fc_attr = container_of(attr, struct exynos_fc_attr, attr);
+	struct exynos_cpufreq_domain *domain = find_domain_by_id(fc_attr->cluster);
+	unsigned int freq, limit;
+	int ret;
+
+	if (!domain)
+		return -ENODEV;
+
+	ret = kstrtouint(buf, 0, &freq);
+	if (ret)
+		return ret;
+
+	limit = freq ? exynos_fc_resolve_clamp(domain, freq) : 0;
+	mutex_lock(&exynos_fc_lock);
+	WRITE_ONCE(domain->clamp_freq, freq);
+	WRITE_ONCE(domain->clamp_limit_freq, limit);
+	exynos_fc_refresh_domain(domain);
+	mutex_unlock(&exynos_fc_lock);
+
+	return count;
+}
+
+#define EXYNOS_FC_ATTR(_cluster)					\
+	static struct exynos_fc_attr cpucl##_cluster##_clamp = {	\
+		.attr = __ATTR(cpucl##_cluster##_clamp, 0644,		\
+			       exynos_fc_clamp_show, exynos_fc_clamp_store), \
+		.cluster = _cluster,					\
+	}
+
+EXYNOS_FC_ATTR(0);
+EXYNOS_FC_ATTR(1);
+EXYNOS_FC_ATTR(2);
+
+static struct attribute *exynos_fc_attrs[] = {
+	&cpucl0_clamp.attr.attr,
+	&cpucl1_clamp.attr.attr,
+	&cpucl2_clamp.attr.attr,
+	NULL,
+};
+
+static const struct attribute_group exynos_fc_group = {
+	.name = "exynos_fc",
+	.attrs = exynos_fc_attrs,
+};
+
+static void exynos_fc_remove_group(void *data)
+{
+	sysfs_remove_group(kernel_kobj, &exynos_fc_group);
+}
+
 static int exynos_cpufreq_probe(struct platform_device *pdev)
 {
 	struct device_node *dn;
@@ -1496,9 +1626,15 @@ static int exynos_cpufreq_probe(struct platform_device *pdev)
 
 	register_pm_notifier(&exynos_cpufreq_pm);
 
+	ret = sysfs_create_group(kernel_kobj, &exynos_fc_group);
+	if (!ret)
+		ret = devm_add_action_or_reset(&pdev->dev, exynos_fc_remove_group, NULL);
+	if (ret)
+		dev_err(&pdev->dev, "failed to register frequency clamp group: %d\n", ret);
+
 	pr_info("Initialized Exynos cpufreq driver\n");
 
-	return ret;
+	return 0;
 }
 
 static const struct of_device_id of_exynos_cpufreq_match[] = {
