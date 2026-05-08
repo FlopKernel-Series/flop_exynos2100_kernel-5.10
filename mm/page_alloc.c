@@ -5733,6 +5733,9 @@ long si_mem_available(void)
 	unsigned long reclaimable;
 	struct zone *zone;
 	int lru;
+#if IS_ENABLED(CONFIG_RBIN)
+	int stats[NR_RBIN_STAT_ITEMS] = {0,};
+#endif
 
 	for (lru = LRU_BASE; lru < NR_LRU_LISTS; lru++)
 		pages[lru] = global_node_page_state(NR_LRU_BASE + lru);
@@ -5766,6 +5769,9 @@ long si_mem_available(void)
 
 #if IS_ENABLED(CONFIG_ION_RBIN_HEAP)
 	available += atomic_read(&rbin_cached_pages);
+#elif IS_ENABLED(CONFIG_RBIN)
+	rbin_oem_func(GET_RBIN_STATS, stats);
+	available += stats[RBIN_CACHED];
 #endif
 
 	if (available < 0)
@@ -5779,6 +5785,8 @@ void si_meminfo(struct sysinfo *val)
 	val->totalram = totalram_pages();
 #if IS_ENABLED(CONFIG_ION_RBIN_HEAP)
 	val->totalram += totalrbin_pages;
+#elif IS_ENABLED(CONFIG_RBIN)
+	val->totalram += rbin_total;
 #endif
 	val->sharedram = global_node_page_state(NR_SHMEM);
 	val->freeram = global_zone_page_state(NR_FREE_PAGES);

@@ -40,6 +40,10 @@ struct cleancache_ops {
 	ANDROID_OEM_DATA(1);
 };
 
+#if IS_ENABLED(CONFIG_RBIN)
+typedef int (*rbin_module_oem_func)(int, int *);
+#endif
+
 extern int cleancache_register_ops(const struct cleancache_ops *ops);
 extern void __cleancache_init_fs(struct super_block *);
 extern void __cleancache_init_shared_fs(struct super_block *);

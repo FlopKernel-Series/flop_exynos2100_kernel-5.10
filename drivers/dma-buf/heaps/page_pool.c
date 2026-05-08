@@ -107,8 +107,10 @@ EXPORT_SYMBOL_GPL(dmabuf_page_pool_alloc);
 
 void dmabuf_page_pool_free(struct dmabuf_page_pool *pool, struct page *page)
 {
+#ifndef CONFIG_RBIN
 	if (WARN_ON(pool->order != compound_order(page)))
 		return;
+#endif
 
 	dmabuf_page_pool_add(pool, page);
 }
