@@ -745,6 +745,15 @@
 		charger,dchg_min_current = <2000>;
 		charger,ta_alert_wa;
 	};
+
+	pass-through {
+		start_delay = <5000>;
+		init_delay = <5000>;
+		min_cap = <200>;
+		fixed_sc_cap = <900>;
+		max_icl = <3000>;
+		vfloat = <4400>;
+	};
 };
 
 &smd {
