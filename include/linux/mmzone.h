@@ -1047,7 +1047,7 @@ typedef struct pglist_data {
 	unsigned long		flags;
 
 #ifdef CONFIG_LRU_GEN
-	/* kswap mm walk data */
+	/* Reserved for the module ABI. */
 	struct lru_gen_mm_walk	mm_walk;
 #endif
 

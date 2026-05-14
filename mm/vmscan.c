@@ -3748,21 +3748,20 @@ static void walk_mm(struct lruvec *lruvec, struct mm_struct *mm, struct lru_gen_
 	} while (err == -EAGAIN);
 }
 
-static struct lru_gen_mm_walk *set_mm_walk(struct pglist_data *pgdat)
+static struct lru_gen_mm_walk *set_mm_walk(void)
 {
-	struct lru_gen_mm_walk *walk = current->reclaim_state->mm_walk;
+	struct reclaim_state *reclaim_state = current->reclaim_state;
+	struct lru_gen_mm_walk *walk;
 
-	if (pgdat && current_is_kswapd()) {
-		VM_WARN_ON_ONCE(walk);
+	if (WARN_ON_ONCE(!reclaim_state))
+		return NULL;
 
-		walk = &pgdat->mm_walk;
-	} else if (!pgdat && !walk) {
-		VM_WARN_ON_ONCE(current_is_kswapd());
-
-		walk = kzalloc(sizeof(*walk), __GFP_HIGH | __GFP_NOMEMALLOC | __GFP_NOWARN);
+	walk = reclaim_state->mm_walk;
+	if (!walk) {
+		walk = &reclaim_state->mm_walk_data;
+		memset(walk, 0, sizeof(*walk));
+		reclaim_state->mm_walk = walk;
 	}
-
-	current->reclaim_state->mm_walk = walk;
 
 	return walk;
 }
@@ -3775,9 +3774,6 @@ static void clear_mm_walk(void)
 	VM_WARN_ON_ONCE(walk && memchr_inv(walk->mm_stats, 0, sizeof(walk->mm_stats)));
 
 	current->reclaim_state->mm_walk = NULL;
-
-	if (!current_is_kswapd())
-		kfree(walk);
 }
 
 static bool inc_min_seq(struct lruvec *lruvec, int type, bool can_swap)
@@ -3944,7 +3940,7 @@ static bool try_to_inc_max_seq(struct lruvec *lruvec, unsigned long max_seq,
 		goto done;
 	}
 
-	walk = set_mm_walk(NULL);
+	walk = set_mm_walk();
 	if (!walk) {
 		success = iterate_mm_list_nowalk(lruvec, max_seq);
 		goto done;
@@ -4085,7 +4081,7 @@ static void lru_gen_age_node(struct pglist_data *pgdat, struct scan_control *sc)
 		return;
 	}
 
-	set_mm_walk(pgdat);
+	set_mm_walk();
 
 	memcg = mem_cgroup_iter(NULL, NULL, NULL);
 	do {
@@ -4719,7 +4715,7 @@ static void lru_gen_shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc
 
 	blk_start_plug(&plug);
 
-	set_mm_walk(lruvec_pgdat(lruvec));
+	set_mm_walk();
 
 	while (true) {
 		int delta;
@@ -5282,7 +5278,7 @@ static ssize_t lru_gen_seq_write(struct file *file, const char __user *src,
 	set_task_reclaim_state(current, &sc.reclaim_state);
 	flags = memalloc_noreclaim_save();
 	blk_start_plug(&plug);
-	if (!set_mm_walk(NULL)) {
+	if (!set_mm_walk()) {
 		err = -ENOMEM;
 		goto done;
 	}
