@@ -20,6 +20,8 @@
 #include <linux/dcache.h>
 #include <linux/file.h>
 #include <linux/mm.h>
+#include <linux/mutex.h>
+#include <linux/notifier.h>
 #include <linux/sched/task.h>
 #include <linux/compiler.h>
 
@@ -192,6 +194,8 @@ static ssize_t rcu_normal_store(struct kobject *kobj,
 KERNEL_ATTR_RW(rcu_normal);
 #endif /* #ifndef CONFIG_TINY_RCU */
 
+static DEFINE_MUTEX(throttlers_mode_lock);
+static BLOCKING_NOTIFIER_HEAD(throttlers_chain);
 static enum throttlers_mode protection_mode;
 static bool protect_from_init __ro_after_init = true;
 
@@ -262,6 +266,18 @@ bool throttlers_current(void)
 }
 EXPORT_SYMBOL_GPL(throttlers_current);
 
+int throttlers_register_notifier(struct notifier_block *nb)
+{
+	return blocking_notifier_chain_register(&throttlers_chain, nb);
+}
+EXPORT_SYMBOL_GPL(throttlers_register_notifier);
+
+int throttlers_unregister_notifier(struct notifier_block *nb)
+{
+	return blocking_notifier_chain_unregister(&throttlers_chain, nb);
+}
+EXPORT_SYMBOL_GPL(throttlers_unregister_notifier);
+
 static ssize_t throttlers_protection_show(struct kobject *kobj,
 					  struct kobj_attribute *attr, char *buf)
 {
@@ -284,7 +300,12 @@ static ssize_t throttlers_protection_store(struct kobject *kobj,
 	if (mode < THROTTLERS_OFF || mode > THROTTLERS_MAX)
 		return -EINVAL;
 
-	WRITE_ONCE(protection_mode, mode);
+	mutex_lock(&throttlers_mode_lock);
+	if (mode != protection_mode) {
+		WRITE_ONCE(protection_mode, mode);
+		blocking_notifier_call_chain(&throttlers_chain, mode, NULL);
+	}
+	mutex_unlock(&throttlers_mode_lock);
 	return count;
 }
 KERNEL_ATTR_RW(throttlers_protection);

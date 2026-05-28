@@ -18,6 +18,8 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
+#include <linux/mutex.h>
+#include <linux/notifier.h>
 #include <linux/throttlers_protection.h>
 
 #include <gpex_clock.h>
@@ -143,41 +145,35 @@ GPEX_STATIC ssize_t reset_time_in_state(const char *buf, size_t count)
 }
 CREATE_SYSFS_DEVICE_WRITE_FUNCTION(reset_time_in_state)
 
+static DEFINE_MUTEX(gpex_user_lock);
+static bool max_lock_throttler;
+
 GPEX_STATIC ssize_t set_max_lock_dvfs(const char *buf, size_t count)
 {
-	int ret, clock = 0;
+	int requested, clock, ret;
 
+	ret = kstrtoint(buf, 0, &requested);
+	if (ret || requested < 0)
+		return -ENOENT;
+
+	mutex_lock(&gpex_user_lock);
 	if (throttlers_block_max())
-		return count;
+		goto out;
 
-	if (sysfs_streq("0", buf)) {
-		clk_info->user_max_lock_input = 0;
-		gpex_clock_lock_clock(GPU_CLOCK_MAX_UNLOCK, SYSFS_LOCK, 0);
-	} else {
-		ret = kstrtoint(buf, 0, &clock);
-		if (ret) {
-			GPU_LOG(MALI_EXYNOS_WARNING, "%s: invalid value\n", __func__);
-			return -ENOENT;
-		}
-
-		clk_info->user_max_lock_input = clock;
-
-		clock = gpex_get_valid_gpu_clock(clock, false);
-
-		ret = gpex_clock_get_table_idx(clock);
-		if ((ret < gpex_clock_get_table_idx(gpex_clock_get_max_clock())) ||
-		    (ret > gpex_clock_get_table_idx(gpex_clock_get_min_clock()))) {
-			GPU_LOG(MALI_EXYNOS_WARNING, "%s: invalid clock value (%d)\n", __func__,
-				clock);
-			return -ENOENT;
-		}
-
-		if (clock == gpex_clock_get_max_clock())
-			gpex_clock_lock_clock(GPU_CLOCK_MAX_UNLOCK, SYSFS_LOCK, 0);
-		else
-			gpex_clock_lock_clock(GPU_CLOCK_MAX_LOCK, SYSFS_LOCK, clock);
+	clock = gpex_get_valid_gpu_clock(requested, false);
+	if (clock < 0) {
+		mutex_unlock(&gpex_user_lock);
+		return -ENOENT;
 	}
 
+	if (!clock || clock == gpex_clock_get_max_clock())
+		gpex_clock_lock_clock(GPU_CLOCK_MAX_UNLOCK, SYSFS_LOCK, 0);
+	else
+		gpex_clock_lock_clock(GPU_CLOCK_MAX_LOCK, SYSFS_LOCK, clock);
+	clk_info->user_max_lock_input = requested;
+	max_lock_throttler = throttlers_current();
+out:
+	mutex_unlock(&gpex_user_lock);
 	return count;
 }
 CREATE_SYSFS_DEVICE_WRITE_FUNCTION(set_max_lock_dvfs)
@@ -484,9 +480,37 @@ GPEX_STATIC ssize_t show_gpu_freq_table(char *buf)
 }
 CREATE_SYSFS_KOBJECT_READ_FUNCTION(show_gpu_freq_table)
 
+static int gpex_refresh_throttlers(struct notifier_block *nb, unsigned long mode, void *data)
+{
+	mutex_lock(&gpex_user_lock);
+	if (mode >= THROTTLERS_MAX && max_lock_throttler) {
+		max_lock_throttler = false;
+		clk_info->user_max_lock_input = 0;
+		gpex_clock_lock_clock(GPU_CLOCK_MAX_UNLOCK, SYSFS_LOCK, 0);
+	}
+	mutex_unlock(&gpex_user_lock);
+	return NOTIFY_OK;
+}
+
+static struct notifier_block gpex_throttlers_nb = {
+	.notifier_call = gpex_refresh_throttlers,
+};
+
+void gpex_clock_protection_init(void)
+{
+	if (throttlers_register_notifier(&gpex_throttlers_nb))
+		pr_err("gpex: failed to register throttlers notifier\n");
+}
+
+void gpex_clock_protection_term(void)
+{
+	throttlers_unregister_notifier(&gpex_throttlers_nb);
+}
+
 int gpex_clock_sysfs_init(struct _clock_info *_clk_info)
 {
 	clk_info = _clk_info;
+	max_lock_throttler = false;
 
 	GPEX_UTILS_SYSFS_DEVICE_FILE_ADD(clock, show_clock, set_clock);
 	GPEX_UTILS_SYSFS_DEVICE_FILE_ADD_RO(asv_table, show_asv_table);

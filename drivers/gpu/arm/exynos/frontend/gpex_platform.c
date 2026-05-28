@@ -26,6 +26,8 @@
 #include <gpex_qos.h>
 #include <gpex_thermal.h>
 #include <gpex_clock.h>
+
+#include "gpex_clock_internal.h"
 #include <gpex_ifpo.h>
 #include <gpex_tsg.h>
 #include <gpex_clboost.h>
@@ -88,6 +90,7 @@ int gpex_platform_init(struct device **dev)
 
 	runtime_test_runner_init();
 
+	gpex_clock_protection_init();
 	gpex_utils_sysfs_kobject_files_create();
 	gpex_utils_sysfs_device_files_create();
 
@@ -96,6 +99,7 @@ int gpex_platform_init(struct device **dev)
 
 void gpex_platform_term(void)
 {
+	gpex_clock_protection_term();
 	runtime_test_runner_term();
 
 	gpexbe_mem_usage_term();

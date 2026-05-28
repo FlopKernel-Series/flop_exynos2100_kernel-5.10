@@ -569,7 +569,7 @@ static ssize_t store_freq_qos_min(struct device *dev,
 	if (!domain)
 		return -EINVAL;
 
-	freq_qos_update_request(&domain->user_min_qos_req, freq);
+	freq_qos_update_user_request(&domain->user_min_qos_req, freq);
 
 	return count;
 }
@@ -607,7 +607,7 @@ static ssize_t store_freq_qos_max(struct device *dev,
 	if (!domain)
 		return -EINVAL;
 
-	freq_qos_update_request(&domain->user_max_qos_req, freq);
+	freq_qos_update_user_request(&domain->user_max_qos_req, freq);
 
 	return count;
 }
@@ -688,7 +688,7 @@ static ssize_t cpufreq_fops_write(struct file *filp, const char __user *buf,
 	if (req->type == FREQ_QOS_MAX && throttlers_block_max())
 		return count;
 
-	freq_qos_update_request(req, value);
+	freq_qos_update_user_request(req, value);
 
 	return count;
 }

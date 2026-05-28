@@ -1481,9 +1481,27 @@ static int init_ufc(struct device_node *dn)
 	return 0;
 }
 
+static int exynos_ufc_refresh_throttlers(struct notifier_block *nb,
+					unsigned long mode, void *data)
+{
+	if (mode >= THROTTLERS_MAX)
+		ufc_update_max_limit();
+
+	return NOTIFY_OK;
+}
+
+static struct notifier_block exynos_ufc_throttlers_nb = {
+	.notifier_call = exynos_ufc_refresh_throttlers,
+};
+
+static void exynos_ufc_unregister_throttlers(void *data)
+{
+	throttlers_unregister_notifier(&exynos_ufc_throttlers_nb);
+}
+
 static int exynos_ufc_init(struct platform_device *pdev)
 {
-	int cpu;
+	int cpu, ret;
 	struct device_node *dn;
 
 	dn = of_find_node_by_name(pdev->dev.of_node, "ufc");
@@ -1539,6 +1557,12 @@ static int exynos_ufc_init(struct platform_device *pdev)
 #endif
 
 	ufc_add_request(&user_ufc_req);
+
+	ret = throttlers_register_notifier(&exynos_ufc_throttlers_nb);
+	if (!ret)
+		ret = devm_add_action_or_reset(&pdev->dev, exynos_ufc_unregister_throttlers, NULL);
+	if (ret)
+		dev_err(&pdev->dev, "failed to register throttlers notifier: %d\n", ret);
 
 	pr_info("exynos-ufc: Complete UFC driver initialization\n");
 

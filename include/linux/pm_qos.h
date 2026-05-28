@@ -111,7 +111,10 @@ struct freq_qos_request {
 	enum freq_qos_req_type type;
 	struct plist_node pnode;
 	struct freq_constraints *qos;
-	ANDROID_OEM_DATA_ARRAY(1, 2);
+	union {
+		ANDROID_OEM_DATA_ARRAY(1, 2);
+		bool is_throttler;
+	};
 };
 
 
@@ -324,6 +327,8 @@ int freq_qos_add_request(struct freq_constraints *qos,
 			 struct freq_qos_request *req,
 			 enum freq_qos_req_type type, s32 value);
 int freq_qos_update_request(struct freq_qos_request *req, s32 new_value);
+int freq_qos_update_user_request(struct freq_qos_request *req, s32 new_value);
+void freq_qos_refresh_throttlers(struct freq_constraints *qos);
 int freq_qos_remove_request(struct freq_qos_request *req);
 int freq_qos_apply(struct freq_qos_request *req,
 		   enum pm_qos_req_action action, s32 value);

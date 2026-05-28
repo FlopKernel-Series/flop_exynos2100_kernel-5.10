@@ -665,6 +665,29 @@ static bool exynos_pm_qos_is_freq_max_class(int qos_class)
 	}
 }
 
+static bool exynos_pm_qos_is_freq_min_class(int qos_class)
+{
+	switch (qos_class) {
+	case PM_QOS_CLUSTER0_FREQ_MIN:
+	case PM_QOS_CLUSTER1_FREQ_MIN:
+	case PM_QOS_CLUSTER2_FREQ_MIN:
+	case PM_QOS_GPU_THROUGHPUT_MIN:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static bool exynos_pm_qos_skip_request(struct exynos_pm_qos_request *req,
+				       enum throttlers_mode mode)
+{
+	return req->is_throttler &&
+	       ((mode >= THROTTLERS_MAX &&
+		 exynos_pm_qos_is_freq_max_class(req->exynos_pm_qos_class)) ||
+		(mode >= THROTTLERS_MIN_MAX &&
+		 exynos_pm_qos_is_freq_min_class(req->exynos_pm_qos_class)));
+}
+
 static ssize_t exynos_pm_qos_power_write(struct file *filp, const char __user *buf,
 		size_t count, loff_t *f_pos);
 static ssize_t exynos_pm_qos_power_read(struct file *filp, char __user *buf,
@@ -683,6 +706,8 @@ static const struct file_operations exynos_pm_qos_power_fops = {
 /* unlocked internal variant */
 static inline int exynos_pm_qos_get_value(struct exynos_pm_qos_constraints *c)
 {
+	enum throttlers_mode mode = throttlers_protection_mode();
+	struct exynos_pm_qos_request *req;
 	struct plist_node *node;
 	int total_value = 0;
 
@@ -691,10 +716,20 @@ static inline int exynos_pm_qos_get_value(struct exynos_pm_qos_constraints *c)
 
 	switch (c->type) {
 	case EXYNOS_PM_QOS_MIN:
-		return plist_first(&c->list)->prio;
+		if (mode < THROTTLERS_MAX)
+			return plist_first(&c->list)->prio;
+		plist_for_each_entry(req, &c->list, node)
+			if (!exynos_pm_qos_skip_request(req, mode))
+				return req->node.prio;
+		return c->no_constraint_value;
 
 	case EXYNOS_PM_QOS_MAX:
-		return plist_last(&c->list)->prio;
+		if (mode < THROTTLERS_MIN_MAX)
+			return plist_last(&c->list)->prio;
+		list_for_each_entry_reverse(req, &c->list.node_list, node.node_list)
+			if (!exynos_pm_qos_skip_request(req, mode))
+				return req->node.prio;
+		return c->no_constraint_value;
 
 	case EXYNOS_PM_QOS_SUM:
 		plist_for_each(node, &c->list)
@@ -890,16 +925,32 @@ DEFINE_SHOW_ATTRIBUTE(exynos_pm_qos_debug);
  * This function returns 1 if the aggregated constraint value has changed, 0
  *  otherwise.
  */
-int exynos_pm_qos_update_target(struct exynos_pm_qos_constraints *c, struct plist_node *node,
-			 enum exynos_pm_qos_req_action action, int value)
+static int __exynos_pm_qos_update_target(struct exynos_pm_qos_constraints *c,
+					 struct plist_node *node,
+					 enum exynos_pm_qos_req_action action, int value,
+					 bool is_throttler)
 {
+	struct exynos_pm_qos_request *req = container_of(node, struct exynos_pm_qos_request, node);
 	unsigned long flags;
 	int prev_value, curr_value, new_value;
 	int ret;
 
 	mutex_lock(&c->mlock);
 	spin_lock_irqsave(&c->lock, flags);
-	prev_value = exynos_pm_qos_get_value(c);
+	if (is_throttler) {
+		enum throttlers_mode mode = throttlers_protection_mode();
+		int qos_class = req->exynos_pm_qos_class;
+
+		if ((mode >= THROTTLERS_MAX && exynos_pm_qos_is_freq_max_class(qos_class)) ||
+		    (mode >= THROTTLERS_MIN_MAX && exynos_pm_qos_is_freq_min_class(qos_class))) {
+			spin_unlock_irqrestore(&c->lock, flags);
+			mutex_unlock(&c->mlock);
+			return 0;
+		}
+	}
+
+	prev_value = c->target_value;
+	req->is_throttler = is_throttler;
 	if (value == EXYNOS_PM_QOS_DEFAULT_VALUE)
 		new_value = c->default_value;
 	else
@@ -934,19 +985,20 @@ int exynos_pm_qos_update_target(struct exynos_pm_qos_constraints *c, struct plis
 	//	trace_pm_qos_update_target((enum pm_qos_req_action)action, prev_value, curr_value);
 	if (prev_value != curr_value) {
 		ret = 1;
-		if (c->notifiers) {
-			struct exynos_pm_qos_request *req =
-				container_of(node, struct exynos_pm_qos_request, node);
-
-			blocking_notifier_call_chain(c->notifiers,
-					(unsigned long)curr_value,
-					(void *)&req->exynos_pm_qos_class);
-		}
+		if (c->notifiers)
+			blocking_notifier_call_chain(c->notifiers, curr_value,
+						     &req->exynos_pm_qos_class);
 	} else {
 		ret = 0;
 	}
 	mutex_unlock(&c->mlock);
 	return ret;
+}
+
+int exynos_pm_qos_update_target(struct exynos_pm_qos_constraints *c, struct plist_node *node,
+			       enum exynos_pm_qos_req_action action, int value)
+{
+	return __exynos_pm_qos_update_target(c, node, action, value, false);
 }
 
 /**
@@ -972,7 +1024,7 @@ static void __exynos_pm_qos_update_request(struct exynos_pm_qos_request *req,
 {
 //	trace_pm_qos_update_request(req->exynos_pm_qos_class, new_value);
 
-	if (new_value != req->node.prio)
+	if (new_value != req->node.prio || READ_ONCE(req->is_throttler))
 		exynos_pm_qos_update_target(
 			exynos_pm_qos_array[req->exynos_pm_qos_class]->constraints,
 			&req->node, EXYNOS_PM_QOS_UPDATE_REQ, new_value);
@@ -1074,7 +1126,7 @@ void exynos_pm_qos_update_request_timeout(struct exynos_pm_qos_request *req, s32
 
 //	trace_pm_qos_update_request_timeout(req->exynos_pm_qos_class,
 //					    new_value, timeout_us);
-	if (new_value != req->node.prio)
+	if (new_value != req->node.prio || READ_ONCE(req->is_throttler))
 		exynos_pm_qos_update_target(
 			exynos_pm_qos_array[req->exynos_pm_qos_class]->constraints,
 			&req->node, EXYNOS_PM_QOS_UPDATE_REQ, new_value);
@@ -1248,11 +1300,10 @@ static ssize_t exynos_pm_qos_power_write(struct file *filp, const char __user *b
 	}
 
 	req = filp->private_data;
-	if (exynos_pm_qos_is_freq_max_class(req->exynos_pm_qos_class) &&
-	    throttlers_block_max())
-		return count;
-
-	exynos_pm_qos_update_request(req, value);
+	cancel_delayed_work_sync(&req->work);
+	__exynos_pm_qos_update_target(exynos_pm_qos_array[req->exynos_pm_qos_class]->constraints,
+				      &req->node, EXYNOS_PM_QOS_UPDATE_REQ, value,
+				      throttlers_current());
 
 	return count;
 }
@@ -1294,6 +1345,40 @@ void exynos_pm_qos_procfs_init(struct proc_dir_entry *parent)
 }
 EXPORT_SYMBOL_GPL(exynos_pm_qos_procfs_init);
 
+static int exynos_pm_qos_refresh_throttlers(struct notifier_block *nb,
+					   unsigned long mode, void *data)
+{
+	int qos_class;
+
+	for (qos_class = PM_QOS_CLUSTER0_FREQ_MIN;
+	     qos_class < EXYNOS_PM_QOS_NUM_CLASSES; qos_class++) {
+		struct exynos_pm_qos_constraints *c;
+		int prev_value, curr_value;
+		unsigned long flags;
+
+		if (!exynos_pm_qos_is_freq_max_class(qos_class) &&
+		    !exynos_pm_qos_is_freq_min_class(qos_class))
+			continue;
+
+		c = exynos_pm_qos_array[qos_class]->constraints;
+		mutex_lock(&c->mlock);
+		spin_lock_irqsave(&c->lock, flags);
+		prev_value = c->target_value;
+		curr_value = exynos_pm_qos_get_value(c);
+		exynos_pm_qos_set_value(c, curr_value);
+		spin_unlock_irqrestore(&c->lock, flags);
+
+		if (prev_value != curr_value && c->notifiers)
+			blocking_notifier_call_chain(c->notifiers, curr_value, &qos_class);
+		mutex_unlock(&c->mlock);
+	}
+	return NOTIFY_OK;
+}
+
+static struct notifier_block exynos_pm_qos_throttlers_nb = {
+	.notifier_call = exynos_pm_qos_refresh_throttlers,
+};
+
 static int exynos_pm_qos_power_init(void)
 {
 	int ret = 0;
@@ -1313,7 +1398,7 @@ static int exynos_pm_qos_power_init(void)
 		}
 	}
 
-	return ret;
+	return throttlers_register_notifier(&exynos_pm_qos_throttlers_nb);
 }
 late_initcall(exynos_pm_qos_power_init);
 # define plist_check_head(h)	do { } while (0)

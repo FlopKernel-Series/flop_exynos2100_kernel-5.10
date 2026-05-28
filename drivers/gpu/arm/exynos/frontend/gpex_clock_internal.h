@@ -54,6 +54,13 @@ struct _clock_info {
 };
 
 int gpex_clock_sysfs_init(struct _clock_info *_clk_info);
+#if IS_ENABLED(CONFIG_MALI_EXYNOS_CLOCK)
+void gpex_clock_protection_init(void);
+void gpex_clock_protection_term(void);
+#else
+static inline void gpex_clock_protection_init(void) {}
+static inline void gpex_clock_protection_term(void) {}
+#endif
 
 int gpex_clock_update_time_in_state(int clock);
 int gpex_clock_init_time_in_state(void);
