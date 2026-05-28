@@ -124,6 +124,7 @@ struct exynos_pm_qos_request {
 	struct delayed_work work; /* for exynos_pm_qos_update_request_timeout */
 	char *func;
 	unsigned int line;
+	bool is_throttler;
 };
 
 struct exynos_pm_qos_flags_request {

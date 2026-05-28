@@ -4,6 +4,8 @@
 
 #include <linux/types.h>
 
+struct notifier_block;
+
 enum throttlers_mode {
 	THROTTLERS_OFF,
 	THROTTLERS_MAX,
@@ -13,6 +15,8 @@ enum throttlers_mode {
 #ifdef CONFIG_SYSFS
 enum throttlers_mode throttlers_protection_mode(void);
 bool throttlers_current(void);
+int throttlers_register_notifier(struct notifier_block *nb);
+int throttlers_unregister_notifier(struct notifier_block *nb);
 #else
 static inline enum throttlers_mode throttlers_protection_mode(void)
 {
@@ -22,6 +26,16 @@ static inline enum throttlers_mode throttlers_protection_mode(void)
 static inline bool throttlers_current(void)
 {
 	return false;
+}
+
+static inline int throttlers_register_notifier(struct notifier_block *nb)
+{
+	return 0;
+}
+
+static inline int throttlers_unregister_notifier(struct notifier_block *nb)
+{
+	return 0;
 }
 #endif
 

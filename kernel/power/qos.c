@@ -31,6 +31,7 @@
 #include <linux/string.h>
 #include <linux/platform_device.h>
 #include <linux/init.h>
+#include <linux/throttlers_protection.h>
 #include <linux/kernel.h>
 #include <linux/debugfs.h>
 #include <linux/seq_file.h>
@@ -110,32 +111,11 @@ static inline void pm_qos_set_value_for_cpus(struct pm_qos_constraints *c)
 		c->target_per_cpu[cpu] = qos_val[cpu];
 }
 
-/**
- * pm_qos_update_target - Update a list of PM QoS constraint requests.
- * @c: List of PM QoS requests.
- * @node: Target list entry.
- * @action: Action to carry out (add, update or remove).
- * @value: New request value for the target list entry.
- *
- * Update the given list of PM QoS constraint requests, @c, by carrying an
- * @action involving the @node list entry and @value on it.
- *
- * The recognized values of @action are PM_QOS_ADD_REQ (store @value in @node
- * and add it to the list), PM_QOS_UPDATE_REQ (remove @node from the list, store
- * @value in it and add it to the list again), and PM_QOS_REMOVE_REQ (remove
- * @node from the list, ignore @value).
- *
- * Return: 1 if the aggregate constraint value has changed, 0  otherwise.
- */
-int pm_qos_update_target(struct pm_qos_constraints *c, struct plist_node *node,
-			 enum pm_qos_req_action action, int value)
+static void pm_qos_update_list(struct pm_qos_constraints *c, struct plist_node *node,
+			       enum pm_qos_req_action action, int value)
 {
-	int prev_value, curr_value, new_value;
-	unsigned long flags;
+	int new_value;
 
-	spin_lock_irqsave(&pm_qos_lock, flags);
-
-	prev_value = pm_qos_get_value(c);
 	if (value == PM_QOS_DEFAULT_VALUE)
 		new_value = c->default_value;
 	else
@@ -160,6 +140,35 @@ int pm_qos_update_target(struct pm_qos_constraints *c, struct plist_node *node,
 		/* no action */
 		;
 	}
+}
+
+/**
+ * pm_qos_update_target - Update a list of PM QoS constraint requests.
+ * @c: List of PM QoS requests.
+ * @node: Target list entry.
+ * @action: Action to carry out (add, update or remove).
+ * @value: New request value for the target list entry.
+ *
+ * Update the given list of PM QoS constraint requests, @c, by carrying an
+ * @action involving the @node list entry and @value on it.
+ *
+ * The recognized values of @action are PM_QOS_ADD_REQ (store @value in @node
+ * and add it to the list), PM_QOS_UPDATE_REQ (remove @node from the list, store
+ * @value in it and add it to the list again), and PM_QOS_REMOVE_REQ (remove
+ * @node from the list, ignore @value).
+ *
+ * Return: 1 if the aggregate constraint value has changed, 0  otherwise.
+ */
+int pm_qos_update_target(struct pm_qos_constraints *c, struct plist_node *node,
+			 enum pm_qos_req_action action, int value)
+{
+	int prev_value, curr_value;
+	unsigned long flags;
+
+	spin_lock_irqsave(&pm_qos_lock, flags);
+
+	prev_value = pm_qos_get_value(c);
+	pm_qos_update_list(c, node, action, value);
 
 	curr_value = pm_qos_get_value(c);
 	pm_qos_set_value(c, curr_value);
@@ -619,6 +628,77 @@ s32 freq_qos_read_value(struct freq_constraints *qos,
 	return ret;
 }
 
+static int freq_qos_get_target(struct pm_qos_constraints *c,
+			       enum freq_qos_req_type type)
+{
+	enum throttlers_mode mode = throttlers_protection_mode();
+	struct freq_qos_request *req;
+
+	if (mode < (type == FREQ_QOS_MAX ? THROTTLERS_MAX : THROTTLERS_MIN_MAX))
+		return pm_qos_get_value(c);
+
+	if (type == FREQ_QOS_MAX) {
+		plist_for_each_entry(req, &c->list, pnode)
+			if (!req->is_throttler)
+				return req->pnode.prio;
+	} else {
+		list_for_each_entry_reverse(req, &c->list.node_list, pnode.node_list)
+			if (!req->is_throttler)
+				return req->pnode.prio;
+	}
+
+	return c->no_constraint_value;
+}
+
+static int freq_qos_notify(struct pm_qos_constraints *c, enum pm_qos_req_action action,
+			   int prev_value, int curr_value)
+{
+	trace_pm_qos_update_target(action, prev_value, curr_value);
+	if (prev_value == curr_value)
+		return 0;
+
+	if (c->notifiers)
+		blocking_notifier_call_chain(c->notifiers, curr_value, NULL);
+	return 1;
+}
+
+static int freq_qos_apply_request(struct freq_qos_request *req,
+				  enum pm_qos_req_action action, s32 value,
+				  bool is_throttler)
+{
+	struct pm_qos_constraints *c;
+	unsigned long flags;
+	int prev_value, curr_value;
+
+	switch (req->type) {
+	case FREQ_QOS_MIN:
+		c = &req->qos->min_freq;
+		break;
+	case FREQ_QOS_MAX:
+		c = &req->qos->max_freq;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	spin_lock_irqsave(&pm_qos_lock, flags);
+	if (is_throttler &&
+	    throttlers_protection_mode() >= (req->type == FREQ_QOS_MAX ?
+					    THROTTLERS_MAX : THROTTLERS_MIN_MAX)) {
+		spin_unlock_irqrestore(&pm_qos_lock, flags);
+		return 0;
+	}
+
+	prev_value = c->target_value;
+	req->is_throttler = is_throttler;
+	pm_qos_update_list(c, &req->pnode, action, value);
+	curr_value = freq_qos_get_target(c, req->type);
+	pm_qos_set_value(c, curr_value);
+	spin_unlock_irqrestore(&pm_qos_lock, flags);
+
+	return freq_qos_notify(c, action, prev_value, curr_value);
+}
+
 /**
  * freq_qos_apply - Add/modify/remove frequency QoS request.
  * @req: Constraint request to apply.
@@ -628,24 +708,30 @@ s32 freq_qos_read_value(struct freq_constraints *qos,
  * This is only meant to be called from inside pm_qos, not drivers.
  */
 int freq_qos_apply(struct freq_qos_request *req,
-			  enum pm_qos_req_action action, s32 value)
+		   enum pm_qos_req_action action, s32 value)
 {
-	int ret;
+	return freq_qos_apply_request(req, action, value, false);
+}
 
-	switch(req->type) {
-	case FREQ_QOS_MIN:
-		ret = pm_qos_update_target(&req->qos->min_freq, &req->pnode,
-					   action, value);
-		break;
-	case FREQ_QOS_MAX:
-		ret = pm_qos_update_target(&req->qos->max_freq, &req->pnode,
-					   action, value);
-		break;
-	default:
-		ret = -EINVAL;
-	}
+static void freq_qos_refresh_target(struct pm_qos_constraints *c,
+				    enum freq_qos_req_type type)
+{
+	unsigned long flags;
+	int prev_value, curr_value;
 
-	return ret;
+	spin_lock_irqsave(&pm_qos_lock, flags);
+	prev_value = c->target_value;
+	curr_value = freq_qos_get_target(c, type);
+	pm_qos_set_value(c, curr_value);
+	spin_unlock_irqrestore(&pm_qos_lock, flags);
+
+	freq_qos_notify(c, PM_QOS_UPDATE_REQ, prev_value, curr_value);
+}
+
+void freq_qos_refresh_throttlers(struct freq_constraints *qos)
+{
+	freq_qos_refresh_target(&qos->max_freq, FREQ_QOS_MAX);
+	freq_qos_refresh_target(&qos->min_freq, FREQ_QOS_MIN);
 }
 
 /**
@@ -709,12 +795,22 @@ int freq_qos_update_request(struct freq_qos_request *req, s32 new_value)
 		return -EINVAL;
 
 	trace_android_vh_freq_qos_update_request(req, new_value);
-	if (req->pnode.prio == new_value)
+	if (req->pnode.prio == new_value && !READ_ONCE(req->is_throttler))
 		return 0;
 
 	return freq_qos_apply(req, PM_QOS_UPDATE_REQ, new_value);
 }
 EXPORT_SYMBOL_GPL(freq_qos_update_request);
+
+int freq_qos_update_user_request(struct freq_qos_request *req, s32 new_value)
+{
+	if (!req || !freq_qos_request_active(req))
+		return -EINVAL;
+
+	trace_android_vh_freq_qos_update_request(req, new_value);
+	return freq_qos_apply_request(req, PM_QOS_UPDATE_REQ, new_value, throttlers_current());
+}
+EXPORT_SYMBOL_GPL(freq_qos_update_user_request);
 
 /**
  * freq_qos_remove_request - Remove frequency QoS request from its list.

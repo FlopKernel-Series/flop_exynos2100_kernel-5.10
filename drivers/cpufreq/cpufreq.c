@@ -748,7 +748,7 @@ static ssize_t store_##file_name					\
 	if (policy->object##_freq_req->type == FREQ_QOS_MAX &&	\
 	    throttlers_block_max())					\
 		return count;						\
-	ret = freq_qos_update_request(policy->object##_freq_req, val);\
+	ret = freq_qos_update_user_request(policy->object##_freq_req, val); \
 	return ret >= 0 ? count : ret;					\
 }
 
@@ -2907,6 +2907,28 @@ int cpufreq_unregister_driver(struct cpufreq_driver *driver)
 }
 EXPORT_SYMBOL_GPL(cpufreq_unregister_driver);
 
+static int cpufreq_refresh_throttlers(struct notifier_block *nb, unsigned long mode, void *data)
+{
+	struct cpufreq_policy *policy;
+	unsigned int cpu;
+
+	cpus_read_lock();
+	for_each_possible_cpu(cpu) {
+		policy = cpufreq_cpu_get(cpu);
+		if (!policy)
+			continue;
+		if (cpu == cpumask_first(policy->related_cpus))
+			freq_qos_refresh_throttlers(&policy->constraints);
+		cpufreq_cpu_put(policy);
+	}
+	cpus_read_unlock();
+	return NOTIFY_OK;
+}
+
+static struct notifier_block cpufreq_throttlers_nb = {
+	.notifier_call = cpufreq_refresh_throttlers,
+};
+
 static int __init cpufreq_core_init(void)
 {
 	struct cpufreq_governor *gov = cpufreq_default_governor();
@@ -2925,3 +2947,9 @@ static int __init cpufreq_core_init(void)
 module_param(off, int, 0444);
 module_param_string(default_governor, default_governor, CPUFREQ_NAME_LEN, 0444);
 core_initcall(cpufreq_core_init);
+
+static int __init cpufreq_throttlers_init(void)
+{
+	return throttlers_register_notifier(&cpufreq_throttlers_nb);
+}
+core_initcall(cpufreq_throttlers_init);
