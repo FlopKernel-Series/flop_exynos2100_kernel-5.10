@@ -460,6 +460,34 @@ bool init_protection_enabled(void)
 }
 EXPORT_SYMBOL_GPL(init_protection_enabled);
 
+static bool init_debug;
+static char init_debug_default_arg[] = "init_debug=0";
+
+static int __init set_init_debug(char *val)
+{
+	int tmp = init_debug;
+
+	if (get_option(&val, &tmp))
+		init_debug = !!tmp;
+
+	return 0;
+}
+__setup("init_debug=", set_init_debug);
+
+static void __init apply_init_debug_default(void)
+{
+	char *val;
+
+	val = strchr(init_debug_default_arg, '=');
+	if (val)
+		set_init_debug(val + 1);
+}
+
+bool is_init_debug_enabled(void)
+{
+	return init_debug;
+}
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
@@ -1154,6 +1182,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	apply_usb_aoffload_disable_default();
 	apply_usb_sl_disable_default();
 	apply_init_protection_default();
+	apply_init_debug_default();
 
 	switch (get_selinux_mode()) {
 	case FK_SELINUX_MODE_ENFORCING:
@@ -1193,6 +1222,8 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 		is_usb_sl_disabled() ? "Enabled" : "Disabled");
 	pr_info("Workaround: InitProtection %s\n",
 		init_protection_enabled() ? "Enabled" : "Disabled");
+	pr_info("Workaround: InitDebugInjector %s\n",
+		is_init_debug_enabled() ? "Enabled" : "Disabled");
 
 	/*
 	 * These use large bootmem allocations and must precede
