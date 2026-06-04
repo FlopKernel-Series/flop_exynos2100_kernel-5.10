@@ -126,12 +126,14 @@
 			rmem_index = <1>;
 		};
 
+/*
 		dummy_heap: dummy_heap {
 			compatible = "shared-dma-pool";
 			reg = <0x08 0x9e000000 0x2000000>;
 			alignment = <0x00 0x400000>;
 			reusable;
 		};
+*/
 
 		camera_rmem: camera_rmem {
 			compatible = "exynos,camera_rmem";
