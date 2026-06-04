@@ -121,3 +121,9 @@ static inline int ecs_request(char *name, const struct cpumask *mask) { return 0
 static inline int sysbusy_register_notifier(struct notifier_block *nb) { return 0; };
 static inline int sysbusy_unregister_notifier(struct notifier_block *nb) { return 0; };
 #endif
+
+#ifdef CONFIG_SCHED_CASS
+extern void cass_register_ems_hooks(
+	const struct cpumask *(*ecs_allowed)(struct task_struct *p),
+	const struct cpumask *(*binding_mask)(struct task_struct *p));
+#endif

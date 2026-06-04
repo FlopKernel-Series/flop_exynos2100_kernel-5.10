@@ -740,6 +740,9 @@ static int ems_probe(struct platform_device *pdev)
 	freqboost_init();
 	frt_init(ems_kobj);
 	ecs_init(ems_kobj);
+#ifdef CONFIG_SCHED_CASS
+	cass_register_ems_hooks(ecs_cpus_allowed, cpus_binding_mask);
+#endif
 	sysbusy_init(ems_kobj);
 	emstune_init(ems_kobj, pdev->dev.of_node);
 	ems_compat_init(ems_kobj);
