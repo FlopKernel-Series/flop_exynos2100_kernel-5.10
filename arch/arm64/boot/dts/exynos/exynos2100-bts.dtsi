@@ -23,6 +23,9 @@
 				"npu_normal", "mfc_uhd_enc60",
 				"camera_heavy", "npu_performance";
 
+		/* num_channel, mif_bus_width, bus_width, mif_util, int_util*/
+		bw_params = <4 16 32 65 70>;
+
 		bts_irp0 {
 			#address-cells = <2>;
 			#size-cells = <1>;
