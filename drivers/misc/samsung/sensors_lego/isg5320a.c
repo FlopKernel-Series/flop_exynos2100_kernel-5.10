@@ -26,6 +26,7 @@
 #include <linux/interrupt.h>
 #include <linux/regulator/consumer.h>
 #include <linux/power_supply.h>
+#include <linux/sec_detect.h>
 #if defined(CONFIG_SENSORS_CORE_AP)
 #include <linux/sensor/sensors_core.h>
 #endif
@@ -581,6 +582,19 @@ static void isg5320a_enter_unknown_mode(struct isg5320a_data *data, int type)
 	}
 }
 
+#if defined(CONFIG_SEC_FACTORY) || defined(CONFIG_TEST_FOR_GRIP)
+static const struct isg5320a_reg_data *isg5320a_get_setup_reg(size_t *size)
+{
+	if (sec_get_current_device() == SEC_O1S) {
+		*size = ARRAY_SIZE(setup_reg_o1s);
+		return setup_reg_o1s;
+	}
+
+	*size = ARRAY_SIZE(setup_reg_r9s);
+	return setup_reg_r9s;
+}
+#endif
+
 static void isg5320a_initialize(struct isg5320a_data *data)
 {
 	int ret;
@@ -620,13 +634,19 @@ static void isg5320a_initialize(struct isg5320a_data *data)
 
 			isg5320a_i2c_write_one(data, data->setup_reg[index], data->setup_reg[index + 1]);
 #if defined(CONFIG_SEC_FACTORY) || defined(CONFIG_TEST_FOR_GRIP)  
-			if ((data->setup_reg[index] != setup_reg[i].addr)
-				|| (data->setup_reg[index + 1] != setup_reg[i].val))
 			{
-				GRIP_INFO("%02X %02X\n", data->setup_reg[index],
-					data->setup_reg[index + 1]);				
-				GRIP_INFO("%02X %02X\n", setup_reg[i].addr,
-					setup_reg[i].val);
+				size_t setup_reg_size;
+				const struct isg5320a_reg_data *setup_reg =
+					isg5320a_get_setup_reg(&setup_reg_size);
+
+				if (i < (int)setup_reg_size &&
+				    ((data->setup_reg[index] != setup_reg[i].addr) ||
+				     (data->setup_reg[index + 1] != setup_reg[i].val))) {
+					GRIP_INFO("%02X %02X\n", data->setup_reg[index],
+						data->setup_reg[index + 1]);
+					GRIP_INFO("%02X %02X\n", setup_reg[i].addr,
+						setup_reg[i].val);
+				}
 			}
 /*
 			isg5320a_i2c_read(data, data->setup_reg[index], &val, 1);
