@@ -219,7 +219,8 @@ static ssize_t disable_store(
 		} else {
 			if (param != -EEXIST) {
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION				
-				udev->first_restrict = false;
+				if (usb_sl_enabled())
+					udev->first_restrict = false;
 #endif				
 				udev->set_disable(udev, param);
 			}
@@ -888,7 +889,7 @@ static ssize_t whitelist_for_mdm_store(
 		goto error1;
 
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
-	if (!strncmp(buf, "VPID:", ALLOWLIST_PREFIX_SIZE)) {
+	if (usb_sl_enabled() && !strncmp(buf, "VPID:", ALLOWLIST_PREFIX_SIZE)) {
 
 		pr_info("allowlist_for_mdm_store VID, PID buf=%s\n", disable);	
 
@@ -1139,24 +1140,28 @@ static ssize_t usb_sl_store(
 	}
 
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
-	prev_secure_lock = udev->secure_lock;
+	if (usb_sl_enabled())
+		prev_secure_lock = udev->secure_lock;
 #endif
 	udev->secure_lock = secure_lock;
-	udev->set_lock_state(udev);
+	if (usb_sl_enabled())
+		udev->set_lock_state(udev);
 
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
-	if (prev_secure_lock == USB_NOTIFY_INIT_STATE
-			&& secure_lock == USB_NOTIFY_LOCK_USB_RESTRICT) {
-		if (udev->set_disable) {
-			udev->set_disable(udev, NOTIFY_BLOCK_TYPE_ALL);
-			udev->first_restrict = true;
-		}
-	} else if (udev->first_restrict
-					&& (secure_lock == USB_NOTIFY_UNLOCK
-							|| secure_lock == USB_NOTIFY_LOCK_USB_WORK)) {
-		if (udev->set_disable) {
-			udev->set_disable(udev, NOTIFY_BLOCK_TYPE_NONE);
-			udev->first_restrict = false;
+	if (usb_sl_enabled()) {
+		if (prev_secure_lock == USB_NOTIFY_INIT_STATE
+				&& secure_lock == USB_NOTIFY_LOCK_USB_RESTRICT) {
+			if (udev->set_disable) {
+				udev->set_disable(udev, NOTIFY_BLOCK_TYPE_ALL);
+				udev->first_restrict = true;
+			}
+		} else if (udev->first_restrict
+						&& (secure_lock == USB_NOTIFY_UNLOCK
+								|| secure_lock == USB_NOTIFY_LOCK_USB_WORK)) {
+			if (udev->set_disable) {
+				udev->set_disable(udev, NOTIFY_BLOCK_TYPE_NONE);
+				udev->first_restrict = false;
+			}
 		}
 	}
 

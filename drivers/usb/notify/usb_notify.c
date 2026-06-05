@@ -734,7 +734,7 @@ int do_notify_blockstate(struct otg_notify *n, unsigned long event,
 	case NOTIFY_EVENT_SMARTDOCK_USB:
 	case NOTIFY_EVENT_VBUS:
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
-		if (enable && (u_notify->lock_state == USB_NOTIFY_LOCK_USB_RESTRICT)) {
+		if (usb_sl_enabled() && enable && (u_notify->lock_state == USB_NOTIFY_LOCK_USB_RESTRICT)) {
 			msleep(200);
 			if (check_time_secure_restrict_cond(u_notify, event))
 				send_usb_restrict_uevent(USB_TIME_SECURE_RESTRICTED);
@@ -757,7 +757,7 @@ int do_notify_blockstate(struct otg_notify *n, unsigned long event,
 			goto skip;
 		}
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
-		if (enable && (u_notify->lock_state == USB_NOTIFY_LOCK_USB_RESTRICT))
+		if (usb_sl_enabled() && enable && (u_notify->lock_state == USB_NOTIFY_LOCK_USB_RESTRICT))
 			send_usb_restrict_uevent(USB_TIME_SECURE_RESTRICTED);
 #endif
 		if (enable)
@@ -801,7 +801,7 @@ static void update_cable_status(struct otg_notify *n, unsigned long event,
 			u_notify->c_status = (start) ?
 				NOTIFY_EVENT_DISABLING : NOTIFY_EVENT_DISABLED;
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
-			if (!start)
+			if (usb_sl_enabled() && !start)
 				send_usb_restrict_uevent(USB_SECURE_RELEASE);
 #endif
 		}
@@ -823,11 +823,13 @@ static void reserve_state_check(struct work_struct *work)
 	pr_info("%s +\n", __func__);
 
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
-	wait_event_interruptible(u_noti->init_delay,
-		(u_noti->lock_state != USB_NOTIFY_INIT_STATE
-			|| u_noti->b_delay.reserve_state == NOTIFY_EVENT_VBUS));
+	if (usb_sl_enabled()) {
+		wait_event_interruptible(u_noti->init_delay,
+			(u_noti->lock_state != USB_NOTIFY_INIT_STATE
+				|| u_noti->b_delay.reserve_state == NOTIFY_EVENT_VBUS));
 
-	pr_info("%s after wait\n", __func__);
+		pr_info("%s after wait\n", __func__);
+	}
 #endif	
 
 	if (u_noti->o_notify->booting_delay_sync_usb) {
@@ -856,13 +858,13 @@ static void reserve_state_check(struct work_struct *work)
 	notify_event_unlock(u_noti, NOTIFY_EVENT_STATE);
 
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
-	if (u_noti->lock_state == USB_NOTIFY_INIT_STATE) {
+	if (usb_sl_enabled() && u_noti->lock_state == USB_NOTIFY_INIT_STATE) {
 		u_noti->udev.first_restrict = true;
 		set_notify_disable(&u_noti->udev, NOTIFY_BLOCK_TYPE_HOST);
 		u_noti->skip_possible_usb = 1;
 	}
 
-	if (!u_noti->skip_possible_usb)
+	if (!usb_sl_enabled() || !u_noti->skip_possible_usb)
 		send_external_notify(EXTERNAL_NOTIFY_POSSIBLE_USB, 1);
 #else
 	send_external_notify(EXTERNAL_NOTIFY_POSSIBLE_USB, 1);
@@ -912,6 +914,80 @@ static int set_notify_disable(struct usb_notify_dev *udev, int disable)
 	u_notify->disable_state = disable;
 
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
+	if (!usb_sl_enabled()) {
+		switch (disable) {
+		case NOTIFY_BLOCK_TYPE_ALL:
+			send_external_notify(EXTERNAL_NOTIFY_HOSTBLOCK_EARLY, 1);
+			if (is_host_cable_enable(n) ||
+				is_client_cable_enable(n)) {
+				pr_info("%s event=%s(%lu) disable\n", __func__,
+					event_string(VIRT_EVENT(u_notify->c_type)),
+						VIRT_EVENT(u_notify->c_type));
+				if (is_host_cable_enable(n)) {
+					if (!n->auto_drive_vbus &&
+						(u_notify->typec_status.power_role
+							 == HNOTIFY_SOURCE) &&
+						check_event_type(u_notify->c_type)
+							& NOTIFY_EVENT_NEED_VBUSDRIVE)
+						send_otg_notify(n,
+							NOTIFY_EVENT_DRIVE_VBUS, 0);
+				}
+				send_otg_notify(n, VIRT_EVENT(u_notify->c_type), 0);
+			}
+			send_otg_notify(n, NOTIFY_EVENT_ALL_DISABLE, 1);
+			u_notify->ndev.mode = NOTIFY_BLOCK_TYPE_ALL;
+			break;
+		case NOTIFY_BLOCK_TYPE_HOST:
+			send_external_notify(EXTERNAL_NOTIFY_HOSTBLOCK_EARLY, 1);
+			if (is_host_cable_enable(n)) {
+				pr_info("%s event=%s(%lu) disable\n", __func__,
+					event_string(VIRT_EVENT(u_notify->c_type)),
+						VIRT_EVENT(u_notify->c_type));
+				if (!n->auto_drive_vbus &&
+					(u_notify->typec_status.power_role
+						 == HNOTIFY_SOURCE) &&
+					check_event_type(u_notify->c_type)
+						& NOTIFY_EVENT_NEED_VBUSDRIVE)
+					send_otg_notify(n,
+						NOTIFY_EVENT_DRIVE_VBUS, 0);
+				send_otg_notify(n, VIRT_EVENT(u_notify->c_type), 0);
+			}
+			send_otg_notify(n, NOTIFY_EVENT_HOST_DISABLE, 1);
+			u_notify->ndev.mode = NOTIFY_BLOCK_TYPE_HOST;
+			break;
+		case NOTIFY_BLOCK_TYPE_CLIENT:
+			if (is_client_cable_enable(n)) {
+				pr_info("%s event=%s(%lu) disable\n", __func__,
+					event_string(VIRT_EVENT(u_notify->c_type)),
+						VIRT_EVENT(u_notify->c_type));
+				send_otg_notify(n, VIRT_EVENT(u_notify->c_type), 0);
+			}
+			send_otg_notify(n, NOTIFY_EVENT_CLIENT_DISABLE, 1);
+			u_notify->ndev.mode = NOTIFY_BLOCK_TYPE_CLIENT;
+			break;
+		case NOTIFY_BLOCK_TYPE_NONE:
+			send_external_notify(EXTERNAL_NOTIFY_HOSTBLOCK_EARLY, 0);
+			send_otg_notify(n, NOTIFY_EVENT_ALL_DISABLE, 0);
+			u_notify->ndev.mode = NOTIFY_BLOCK_TYPE_NONE;
+			if (is_host_cable_enable(n) ||
+				is_client_cable_enable(n)) {
+				pr_info("%s event=%s(%lu) enable\n", __func__,
+					event_string(VIRT_EVENT(u_notify->c_type)),
+						VIRT_EVENT(u_notify->c_type));
+				if (is_host_cable_enable(n)) {
+					if (!n->auto_drive_vbus &&
+						(u_notify->typec_status.power_role
+							 == HNOTIFY_SOURCE) &&
+						check_event_type(u_notify->c_type)
+							& NOTIFY_EVENT_NEED_VBUSDRIVE)
+						send_otg_notify(n,
+							NOTIFY_EVENT_DRIVE_VBUS, 1);
+				}
+				send_otg_notify(n, VIRT_EVENT(u_notify->c_type), 1);
+			}
+			break;
+		}
+	} else
 	switch (disable) {
 	case NOTIFY_BLOCK_TYPE_ALL:
 		send_external_notify(EXTERNAL_NOTIFY_HOSTBLOCK_EARLY, 1);
@@ -2465,10 +2541,10 @@ void send_otg_notify(struct otg_notify *n,
 				u_notify->b_delay.reserve_state =
 					(enable) ? event : NOTIFY_EVENT_NONE;
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
-				if (enable && (check_event_type(event) & NOTIFY_EVENT_NEED_CLIENT))
+				if (usb_sl_enabled() && enable && (check_event_type(event) & NOTIFY_EVENT_NEED_CLIENT))
 					wake_up_interruptible(&u_notify->init_delay);
 
-				if (u_notify->lock_state == USB_NOTIFY_LOCK_USB_RESTRICT)
+				if (usb_sl_enabled() && u_notify->lock_state == USB_NOTIFY_LOCK_USB_RESTRICT)
 					noti = 1;
 #endif					
 				pr_info("%s reserve event\n", __func__);

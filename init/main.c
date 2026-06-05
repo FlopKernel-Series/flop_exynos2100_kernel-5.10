@@ -402,6 +402,35 @@ bool is_usb_aoffload_disabled(void)
 }
 EXPORT_SYMBOL(is_usb_aoffload_disabled);
 
+static bool usb_sl_disable;
+static char usb_sl_disable_default_arg[] = "usb_sl_disable=0";
+
+static int __init set_usb_sl_disable(char *val)
+{
+	int tmp = usb_sl_disable;
+
+	if (get_option(&val, &tmp))
+		usb_sl_disable = tmp != 0;
+
+	return 0;
+}
+__setup("usb_sl_disable=", set_usb_sl_disable);
+
+static void __init apply_usb_sl_disable_default(void)
+{
+	char *val;
+
+	val = strchr(usb_sl_disable_default_arg, '=');
+	if (val)
+		set_usb_sl_disable(val + 1);
+}
+
+bool is_usb_sl_disabled(void)
+{
+	return usb_sl_disable;
+}
+EXPORT_SYMBOL(is_usb_sl_disabled);
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
@@ -1094,6 +1123,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	apply_panel_legacy_mode_default();
 	apply_mali_version_default();
 	apply_usb_aoffload_disable_default();
+	apply_usb_sl_disable_default();
 
 	switch (get_selinux_mode()) {
 	case FK_SELINUX_MODE_ENFORCING:
@@ -1129,6 +1159,8 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 
 	pr_info("Workaround: UsbAoffloadDisable %s\n",
 		is_usb_aoffload_disabled() ? "Enabled" : "Disabled");
+	pr_info("Workaround: UsbSlDisable %s\n",
+		is_usb_sl_disabled() ? "Enabled" : "Disabled");
 
 	/*
 	 * These use large bootmem allocations and must precede

@@ -20,6 +20,7 @@
 #include <linux/version.h>
 #include <linux/usb_notify.h>
 #include <linux/usb/hcd.h>
+#include "usb_notify_sysfs.h"
 
 #define SMARTDOCK_INDEX	1
 #define MMDOCK_INDEX	2
@@ -397,24 +398,26 @@ static int call_device_notify(struct usb_device *dev, int connect)
 				usb_set_device_state(dev, USB_STATE_NOTATTACHED);
 			}
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
-			ret = usb_check_allowlist_for_lockscreen_enabled_id(dev);
-			if (ret == USB_NOTIFY_NOLIST) {
-				pr_info("This device will be disabled.\n");
-				disconnect_usb_driver(dev);
-				usb_set_device_state(dev, USB_STATE_NOTATTACHED);
-				dev->authorized = 0;
-			} else if (ret == USB_NOTIFY_ALLOWLOST) {
-				if (!match_roothub_vid_pid(dev)) {
-					connect_usb_driver(dev);
-				} else {
-					pr_info("error. this device has same vid,pid with root hub.\n");
+			if (usb_sl_enabled()) {
+				ret = usb_check_allowlist_for_lockscreen_enabled_id(dev);
+				if (ret == USB_NOTIFY_NOLIST) {
+					pr_info("This device will be disabled.\n");
 					disconnect_usb_driver(dev);
 					usb_set_device_state(dev, USB_STATE_NOTATTACHED);
+					dev->authorized = 0;
+				} else if (ret == USB_NOTIFY_ALLOWLOST) {
+					if (!match_roothub_vid_pid(dev)) {
+						connect_usb_driver(dev);
+					} else {
+						pr_info("error. this device has same vid,pid with root hub.\n");
+						disconnect_usb_driver(dev);
+						usb_set_device_state(dev, USB_STATE_NOTATTACHED);
+					}
+				} else if (ret == USB_NOTIFY_NORESTRICT) {
+					connect_usb_driver(dev);
 				}
-			} else if (ret == USB_NOTIFY_NORESTRICT) {
-				connect_usb_driver(dev);
 			}
-#endif			
+#endif
 		} else {
 			send_otg_notify(o_notify,
 				NOTIFY_EVENT_DEVICE_CONNECT, 0);
@@ -422,7 +425,7 @@ static int call_device_notify(struct usb_device *dev, int connect)
 				(void *)&dev->descriptor.idVendor,
 				(void *)&dev->descriptor.idProduct);
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
-			if (!dev->authorized)
+			if (usb_sl_enabled() && !dev->authorized)
 				disconnect_unauthorized_device(dev);
 #endif
 		}
@@ -430,9 +433,11 @@ static int call_device_notify(struct usb_device *dev, int connect)
 		if (connect) {
 			pr_info("%s root hub\n", __func__);
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
-			if (check_usb_restrict_lock_state(o_notify))
-				intf_authorized_clear(dev);
-			save_roothub_vid_pid(dev);
+			if (usb_sl_enabled()) {
+				if (check_usb_restrict_lock_state(o_notify))
+					intf_authorized_clear(dev);
+				save_roothub_vid_pid(dev);
+			}
 #endif
 		}
 	}
