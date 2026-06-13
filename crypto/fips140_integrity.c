@@ -183,7 +183,7 @@ do_integrity_check(void)
 		if (err) {
 			pr_err("FIPS(%s) : Error to update hash\n", __func__);
 			crypto_free_shash(sdesc->shash.tfm);
-			kzfree(sdesc);
+			kfree_sensitive(sdesc);
 			return -1;
 		}
 	}
@@ -206,7 +206,7 @@ do_integrity_check(void)
 	err = finalize_hash(&sdesc->shash, runtime_hmac, sizeof(runtime_hmac));
 
 	crypto_free_shash(sdesc->shash.tfm);
-	kzfree(sdesc);
+	kfree_sensitive(sdesc);
 
 	if (err) {
 		pr_err("FIPS(%s) : Error in finalize\n", __func__);

@@ -226,9 +226,9 @@ out:
 	if (req)
 		skcipher_request_free(req);
 	if (__in_buf)
-		kzfree(__in_buf);
+		kfree_sensitive(__in_buf);
 	if (__out_buf)
-		kzfree(__out_buf);
+		kfree_sensitive(__out_buf);
 
 	return ret;
 }
@@ -396,11 +396,11 @@ error_clean_resources:
 	if (req)
 		aead_request_free(req);
 	if (__in_buf)
-		kzfree(__in_buf);
+		kfree_sensitive(__in_buf);
 	if (__out_buf)
-		kzfree(__out_buf);
+		kfree_sensitive(__out_buf);
 	if (__assoc)
-		kzfree(__assoc);
+		kfree_sensitive(__assoc);
 	return ret;
 }
 
@@ -536,7 +536,7 @@ out:
 		crypto_free_shash(tfm);
 
 	if (shash_desc)
-		kzfree(shash_desc);
+		kfree_sensitive(shash_desc);
 
 	return err;
 }
@@ -558,7 +558,7 @@ static int __test_drbg(const drbg_testvec_t *tv,
 
 	drng = crypto_alloc_rng(driver, type, mask);
 	if (IS_ERR(drng)) {
-		kzfree(buf);
+		kfree_sensitive(buf);
 		return -ENOMEM;
 	}
 
@@ -614,7 +614,7 @@ static int __test_drbg(const drbg_testvec_t *tv,
 outbuf:
 	if (drng)
 		crypto_free_rng(drng);
-	kzfree(buf);
+	kfree_sensitive(buf);
 	return ret;
 }
 
