@@ -2551,9 +2551,8 @@ static ssize_t exynos_serial_bt_log(struct file *file, char __user *userbuf, siz
 
 	return 0;
 }
-static const struct file_operations proc_fops_btlog = {
-	.owner = THIS_MODULE,
-	.read = exynos_serial_bt_log,
+static const struct proc_ops proc_fops_btlog = {
+	.proc_read = exynos_serial_bt_log,
 };
 #endif
 
