@@ -13,12 +13,14 @@
  */
 
 #include <linux/kernel.h>
+#include <linux/slab.h>
 #include <linux/vmalloc.h>
 #include <linux/io.h>
 #include <linux/jiffies.h>
 #include <linux/notifier.h>
 #include <linux/sched.h>
 #include <linux/ktime.h>
+#include <linux/timekeeping.h>
 #include <linux/sched/clock.h>
 #include <linux/delay.h>
 #include <linux/module.h>
@@ -196,6 +198,8 @@ struct memlogger {
 	int event_cdev_minor_id;
 
 	struct reserved_mem *rmem;
+	void *rmem_base_vaddr;
+	phys_addr_t rmem_free_base;
 	struct device *dev;
 };
 
@@ -228,6 +232,16 @@ static size_t _memlog_write_file(struct memlog_obj *obj,
 
 #define MEMLOG_BL_VALID_MAGIC		(0x1090BABA)
 #define MEMLOG_BL_INVALID_MAGIC		(0x10900DE1)
+
+static inline void memlog_getnstimeofday(struct rtc_time *tm)
+{
+	struct timespec64 ts64;
+
+	ktime_get_real_ts64(&ts64);
+	rtc_time64_to_tm(ts64.tv_sec - (sys_tz.tz_minuteswest * 60), tm);
+	tm->tm_year += 1900;
+	tm->tm_mon += 1;
+}
 
 static void * memlog_memcpy_align_4(void *dest, const void *src,
 							size_t n)
@@ -519,14 +533,9 @@ int memlog_write_array(struct memlog_obj *obj, int log_level, void *src)
 		*(u64 *)src = local_clock();
 
 	if (prvobj->support_utc) {
-		struct timespec ts_rtc;
 		struct rtc_time tm;
 
-		getnstimeofday(&ts_rtc);
-		rtc_time_to_tm(ts_rtc.tv_sec - (sys_tz.tz_minuteswest * 60),
-									&tm);
-		tm.tm_year += 1900;
-		tm.tm_mon += 1;
+		memlog_getnstimeofday(&tm);
 
 		if (prvobj->support_ktime)
 			memcpy(src + 8, &tm, sizeof(tm));
@@ -685,16 +694,14 @@ int memlog_write_vsprintf(struct memlog_obj *obj, int log_level,
 	}
 
 	if (prvobj->support_utc) {
-		struct timespec ts_rtc;
 		struct rtc_time tm;
 
-		getnstimeofday(&ts_rtc);
-		rtc_time_to_tm(ts_rtc.tv_sec - (sys_tz.tz_minuteswest * 60),
-									&tm);
+		memlog_getnstimeofday(&tm);
+
 		log_len += scnprintf(prvobj->string_buf + log_len,
 				MEMLOG_STRING_BUF_SIZE - log_len,
 				"%d-%02d-%02d %02d:%02d:%02d ",
-				tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+				tm.tm_year, tm.tm_mon, tm.tm_mday,
 				tm.tm_hour, tm.tm_min, tm.tm_sec);
 	}
 
@@ -1752,7 +1759,6 @@ static int memlog_add_obj(struct memlog_prv *prvdesc,
 static void _memlog_free(struct memlog_obj_prv *prvobj, bool under_creation)
 {
 	u32 type = prvobj->obj.log_type;
-	size_t size = prvobj->obj.size;
 	struct memlog_prv *prvdesc = desc_to_data(prvobj->obj.parent);
 
 	ida_simple_remove(&prvdesc->obj_minor_id, prvobj->obj_minor);
@@ -1775,10 +1781,6 @@ static void _memlog_free(struct memlog_obj_prv *prvobj, bool under_creation)
 	case MEMLOG_TYPE_DIRECT:
 		if (prvobj->obj.paddr == 0)
 			kfree(prvobj->obj.vaddr);
-		else
-			dma_free_coherent(main_desc.dev, size,
-						prvobj->obj.vaddr,
-						prvobj->obj.paddr);
 		kfree(prvobj);
 		break;
 	case MEMLOG_TYPE_FILE:
@@ -1812,6 +1814,29 @@ static void _memlog_free(struct memlog_obj_prv *prvobj, bool under_creation)
 	default:
 		break;
 	}
+}
+
+static void *memlog_alloc_coherent(size_t size, dma_addr_t *dma_handle)
+{
+	struct reserved_mem *rmem;
+	phys_addr_t end_paddr;
+	void *base;
+
+	rmem = main_desc.rmem;
+	if (!rmem)
+		return NULL;
+
+	end_paddr = rmem->base + rmem->size;
+	if (end_paddr - main_desc.rmem_free_base < size) {
+		dev_err(main_desc.dev, "%s: there is no free memory\n", __func__);
+		return NULL;
+	}
+
+	base = main_desc.rmem_base_vaddr + (main_desc.rmem_free_base - rmem->base);
+	*dma_handle = (dma_addr_t)main_desc.rmem_free_base;
+	main_desc.rmem_free_base += size;
+	main_desc.rmem_free_base = (main_desc.rmem_free_base + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
+	return base;
 }
 
 static struct memlog_obj *_memlog_alloc(struct memlog *desc, size_t size,
@@ -1914,10 +1939,7 @@ static struct memlog_obj *_memlog_alloc(struct memlog *desc, size_t size,
 	case MEMLOG_TYPE_STRING:
 	case MEMLOG_TYPE_DIRECT:
 		if (flag & MEMLOG_PROPERTY_NONCACHABLE) {
-			prvobj->obj.vaddr = dma_alloc_coherent(main_desc.dev,
-							size,
-							&prvobj->obj.paddr,
-							GFP_KERNEL);
+			prvobj->obj.vaddr = memlog_alloc_coherent(size, &prvobj->obj.paddr);
 			if (prvobj->obj.vaddr)
 				memset(prvobj->obj.vaddr, 0, size);
 		} else {
@@ -2601,6 +2623,26 @@ out:
 }
 EXPORT_SYMBOL(memlog_register);
 
+static void *memlog_rmem_set_vmap(struct reserved_mem *rmem)
+{
+	pgprot_t prot = pgprot_writecombine(PAGE_KERNEL);
+	int i, page_size;
+	struct page *page, **pages;
+	void *vaddr;
+
+	page_size = rmem->size / PAGE_SIZE;
+	pages = kcalloc(page_size, sizeof(struct page *), GFP_KERNEL);
+	page = phys_to_page(rmem->base);
+
+	for (i = 0; i < page_size; i++)
+		pages[i] = page++;
+
+	vaddr = vmap(pages, page_size, VM_NO_GUARD | VM_DMA_COHERENT, prot);
+	kfree(pages);
+
+	return vaddr;
+}
+
 static int memlog_init_rmem(struct device *dev)
 {
 	int ret = 0;
@@ -2621,14 +2663,15 @@ static int memlog_init_rmem(struct device *dev)
 		goto out;
 	}
 
-	ret = of_reserved_mem_device_init(dev);
-	if (ret) {
-		dev_err(dev, "%s: fail to init device memory\n", __func__);
-		ret = -EINVAL;
+	main_desc.rmem_base_vaddr = memlog_rmem_set_vmap(rmem);
+	if (!main_desc.rmem_base_vaddr) {
+		dev_err(dev, "%s: fail to vmap\n", __func__);
+		ret = -ENOMEM;
 		goto out;
 	}
 
 	main_desc.rmem = rmem;
+	main_desc.rmem_free_base = rmem->base;
 	dev_info(dev, "%s: success init rmem\n", __func__);
 out:
 	return ret;
