@@ -716,14 +716,12 @@ out:
 	return ret;
 }
 
-static const struct file_operations proc_last_kmsg_op = {
-	.owner	= THIS_MODULE,
-	.read 	= dbg_snapshot_last_kmsg_read,
+static const struct proc_ops proc_last_kmsg_op = {
+	.proc_read 	= dbg_snapshot_last_kmsg_read,
 };
 
-static const struct file_operations proc_first_kmsg_op = {
-	.owner	= THIS_MODULE,
-	.read 	= dbg_snapshot_first_kmsg_read,
+static const struct proc_ops proc_first_kmsg_op = {
+	.proc_read 	= dbg_snapshot_first_kmsg_read,
 };
 
 static void dbg_snapshot_init_proc(void)
@@ -875,9 +873,8 @@ static ssize_t sec_log_read_all(struct file *file, char __user *buf,
 	return count;
 }
 
-static const struct file_operations sec_log_file_ops = {
-	.owner = THIS_MODULE,
-	.read = sec_log_read_all,
+static const struct proc_ops sec_log_file_ops = {
+	.proc_read = sec_log_read_all,
 };
 
 static void sec_log_init(void)
