@@ -544,10 +544,15 @@ int ypp_hw_s_corex_update_type(void __iomem *base, u32 set_id)
 void ypp_hw_s_cmdq(void __iomem *base, u32 set_id)
 {
 	u32 val = 0;
-	YPP_SET_F(base, YUVPP_R_CQ_FRM_START_TYPE, YUVPP_F_CQ_FRM_START_TYPE, 0);
-	if (set_id >= COREX_SET_A || set_id <= COREX_SET_D)
+
+	YPP_SET_F(base, YUVPP_R_CQ_FRM_START_TYPE,
+			YUVPP_F_CQ_FRM_START_TYPE, 0);
+
+	if (set_id >= COREX_SET_A && set_id <= COREX_SET_D)
 		val = (set_id & 0x3) + (1 << 4) + (1 << 8);
-	YPP_SET_F(base, YUVPP_R_MS_ADD_TO_QUEUE, YUVPP_F_MS_ADD_TO_QUEUE, val);
+
+	YPP_SET_F(base, YUVPP_R_MS_ADD_TO_QUEUE,
+			YUVPP_F_MS_ADD_TO_QUEUE, val);
 }
 
 void ypp_hw_s_corex_init(void __iomem *base, bool enable)
