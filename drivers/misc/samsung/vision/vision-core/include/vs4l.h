@@ -35,6 +35,11 @@ enum vs4l_graph_flag {
 	VS4L_GRAPH_FLAG_END
 };
 
+struct vs4l_timeval {
+	__kernel_long_t	tv_sec;
+	__kernel_long_t tv_usec;
+};
+
 struct vs4l_graph {
 	__u32			id;
 	__u32			priority;
@@ -149,7 +154,7 @@ struct vs4l_container_list {
 	__u32			id;
 	__u32			index;
 	__u32			flags;
-	struct timeval		timestamp[6];
+	struct vs4l_timeval	timestamp[6];
 	__u32			count;
 	struct vs4l_container	*containers;
 };

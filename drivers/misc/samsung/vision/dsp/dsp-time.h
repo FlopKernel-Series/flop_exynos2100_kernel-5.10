@@ -11,13 +11,15 @@
 
 #include <linux/ktime.h>
 
+#include "dsp-common-type.h"
+
 #define TIMESTAMP_START		(1 << 0)
 #define TIMESTAMP_END		(1 << 1)
 
 struct dsp_time {
-	struct timespec		start;
-	struct timespec		end;
-	struct timespec		interval;
+	struct dsp_common_timespec	start;
+	struct dsp_common_timespec	end;
+	struct dsp_common_timespec	interval;
 };
 
 void dsp_time_get_timestamp(struct dsp_time *time, int opt);

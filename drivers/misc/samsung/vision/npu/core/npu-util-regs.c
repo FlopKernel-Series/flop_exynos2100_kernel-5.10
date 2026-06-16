@@ -310,9 +310,9 @@ int npu_set_sfr(const u32 sfr_addr, const u32 value, const u32 mask)
 	void __iomem		*iomem = NULL;
 	struct npu_iomem_area	area_info;	/* Save iomem result */
 
-	iomem = ioremap_nocache(sfr_addr, sizeof(u32));
+	iomem = ioremap(sfr_addr, sizeof(u32));
 	if (IS_ERR_OR_NULL(iomem)) {
-		probe_err("fail(%p) in ioremap_nocache(0x%08x)\n",
+		probe_err("fail(%p) in ioremap(0x%08x)\n",
 			  iomem, sfr_addr);
 		ret = -EFAULT;
 		goto err_exit;
@@ -339,9 +339,9 @@ int npu_get_sfr(const u32 sfr_addr)
 	volatile u32 v;
 	void __iomem *reg_addr;
 
-	iomem = ioremap_nocache(sfr_addr, sizeof(u32));
+	iomem = ioremap(sfr_addr, sizeof(u32));
 	if (IS_ERR_OR_NULL(iomem)) {
-		probe_err("fail(%p) in ioremap_nocache(0x%08x)\n",
+		probe_err("fail(%p) in ioremap(0x%08x)\n",
 			  iomem, sfr_addr);
 		ret = -EFAULT;
 		goto err_exit;

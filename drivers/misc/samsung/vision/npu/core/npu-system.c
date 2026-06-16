@@ -671,10 +671,10 @@ static int npu_init_iomem_area(struct npu_system *system)
 #ifdef CONFIG_NPU_LOOPBACK
 			id->vaddr = kmalloc(id->size, GFP_KERNEL);
 #else
-			iomem = devm_ioremap_nocache(&(system->pdev->dev),
+			iomem = devm_ioremap(&(system->pdev->dev),
 				(iomem_data + i)->paddr, (iomem_data + i)->size);
 			if (IS_ERR_OR_NULL(iomem)) {
-				probe_err("fail(%pK) in devm_ioremap_nocache(0x%08x, %u)\n",
+				probe_err("fail(%pK) in devm_ioremap(0x%08x, %u)\n",
 					iomem, id->paddr, (u32)id->size);
 				ret = -EFAULT;
 				goto err_data;

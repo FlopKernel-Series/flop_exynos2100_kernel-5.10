@@ -16,7 +16,7 @@
 struct dsp_ioc_boot32 {
 	unsigned int			pm_level;
 	int				reserved[3];
-	struct compat_timespec		timestamp[4];
+	struct dsp_common_timespec32	timestamp[4];
 };
 
 struct dsp_ioc_load_graph32 {
@@ -29,7 +29,7 @@ struct dsp_ioc_load_graph32 {
 	unsigned char			request_qos;
 	unsigned char			reserved1[3];
 	int				reserved2;
-	struct compat_timespec		timestamp[4];
+	struct dsp_common_timespec32	timestamp[4];
 };
 
 struct dsp_ioc_boot_secure32 {
@@ -37,7 +37,7 @@ struct dsp_ioc_boot_secure32 {
 	unsigned int			mem_size;
 	unsigned int			mem_addr;
 	int				reserved[3];
-	struct compat_timespec		timestamp[4];
+	struct dsp_common_timespec32	timestamp[4];
 };
 
 struct dsp_ioc_unload_graph32 {
@@ -45,7 +45,7 @@ struct dsp_ioc_unload_graph32 {
 	unsigned char			request_qos;
 	unsigned char			reserved1[3];
 	int				reserved2;
-	struct compat_timespec		timestamp[4];
+	struct dsp_common_timespec32	timestamp[4];
 };
 
 struct dsp_ioc_execute_msg32 {
@@ -55,7 +55,7 @@ struct dsp_ioc_execute_msg32 {
 	unsigned char			request_qos;
 	unsigned char			reserved1[3];
 	int				reserved2;
-	struct compat_timespec		timestamp[4];
+	struct dsp_common_timespec32	timestamp[4];
 };
 
 struct dsp_ioc_control32 {
@@ -64,7 +64,7 @@ struct dsp_ioc_control32 {
 	unsigned int			size;
 	compat_caddr_t			addr;
 	int				reserved[2];
-	struct compat_timespec		timestamp[4];
+	struct dsp_common_timespec32	timestamp[4];
 };
 
 #define DSP_IOC_BOOT32		_IOWR('D', 0, struct dsp_ioc_boot32)

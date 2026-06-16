@@ -13,56 +13,38 @@
 
 void dsp_time_get_timestamp(struct dsp_time *time, int opt)
 {
+	struct timespec64 ts64;
+
 	dsp_enter();
-	if (opt == TIMESTAMP_START)
-		getrawmonotonic(&time->start);
-	else if (opt == TIMESTAMP_END)
-		getrawmonotonic(&time->end);
-	else
-		dsp_warn("time opt is invaild(%d)\n", opt);
+	if (opt == TIMESTAMP_START) {
+		ktime_get_ts64(&ts64);
+		time->start.tv_sec = ts64.tv_sec;
+		time->start.tv_nsec = ts64.tv_nsec;
+	} else if (opt == TIMESTAMP_END) {
+		ktime_get_ts64(&ts64);
+		time->end.tv_sec = ts64.tv_sec;
+		time->end.tv_nsec = ts64.tv_nsec;
+	} else {
+		dsp_warn("time opt is invalid(%d)\n", opt);
+	}
 	dsp_leave();
 }
-#if KERNEL_VERSION(5, 4, 0) > LINUX_VERSION_CODE
+
 void dsp_time_get_interval(struct dsp_time *time)
 {
-	dsp_enter();
-	time->interval = timespec_sub(time->end, time->start);
-	dsp_leave();
-}
-#else
-void dsp_time_get_interval(struct dsp_time *time)
-{
-	time_t delta_sec;
-	long long delta_nsec;
+	struct dsp_common_timespec *delta = &time->interval;
 
 	dsp_enter();
+	delta->tv_sec = time->end.tv_sec - time->start.tv_sec;
+	delta->tv_nsec = time->end.tv_nsec - time->start.tv_nsec;
 
-	delta_sec = time->end.tv_sec - time->start.tv_sec;
-	delta_nsec = time->end.tv_nsec - time->start.tv_nsec;
-
-	while (delta_nsec >= NSEC_PER_SEC) {
-		/*
-		 * The following asm() prevents the compiler from
-		 * optimising this loop into a modulo operation.
-		 */
-		// TODO : Try to find 'asm usage' later
-		asm("" : "+rm"(delta_nsec));
-		delta_nsec -= NSEC_PER_SEC;
-		++delta_sec;
+	if (delta->tv_nsec < 0) {
+		delta->tv_nsec += NSEC_PER_SEC;
+		--delta->tv_sec;
 	}
-
-	while (delta_nsec < 0) {
-		asm("" : "+rm"(delta_nsec));
-		delta_nsec -= NSEC_PER_SEC;
-		--delta_sec;
-	}
-
-	time->interval.tv_sec = delta_sec;
-	time->interval.tv_nsec = delta_nsec;
 
 	dsp_leave();
 }
-#endif
 
 void dsp_time_print(struct dsp_time *time, const char *f, ...)
 {
@@ -78,15 +60,15 @@ void dsp_time_print(struct dsp_time *time, const char *f, ...)
 	va_end(args);
 
 	if (len > 0)
-		dsp_info("[%5lu.%06lu ms] %s\n",
-				time->interval.tv_sec * 1000UL +
-				time->interval.tv_nsec / 1000000UL,
-				(time->interval.tv_nsec % 1000000UL),
+		dsp_info("[%5llu.%06llu ms] %s\n",
+				time->interval.tv_sec * 1000LL +
+				time->interval.tv_nsec / 1000000LL,
+				(time->interval.tv_nsec % 1000000LL),
 				buf);
 	else
-		dsp_info("[%5lu.%06lu ms] INVALID\n",
-				time->interval.tv_sec * 1000UL +
-				time->interval.tv_nsec / 1000000UL,
-				(time->interval.tv_nsec % 1000000UL));
+		dsp_info("[%5llu.%06llu ms] INVALID\n",
+				time->interval.tv_sec * 1000LL +
+				time->interval.tv_nsec / 1000000LL,
+				(time->interval.tv_nsec % 1000000LL));
 	dsp_leave();
 }

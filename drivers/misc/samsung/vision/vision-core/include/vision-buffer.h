@@ -102,7 +102,7 @@ struct vb_container_list {
 	u32				id;
 	u32				index;
 	unsigned long			flags;
-	struct timeval			timestamp[6];
+	struct vs4l_timeval			timestamp[6];
 	u32				count;
 	struct vb_container		*containers;
 };

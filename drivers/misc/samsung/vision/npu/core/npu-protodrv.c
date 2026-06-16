@@ -837,7 +837,7 @@ static char *__print_npu_timestamp(struct npu_timestamp *ts, char *buf, const si
 	int idx, tmp_idx;
 	int idx_start;
 	int buf_idx = 0;
-	struct timespec ts_time;
+	struct timespec64 ts_time;
 
 	BUG_ON(!ts);
 	idx_start = atomic_read(&ts->curr_entry);
@@ -868,8 +868,8 @@ static char *__print_npu_timestamp(struct npu_timestamp *ts, char *buf, const si
 	/* printout history */
 	i = idx;
 	while (1) {
-		ts_time = ns_to_timespec(ts->hist[i].enter);
-		ret = scnprintf(buf + buf_idx, len - buf_idx, "[%s](%ld.%09ld) ",
+		ts_time = ns_to_timespec64(ts->hist[i].enter);
+		ret = scnprintf(buf + buf_idx, len - buf_idx, "[%s](%lld.%09ld) ",
 			LSM_STATE_NAMES[ts->hist[i].state], ts_time.tv_sec, ts_time.tv_nsec);
 		if (unlikely(!ret))
 			break;
@@ -881,8 +881,8 @@ static char *__print_npu_timestamp(struct npu_timestamp *ts, char *buf, const si
 		i = (i + 1) % LSM_ELEM_STATUS_TRACK_LEN;
 	}
 
-	ts_time = ns_to_timespec(now);
-	scnprintf(buf + buf_idx, len - buf_idx, "[DONE](%ld.%09ld) ",
+	ts_time = ns_to_timespec64(now);
+	scnprintf(buf + buf_idx, len - buf_idx, "[DONE](%lld.%09ld) ",
 		ts_time.tv_sec, ts_time.tv_nsec);
 ret_exit:
 	buf[len - 1] = '\0';
@@ -2384,7 +2384,7 @@ static size_t stat_to_string(const struct lsm_state_stat *stat, char *outbuf, co
 {
 	size_t remain_len = len;
 	int i, ret;
-	struct timespec ts_avg_curr, ts_avg_init, ts_max_curr, ts_max_init;
+	struct timespec64 ts_avg_curr, ts_avg_init, ts_max_curr, ts_max_init;
 
 	BUG_ON(!stat);
 	BUG_ON(!outbuf);
@@ -2406,14 +2406,14 @@ static size_t stat_to_string(const struct lsm_state_stat *stat, char *outbuf, co
 		}
 
 		/* Print more detailed information */
-		ts_avg_curr = ns_to_timespec(stat->avg_curr[i]);
-		ts_avg_init = ns_to_timespec(stat->avg_init[i]);
-		ts_max_curr = ns_to_timespec(stat->max_curr[i]);
-		ts_max_init = ns_to_timespec(stat->max_init[i]);
+		ts_avg_curr = ns_to_timespec64(stat->avg_curr[i]);
+		ts_avg_init = ns_to_timespec64(stat->avg_init[i]);
+		ts_max_curr = ns_to_timespec64(stat->max_curr[i]);
+		ts_max_init = ns_to_timespec64(stat->max_init[i]);
 		ret = scnprintf(outbuf, remain_len,
-				"Average curr age %ld.%09ldns, init age %ld.%09ldns\n"
-				" Max curr age %ld.%09ldns - entry at [%pK]\n"
-				" Max init age %ld.%09ldns - entry at [%pK]\n",
+				"Average curr age %lld.%09ldns, init age %lld.%09ldns\n"
+				" Max curr age %lld.%09ldns - entry at [%pK]\n"
+				" Max init age %lld.%09ldns - entry at [%pK]\n",
 				ts_avg_curr.tv_sec, ts_avg_curr.tv_nsec,
 				ts_avg_init.tv_sec, ts_avg_init.tv_nsec,
 				ts_max_curr.tv_sec, ts_max_curr.tv_nsec, stat->max_curr_entry[i],

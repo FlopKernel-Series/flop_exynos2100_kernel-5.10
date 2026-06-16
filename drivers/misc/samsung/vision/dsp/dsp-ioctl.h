@@ -23,7 +23,7 @@ struct dsp_context;
 struct dsp_ioc_boot {
 	unsigned int			pm_level;
 	int				reserved[3];
-	struct timespec			timestamp[4];
+	struct dsp_common_timespec	timestamp[4];
 };
 
 struct dsp_ioc_boot_secure {
@@ -31,7 +31,7 @@ struct dsp_ioc_boot_secure {
 	unsigned int			mem_size;
 	unsigned int			mem_addr;
 	int				reserved[3];
-	struct timespec			timestamp[4];
+	struct dsp_common_timespec	timestamp[4];
 };
 
 struct dsp_ioc_load_graph {
@@ -44,7 +44,7 @@ struct dsp_ioc_load_graph {
 	unsigned char			request_qos;
 	unsigned char			reserved1[3];
 	int				reserved2;
-	struct timespec			timestamp[4];
+	struct dsp_common_timespec	timestamp[4];
 };
 
 struct dsp_ioc_unload_graph {
@@ -52,7 +52,7 @@ struct dsp_ioc_unload_graph {
 	unsigned char			request_qos;
 	unsigned char			reserved1[3];
 	int				reserved2;
-	struct timespec			timestamp[4];
+	struct dsp_common_timespec	timestamp[4];
 };
 
 struct dsp_ioc_execute_msg {
@@ -62,7 +62,7 @@ struct dsp_ioc_execute_msg {
 	unsigned char			request_qos;
 	unsigned char			reserved1[3];
 	int				reserved2;
-	struct timespec			timestamp[4];
+	struct dsp_common_timespec	timestamp[4];
 };
 
 struct dsp_ioc_control {
@@ -71,7 +71,7 @@ struct dsp_ioc_control {
 	unsigned int			size;
 	unsigned long			addr;
 	int				reserved[2];
-	struct timespec			timestamp[4];
+	struct dsp_common_timespec	timestamp[4];
 };
 
 #define DSP_IOC_BOOT		_IOWR('D', 0, struct dsp_ioc_boot)
@@ -121,5 +121,4 @@ static inline long dsp_compat_ioctl32(struct file *file, unsigned int cmd,
 	return 0;
 }
 #endif
-
 #endif

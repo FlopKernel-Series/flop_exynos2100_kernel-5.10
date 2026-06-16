@@ -61,6 +61,16 @@ struct dsp_bin_file_list {
 	struct dsp_bin_file		bins[BIN_TYPE_MAX];
 };
 
+struct dsp_common_timespec {
+	long long			tv_sec;
+	long long			tv_nsec;
+};
+
+struct dsp_common_timespec32 {
+	s32  tv_sec;
+	s32  tv_nsec;
+};
+
 enum dsp_common_message_id {
 	DSP_COMMON_LOAD_GRAPH,
 	DSP_COMMON_EXECUTE_MSG,

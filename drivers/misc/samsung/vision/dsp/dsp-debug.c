@@ -48,8 +48,8 @@ int dsp_debug_probe(struct dsp_device *dspdev)
 		goto p_err_root;
 	}
 
-	debug->debug_log = debugfs_create_u32("debug_log", 0640, debug->root,
-			&dsp_debug_log_enable);
+	debugfs_create_u32("debug_log", 0640, debug->root,
+		&dsp_debug_log_enable);
 	if (!debug->debug_log)
 		dsp_warn("Failed to create debug_log debugfs file\n");
 

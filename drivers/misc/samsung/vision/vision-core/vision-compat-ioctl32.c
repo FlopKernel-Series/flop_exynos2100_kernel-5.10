@@ -103,12 +103,17 @@ struct vs4l_container32 {
 	compat_caddr_t		buffers;
 };
 
+struct vs4l_c_timeval {
+	s32			tv_sec;
+	s32			tv_usec;
+};
+
 struct vs4l_container_list32 {
 	__u32			direction;
 	__u32			id;
 	__u32			index;
 	__u32			flags;
-	struct compat_timeval	timestamp[6];
+	struct vs4l_c_timeval	timestamp[6];
 	__u32			count;
 	compat_caddr_t		containers;
 };
