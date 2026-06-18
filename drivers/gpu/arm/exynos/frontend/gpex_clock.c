@@ -285,8 +285,13 @@ static int gpu_check_target_clock(int clock)
 	if (gpex_clock_get_table_idx(target_clock) < 0)
 		return -1;
 
-	if (!gpex_dvfs_get_status())
+	if (!gpex_dvfs_get_status()) {
+		int max_lock = READ_ONCE(clk_info.max_lock);
+
+		if (READ_ONCE(clk_info.user_max_lock[FC_LOCK]) && max_lock > 0)
+			return min(target_clock, max_lock);
 		return target_clock;
+	}
 
 	GPU_LOG(MALI_EXYNOS_DEBUG, "clock: %d, min: %d, max: %d\n", clock, clk_info.min_lock,
 		clk_info.max_lock);
@@ -315,6 +320,7 @@ int gpex_clock_init(struct device **dev)
 	clk_info.kbdev = container_of(dev, struct kbase_device, dev);
 	clk_info.max_lock = 0;
 	clk_info.min_lock = 0;
+	clk_info.gpu_clamp_input = 0;
 
 	for (i = 0; i < NUMBER_LOCK; i++) {
 		clk_info.user_max_lock[i] = 0;

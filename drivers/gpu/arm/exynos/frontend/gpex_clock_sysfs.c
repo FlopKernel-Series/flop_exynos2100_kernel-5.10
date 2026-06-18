@@ -480,6 +480,42 @@ GPEX_STATIC ssize_t show_gpu_freq_table(char *buf)
 }
 CREATE_SYSFS_KOBJECT_READ_FUNCTION(show_gpu_freq_table)
 
+GPEX_STATIC ssize_t show_gpu_clamp(char *buf)
+{
+	return sysfs_emit(buf, "%u\n", READ_ONCE(clk_info->gpu_clamp_input));
+}
+CREATE_SYSFS_KOBJECT_READ_FUNCTION(show_gpu_clamp)
+
+GPEX_STATIC ssize_t set_gpu_clamp(const char *buf, size_t count)
+{
+	unsigned int requested;
+	int clock, ret;
+
+	ret = kstrtouint(buf, 0, &requested);
+	if (ret)
+		return ret;
+	if (requested > INT_MAX)
+		return -ERANGE;
+
+	mutex_lock(&gpex_user_lock);
+	clock = gpex_get_valid_gpu_clock(requested, false);
+	if (clock < 0) {
+		ret = -EINVAL;
+		goto out;
+	}
+
+	if (clock)
+		ret = gpex_clock_lock_clock(GPU_CLOCK_MAX_LOCK, FC_LOCK, clock);
+	else
+		ret = gpex_clock_lock_clock(GPU_CLOCK_MAX_UNLOCK, FC_LOCK, 0);
+	if (!ret)
+		WRITE_ONCE(clk_info->gpu_clamp_input, requested);
+out:
+	mutex_unlock(&gpex_user_lock);
+	return ret < 0 ? ret : count;
+}
+CREATE_SYSFS_KOBJECT_WRITE_FUNCTION(set_gpu_clamp)
+
 static int gpex_refresh_throttlers(struct notifier_block *nb, unsigned long mode, void *data)
 {
 	mutex_lock(&gpex_user_lock);
@@ -528,6 +564,7 @@ int gpex_clock_sysfs_init(struct _clock_info *_clk_info)
 					  set_mm_min_lock_dvfs);
 	GPEX_UTILS_SYSFS_KOBJECT_FILE_ADD_RO(gpu_clock, show_clock);
 	GPEX_UTILS_SYSFS_KOBJECT_FILE_ADD_RO(gpu_freq_table, show_gpu_freq_table);
+	GPEX_UTILS_SYSFS_KOBJECT_FILE_ADD(gpu_clamp, show_gpu_clamp, set_gpu_clamp);
 
 	return 0;
 }
