@@ -31,61 +31,53 @@
  * HDCP Link state & data structure
  */
 typedef enum hdcp_tx_hdcp_link_state {
-        LINK_ST_INIT = 0,
-        LINK_ST_H0_NO_RX_ATTATCHED,
-        LINK_ST_H1_TX_LOW_VALUE_CONTENT,
-        LINK_ST_A0_DETERMINE_RX_HDCP_CAP,
-        LINK_ST_A1_EXCHANGE_MASTER_KEY,
-        LINK_ST_A2_LOCALITY_CHECK,
-        LINK_ST_A3_EXCHANGE_SESSION_KEY,
-        LINK_ST_A4_TEST_REPEATER,
-        LINK_ST_A5_AUTHENTICATED,
-        LINK_ST_A6_WAIT_RECEIVER_ID_LIST,
-        LINK_ST_A7_VERIFY_RECEIVER_ID_LIST,
-        LINK_ST_A8_SEND_RECEIVER_ID_LIST_ACK,
-        LINK_ST_A9_CONTENT_STREAM_MGT,
-        LINK_ST_END
+	LINK_ST_INIT = 0,
+	LINK_ST_H0_NO_RX_ATTATCHED,
+	LINK_ST_H1_TX_LOW_VALUE_CONTENT,
+	LINK_ST_A0_DETERMINE_RX_HDCP_CAP,
+	LINK_ST_A1_EXCHANGE_MASTER_KEY,
+	LINK_ST_A2_LOCALITY_CHECK,
+	LINK_ST_A3_EXCHANGE_SESSION_KEY,
+	LINK_ST_A4_TEST_REPEATER,
+	LINK_ST_A5_AUTHENTICATED,
+	LINK_ST_A6_WAIT_RECEIVER_ID_LIST,
+	LINK_ST_A7_VERIFY_RECEIVER_ID_LIST,
+	LINK_ST_A8_SEND_RECEIVER_ID_LIST_ACK,
+	LINK_ST_A9_CONTENT_STREAM_MGT,
+	LINK_ST_END
 } hdcp_tx_hdcp_link_state;
 
 struct hdcp_session_node {
-        struct hdcp_session_data *ss_data;
-        struct hdcp_session_node *next;
-        struct hdcp_session_node *prev;
+	struct hdcp_session_data *ss_data;
+	struct hdcp_session_node *next;
+	struct hdcp_session_node *prev;
 };
 
 struct hdcp_session_list {
-        struct hdcp_session_node hdcp_session_head;
-        struct mutex ss_mutex;
-};
-
-struct hdcp_timer {
-        struct timeval start;
-        struct timeval end;
-        uint32_t timeout; /* millisecond */
-        uint32_t elapsed_time; /* millisecond */
+	struct hdcp_session_node hdcp_session_head;
+	struct mutex ss_mutex;
 };
 
 struct hdcp_link_data {
-        uint32_t id;
-        uint32_t state;
-        uint8_t stored_km;
-        uint32_t errno; /* error code */
+	uint32_t id;
+	uint32_t state;
+	uint8_t stored_km;
+	uint32_t errno; /* error code */
 	uint32_t lk_type; /* link type */
-        struct hdcp_tx_ctx tx_ctx; /* Transmitter context data */
-        struct hdcp_rx_ctx rx_ctx; /* Receiver context data */
-        struct hdcp_timer timer; /* to check timeout */
-        struct hdcp_session_node *ss_ptr; /* session pointer link belong */
+	struct hdcp_tx_ctx tx_ctx; /* Transmitter context data */
+	struct hdcp_rx_ctx rx_ctx; /* Receiver context data */
+	struct hdcp_session_node *ss_ptr; /* session pointer link belong */
 };
 
 struct hdcp_link_node {
-        struct hdcp_link_data *lk_data;
-        struct hdcp_link_node *next;
-        struct hdcp_link_node *prev;
+	struct hdcp_link_data *lk_data;
+	struct hdcp_link_node *next;
+	struct hdcp_link_node *prev;
 };
 
 struct hdcp_link_list {
-        struct hdcp_link_node hdcp_link_head;
-        struct mutex lk_mutex;
+	struct hdcp_link_node hdcp_link_head;
+	struct mutex lk_mutex;
 };
 
 /**
