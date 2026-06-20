@@ -1600,7 +1600,7 @@ static int is_probe(struct platform_device *pdev)
 	iovmm_set_fault_handler(is_dev, is_fault_handler, NULL);
 #else
 	iommu_register_device_fault_handler(is_dev, is_fault_handler, NULL);
-	addr_d3_csis = ioremap_nocache(0x171a1004, SZ_32); /* HACK */
+	addr_d3_csis = ioremap(0x171a1004, SZ_32); /* HACK */
 #endif
 #endif
 #ifdef USE_CAMERA_IOVM_BEST_FIT

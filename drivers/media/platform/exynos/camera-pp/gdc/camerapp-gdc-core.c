@@ -2103,7 +2103,7 @@ static int gdc_probe(struct platform_device *pdev)
 	init_waitqueue_head(&gdc->wait);
 
 	rsc = platform_get_resource(pdev, IORESOURCE_MEM, 0);
-	gdc->regs_base = devm_ioremap_nocache(&pdev->dev, rsc->start, resource_size(rsc));
+	gdc->regs_base = devm_ioremap(&pdev->dev, rsc->start, resource_size(rsc));
 	if (IS_ERR(gdc->regs_base))
 		return PTR_ERR(gdc->regs_base);
 

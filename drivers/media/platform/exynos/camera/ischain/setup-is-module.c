@@ -418,7 +418,7 @@ static int exynos_is_module_pin_debug(struct device *dev,
 			ulong base, pin;
 			u32 index;
 
-			base = (ulong)ioremap_nocache(0x13470000, 0x10000);
+			base = (ulong)ioremap(0x13470000, 0x10000);
 
 			index = 0x60; /* GPC2 */
 			pin = base + index;

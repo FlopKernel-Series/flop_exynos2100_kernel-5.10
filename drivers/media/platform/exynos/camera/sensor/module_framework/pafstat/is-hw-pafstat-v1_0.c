@@ -252,8 +252,8 @@ void pafstat_hw_s_intr_mask_all_context(void)
 	void __iomem *ctx0_regs;
 	void __iomem *ctx1_regs;
 
-	ctx0_regs = ioremap_nocache(0x14440090, SZ_4);
-	ctx1_regs = ioremap_nocache(0x14444090, SZ_4);
+	ctx0_regs = ioremap(0x14440090, SZ_4);
+	ctx1_regs = ioremap(0x14444090, SZ_4);
 
 	writel(0xFFFFFFFF, ctx0_regs);
 	writel(0xFFFFFFFF, ctx1_regs);

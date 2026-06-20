@@ -3087,7 +3087,7 @@ int is_csi_probe(void *parent, u32 device_id, u32 ch, int wdma_ch_hint)
 
 	csi->regs_start = res->start;
 	csi->regs_end = res->end;
-	csi->base_reg = devm_ioremap_nocache(dev, res->start, resource_size(res));
+	csi->base_reg = devm_ioremap(dev, res->start, resource_size(res));
 	if (!csi->base_reg) {
 		probe_err("can't ioremap for CSI");
 		ret = -ENOMEM;
@@ -3116,7 +3116,7 @@ int is_csi_probe(void *parent, u32 device_id, u32 ch, int wdma_ch_hint)
 		goto err_get_phy_res;
 	}
 
-	csi->phy_reg = devm_ioremap_nocache(dev, res->start, resource_size(res));
+	csi->phy_reg = devm_ioremap(dev, res->start, resource_size(res));
 	if (!csi->phy_reg) {
 		probe_err("can't ioremap for PHY");
 		ret = -ENOMEM;
@@ -3140,7 +3140,7 @@ int is_csi_probe(void *parent, u32 device_id, u32 ch, int wdma_ch_hint)
 	/* MCB - optional? */
 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "mcb");
 	if (res) {
-		csi->mcb_reg = devm_ioremap_nocache(dev, res->start, resource_size(res));
+		csi->mcb_reg = devm_ioremap(dev, res->start, resource_size(res));
 		if (!csi->mcb_reg) {
 			probe_err("can't ioremap for MCB");
 			ret = -ENOMEM;
@@ -3151,7 +3151,7 @@ int is_csi_probe(void *parent, u32 device_id, u32 ch, int wdma_ch_hint)
 	/* EBUF - optional? */
 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "ebuf");
 	if (res) {
-		csi->ebuf_reg = devm_ioremap_nocache(dev, res->start, resource_size(res));
+		csi->ebuf_reg = devm_ioremap(dev, res->start, resource_size(res));
 		if (!csi->ebuf_reg) {
 			probe_err("can't ioremap for EBUF");
 			ret = -ENOMEM;

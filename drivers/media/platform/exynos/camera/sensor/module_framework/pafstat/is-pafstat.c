@@ -852,7 +852,7 @@ static int __init pafstat_probe(struct platform_device *pdev)
 
 	pafstat->regs_start = res->start;
 	pafstat->regs_end = res->end;
-	pafstat->regs = devm_ioremap_nocache(dev, res->start, resource_size(res));
+	pafstat->regs = devm_ioremap(dev, res->start, resource_size(res));
 	if (!pafstat->regs) {
 		dev_err(dev, "ioremap failed\n");
 		ret = -ENOMEM;
@@ -875,7 +875,7 @@ static int __init pafstat_probe(struct platform_device *pdev)
 
 	pafstat->regs_b_start = res_b->start;
 	pafstat->regs_b_end = res_b->end;
-	pafstat->regs_b = devm_ioremap_nocache(dev, res_b->start, resource_size(res_b));
+	pafstat->regs_b = devm_ioremap(dev, res_b->start, resource_size(res_b));
 	if (!pafstat->regs_b) {
 		dev_err(dev, "ioremap failed(reg_b)\n");
 		ret = -ENOMEM;
