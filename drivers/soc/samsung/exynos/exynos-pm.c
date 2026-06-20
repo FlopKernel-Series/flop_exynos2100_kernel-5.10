@@ -352,7 +352,7 @@ DEFINE_SIMPLE_ATTRIBUTE(wake_lock_fops, wake_lock_get, wake_lock_set, "%llu\n");
 
 static void exynos_pm_debugfs_init(void)
 {
-	struct dentry *root, *d;
+	struct dentry *root;
 
 	root = debugfs_create_dir("exynos-pm", NULL);
 	if (!root) {
@@ -360,21 +360,17 @@ static void exynos_pm_debugfs_init(void)
 		return;
 	}
 
-	d = debugfs_create_u32("test_early_wakeup", 0644, root, &pm_dbg->test_early_wakeup);
+#if 0
+	d = debugfs_create_file("test_early_wakeup", 0644, root, NULL, &pm_dbg->test_early_wakeup);
 	if (!d) {
 		pr_err("%s %s: could't create debugfs test_early_wakeup\n",
 					EXYNOS_PM_PREFIX, __func__);
 		return;
 	}
+#endif
 
-	if (pm_info->ws) {
+	if (pm_info->ws)
 		debugfs_create_file("wake_lock", 0644, root, NULL, &wake_lock_fops);
-		if (!d) {
-			pr_err("%s %s: could't create debugfs test_early_wakeup\n",
-					EXYNOS_PM_PREFIX, __func__);
-			return;
-		}
-	}
 }
 #endif
 
