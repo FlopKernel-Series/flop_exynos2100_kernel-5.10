@@ -22,6 +22,7 @@
 #include <asm/cacheflush.h>
 #include <linux/swiotlb.h>
 #include <linux/types.h>
+#include <linux/version.h>
 
 #include <linux/kobject.h>
 #include <linux/string.h>
@@ -118,9 +119,18 @@ static void memset_ptrn(ulong *p, uint count)
 
 static u64 nano_time(void)
 {
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
+	struct timespec64 t;
+	t.tv_sec = t.tv_nsec = 0;
+
+	ktime_get_real_ts64(&t);
+#else
 	struct timespec t;
 	t.tv_sec = t.tv_nsec = 0;
+
 	getnstimeofday(&t);
+#endif
+
 	return (t.tv_sec * NS_PER_SEC + t.tv_nsec);
 }
 
