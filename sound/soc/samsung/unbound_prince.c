@@ -67,9 +67,16 @@ static const struct snd_soc_ops wdma_ops = {
 
 static int unbound_uaif2_init(struct snd_soc_pcm_runtime *rtd)
 {
-	struct snd_soc_component *component = rtd->codec_dai->component;
+	struct snd_soc_dai *codec_dai = asoc_rtd_to_codec(rtd, 0);
+	struct snd_soc_component *component = NULL;
 
-	register_cirrus_bigdata_cb(component);
+	if (!codec_dai)
+		return 0;
+
+	component = codec_dai->component;
+
+	if ((component) && strstr(component->name, "cs35l41"))
+		register_cirrus_bigdata_cb(component);
 
 	return 0;
 }
@@ -77,9 +84,9 @@ static int unbound_uaif2_init(struct snd_soc_pcm_runtime *rtd)
 static int unbound_dai_ops_hw_params(struct snd_pcm_substream *substream,
 					struct snd_pcm_hw_params *params)
 {
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct snd_soc_card *card = rtd->card;
-	struct snd_soc_dai **codec_dais = rtd->codec_dais;
+	struct snd_soc_dai *codec_dai;
 	struct snd_soc_dai_link *dai_link = rtd->dai_link;
 	unsigned int clk;
 	unsigned int num_codecs = rtd->num_codecs;
@@ -89,17 +96,18 @@ static int unbound_dai_ops_hw_params(struct snd_pcm_substream *substream,
 	case ABOX_UAIF_DAI_ID(0, 2):
 		clk = snd_soc_params_to_bclk(params);
 		for (i = 0; i < num_codecs; i++) {
+			codec_dai = asoc_rtd_to_codec(rtd, i);
 			ret = snd_soc_component_set_sysclk(
-						codec_dais[i]->component,
+						codec_dai->component,
 						0, 0, clk, SND_SOC_CLOCK_IN);
 			if (ret < 0)
 				dev_err(card->dev,
 					"%s: set amp sysclk failed: %d\n",
-					codec_dais[i]->name, ret);
+					codec_dai->name, ret);
 			else
 				dev_info(card->dev,
 					"%s: set amp sysclk : %d\n",
-					codec_dais[i]->name, clk);
+					codec_dai->name, clk);
 		}
 		break;
 	default:
@@ -116,8 +124,8 @@ static const struct snd_soc_ops uaif_ops = {
 static int dsif_hw_params(struct snd_pcm_substream *substream,
 		struct snd_pcm_hw_params *hw_params)
 {
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *cpu_dai = rtd->cpu_dai;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
+	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
 	int tx_slot[] = {0, 1};
 
 	/* bclk ratio 64 for DSD64, 128 for DSD128 */
@@ -138,9 +146,8 @@ static const struct snd_soc_ops udma_ops = {
 static int unbound_late_probe(struct snd_soc_card *card)
 {
 	struct snd_soc_pcm_runtime *rtd;
-	struct snd_soc_dai *aif_dai;
+	struct snd_soc_dai *dai;
 	struct snd_soc_dapm_context *dapm;
-	struct snd_soc_dai_link *link;
 	const char *name;
 	int i;
 
@@ -159,42 +166,34 @@ static int unbound_late_probe(struct snd_soc_card *card)
 	snd_soc_dapm_ignore_suspend(dapm, "VTS Virtual Output");
 	snd_soc_dapm_sync(dapm);
 
-	list_for_each_entry(link, &card->dai_link_list, list) {
-		rtd = snd_soc_get_pcm_runtime(card, link->name);
-		if (!rtd)
-			continue;
+	for_each_card_rtds(card, rtd) {
+		for_each_rtd_cpu_dais(rtd, i, dai) {
+			dapm = snd_soc_component_get_dapm(dai->component);
+			if (dai->playback_widget) {
+				name = dai->driver->playback.stream_name;
+				dev_info(card->dev, "ignore suspend: %s\n", name);
+				snd_soc_dapm_ignore_suspend(dapm, name);
+				snd_soc_dapm_sync(dapm);
+			}
+			if (dai->capture_widget) {
+				name = dai->driver->capture.stream_name;
+				dev_info(card->dev, "ignore suspend: %s\n", name);
+				snd_soc_dapm_ignore_suspend(dapm, name);
+				snd_soc_dapm_sync(dapm);
+			}
+		}
 
-		for (i = 0; i < rtd->num_codecs; i++) {
-			aif_dai = rtd->cpu_dai;
-			dapm = snd_soc_component_get_dapm(aif_dai->component);
-			if (aif_dai->playback_widget) {
-				name = aif_dai->playback_widget->name;
-				dev_info(card->dev, "ignore suspend: %s\n",
-						name);
+		for_each_rtd_codec_dais(rtd, i, dai) {
+			dapm = snd_soc_component_get_dapm(dai->component);
+			if (dai->playback_widget) {
+				name = dai->driver->playback.stream_name;
+				dev_info(card->dev, "ignore suspend: %s\n", name);
 				snd_soc_dapm_ignore_suspend(dapm, name);
 				snd_soc_dapm_sync(dapm);
 			}
-			if (aif_dai->capture_widget) {
-				name = aif_dai->capture_widget->name;
-				dev_info(card->dev, "ignore suspend: %s\n",
-						name);
-				snd_soc_dapm_ignore_suspend(dapm, name);
-				snd_soc_dapm_sync(dapm);
-			}
-
-			aif_dai = rtd->codec_dais[i];
-			dapm = snd_soc_component_get_dapm(aif_dai->component);
-			if (aif_dai->playback_widget) {
-				name = aif_dai->playback_widget->name;
-				dev_info(card->dev, "ignore suspend: %s\n",
-						name);
-				snd_soc_dapm_ignore_suspend(dapm, name);
-				snd_soc_dapm_sync(dapm);
-			}
-			if (aif_dai->capture_widget) {
-				name = aif_dai->capture_widget->name;
-				dev_info(card->dev, "ignore suspend: %s\n",
-						name);
+			if (dai->capture_widget) {
+				name = dai->driver->capture.stream_name;
+				dev_info(card->dev, "ignore suspend: %s\n", name);
 				snd_soc_dapm_ignore_suspend(dapm, name);
 				snd_soc_dapm_sync(dapm);
 			}
@@ -1580,9 +1579,9 @@ static int unbound_audio_probe(struct platform_device *pdev)
 	}
 
 	for (i = 0; i < ARRAY_SIZE(codec_conf); i++) {
-		codec_conf[i].of_node = of_parse_phandle(np,
+		codec_conf[i].dlc.of_node = of_parse_phandle(np,
 							"samsung,codec", i);
-		if (!codec_conf[i].of_node)
+		if (!codec_conf[i].dlc.of_node)
 			break;
 
 		ret = of_property_read_string_index(np, "samsung,prefix", i,
