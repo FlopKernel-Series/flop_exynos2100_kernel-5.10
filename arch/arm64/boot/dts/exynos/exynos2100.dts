@@ -29,7 +29,7 @@
 #include "exynos2100-audio.dtsi"
 #include "exynos2100-debug.dtsi"
 #include "exynos2100-cpu.dtsi"
-#include "exynos2100-ems.dtsi"
+//#include "exynos2100-ems.dtsi"
 #include "exynos2100-npu.dtsi"
 #include "exynos2100-mfc.dtsi"
 #include "exynos2100-pcie.dtsi"
