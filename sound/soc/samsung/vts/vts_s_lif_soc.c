@@ -58,7 +58,7 @@ void vts_s_lif_debug_pad_en(int en)
 	volatile unsigned long gpio_peric1;
 
 	gpio_peric1 =
-		(volatile unsigned long)ioremap_nocache(0x10730100, 0x100);
+		(volatile unsigned long)ioremap_wt(0x10730100, 0x100);
 
 	if (en) {
 		writel(0x04440000, (volatile void *)(gpio_peric1 + 0x20));
@@ -87,14 +87,14 @@ static void vts_s_lif_check_reg(int write_enable)
 	printk("%s : %d\n", __func__, __LINE__);
 	/* check rco */
 	rco_reg =
-		(volatile unsigned long)ioremap_nocache(0x15860000, 0x1000);
+		(volatile unsigned long)ioremap_wt(0x15860000, 0x1000);
 	pr_info("rco_reg : 0x%8x\n",
 			readl((volatile void *)(rco_reg + 0xb00)));
 	iounmap((volatile void __iomem *)rco_reg);
 
 	/* check gpv0 */
 	gpv0_con =
-		(volatile unsigned long)ioremap_nocache(0x15580000, 0x1000);
+		(volatile unsigned long)ioremap_wt(0x15580000, 0x1000);
 	pr_info("gpv0_con(0x00) 0x%08x 0x%08x 0x%08x\n",
 			readl((volatile void *)(gpv0_con + 0x0)),
 			readl((volatile void *)(gpv0_con + 0x4)),
@@ -111,7 +111,7 @@ static void vts_s_lif_check_reg(int write_enable)
 
 	/* check sysreg_vts */
 	sysreg_vts =
-		(volatile unsigned long)ioremap_nocache(0x15510000, 0x2000);
+		(volatile unsigned long)ioremap_wt(0x15510000, 0x2000);
 #if 0
 	if (write_enable) {
 		writel(0x1c0, (volatile void *)(sysreg_vts + 0x1000));
@@ -130,7 +130,7 @@ static void vts_s_lif_check_reg(int write_enable)
 
 	/* check dmic_aud0 *//* undescribed register */
 	dmic_aud0 =
-		(volatile unsigned long)ioremap_nocache(0x15350000, 0x10);
+		(volatile unsigned long)ioremap_wt(0x15350000, 0x10);
 	pr_info("vts_dmic_aud0(0x0) 0x%08x 0x%08x 0x%08x 0x%08x 0x%08x",
 			readl((volatile void *)(dmic_aud0 + 0x0)),
 			readl((volatile void *)(dmic_aud0 + 0x4)),
@@ -140,7 +140,7 @@ static void vts_s_lif_check_reg(int write_enable)
 	iounmap((volatile void __iomem *)dmic_aud0);
 	/* check dmic_aud1 */
 	dmic_aud1 =
-		(volatile unsigned long)ioremap_nocache(0x15360000, 0x10);
+		(volatile unsigned long)ioremap_wt(0x15360000, 0x10);
 	pr_info("vts_dmic_aud1(0x1) 0x%08x 0x%08x 0x%08x 0x%08x 0x%08x",
 			readl((volatile void *)(dmic_aud1 + 0x0)),
 			readl((volatile void *)(dmic_aud1 + 0x4)),
@@ -150,7 +150,7 @@ static void vts_s_lif_check_reg(int write_enable)
 	iounmap((volatile void __iomem *)dmic_aud1);
 	/* check dmic_aud2 */
 	dmic_aud2 =
-		(volatile unsigned long)ioremap_nocache(0x15370000, 0x10);
+		(volatile unsigned long)ioremap_wt(0x15370000, 0x10);
 	pr_info("vts_dmic_aud2(0x2) 0x%08x 0x%08x 0x%08x 0x%08x 0x%08x",
 			readl((volatile void *)(dmic_aud2 + 0x0)),
 			readl((volatile void *)(dmic_aud2 + 0x4)),
@@ -161,7 +161,7 @@ static void vts_s_lif_check_reg(int write_enable)
 
 	/* check serial lif */
 	serial_lif =
-		(volatile unsigned long)ioremap_nocache(0x15340100, 0x1000);
+		(volatile unsigned long)ioremap_wt(0x15340100, 0x1000);
 	pr_info("vts_s_lif(0x000) 0x%08x 0x%08x 0x%08x 0x%08x\n",
 			readl((volatile void *)(serial_lif + 0x0)),
 			readl((volatile void *)(serial_lif + 0x4)),
@@ -189,7 +189,7 @@ static void vts_s_lif_check_reg(int write_enable)
 
 	/* check dividr */
 	div_ratio =
-		(volatile unsigned long)ioremap_nocache(0x15500000, 0x2000);
+		(volatile unsigned long)ioremap_wt(0x15500000, 0x2000);
 	pr_info("vts_div_ratio(0x1804) 0x%08x 0x%08x 0x%08x 0x%08x\n",
 			readl((volatile void *)(div_ratio + 0x1804)),
 			readl((volatile void *)(div_ratio + 0x1808)),
