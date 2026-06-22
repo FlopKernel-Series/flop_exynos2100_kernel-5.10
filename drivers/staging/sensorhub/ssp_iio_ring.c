@@ -172,7 +172,11 @@ static void iio_kfifo_buffer_release(struct iio_buffer *buffer)
 
 static const struct iio_buffer_access_funcs kfifo_access_funcs = {
 	.store_to = &iio_store_to_kfifo,
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 5, 0))
+	.read = &iio_read_first_n_kfifo,
+#else
 	.read_first_n = &iio_read_first_n_kfifo,
+#endif
 	.data_available = iio_kfifo_buf_data_available,
 	.request_update = &iio_request_update_kfifo,
 	.set_bytes_per_datum = &iio_set_bytes_per_datum_kfifo,
