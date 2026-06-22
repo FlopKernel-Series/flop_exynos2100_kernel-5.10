@@ -490,11 +490,15 @@ static int s2mps23_i2c_probe(struct i2c_client *i2c,
 		s2mps23->pmic_rev = reg_data & CHIP_ID_HW_MASK;
 	}
 
-	s2mps23->pmic = i2c_new_dummy(i2c->adapter, I2C_ADDR_PMIC);
-	s2mps23->rtc = i2c_new_dummy(i2c->adapter, I2C_ADDR_RTC);
-	s2mps23->debug_i2c = i2c_new_dummy(i2c->adapter, I2C_ADDR_DEBUG);
+	s2mps23->pmic = devm_i2c_new_dummy_device(s2mps23->dev,
+			i2c->adapter, I2C_ADDR_PMIC);
+	s2mps23->rtc = devm_i2c_new_dummy_device(s2mps23->dev,
+			i2c->adapter, I2C_ADDR_RTC);
+	s2mps23->debug_i2c = devm_i2c_new_dummy_device(s2mps23->dev,
+			i2c->adapter, I2C_ADDR_DEBUG);
 #if IS_ENABLED(CONFIG_S2MPS23_ADC)
-	s2mps23->adc_i2c = i2c_new_dummy(i2c->adapter, I2C_ADDR_ADC);
+	s2mps23->adc_i2c = devm_i2c_new_dummy_device(s2mps23->dev,
+			i2c->adapter, I2C_ADDR_ADC);
 #endif
 	i2c_set_clientdata(s2mps23->pmic, s2mps23);
 	i2c_set_clientdata(s2mps23->rtc, s2mps23);
@@ -506,26 +510,24 @@ static int s2mps23_i2c_probe(struct i2c_client *i2c,
 	pr_info("%s: device found: rev.0x%02hhx\n", __func__, s2mps23->pmic_rev);
 
 	ret = s2mps23_irq_init(s2mps23);
-	if (ret < 0)
-		goto err_irq_init;
+	if (ret < 0) {
+		pr_err("%s: s2mps23_irq_init fail\n", __func__);
+		goto err_w_lock;
+	}
 
-	ret = mfd_add_devices(s2mps23->dev, -1, s2mps23_devs,
-			ARRAY_SIZE(s2mps23_devs), NULL, 0, NULL);
+	ret = devm_mfd_add_devices(s2mps23->dev, -1, s2mps23_devs,
+			      ARRAY_SIZE(s2mps23_devs), NULL, 0, NULL);
 	if (ret < 0)
-		goto err_mfd;
+		goto err_w_lock;
 
 	ret = device_init_wakeup(s2mps23->dev, pdata->wakeup);
 	if (ret < 0) {
 		pr_err("%s: device_init_wakeup fail(%d)\n", __func__, ret);
-		goto err_mfd;
+		goto err_w_lock;
 	}
 
 	return ret;
 
-err_mfd:
-	mfd_remove_devices(s2mps23->dev);
-err_irq_init:
-	i2c_unregister_device(s2mps23->i2c);
 err_w_lock:
 	mutex_destroy(&s2mps23->i2c_lock);
 err:
@@ -538,9 +540,8 @@ static int s2mps23_i2c_remove(struct i2c_client *i2c)
 
 	if (s2mps23->pdata->wakeup)
 		device_init_wakeup(s2mps23->dev, false);
-	mfd_remove_devices(s2mps23->dev);
+
 	s2mps23_irq_exit(s2mps23);
-	i2c_unregister_device(s2mps23->i2c);
 	mutex_destroy(&s2mps23->i2c_lock);
 
 	return 0;

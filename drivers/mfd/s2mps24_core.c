@@ -356,9 +356,12 @@ static int s2mps24_i2c_probe(struct i2c_client *i2c,
 		s2mps24->pmic_rev = reg_data & CHIP_ID_HW_MASK;
 	}
 
-	s2mps24->pmic = i2c_new_dummy(i2c->adapter, I2C_ADDR_PMIC);
-	s2mps24->debug_i2c = i2c_new_dummy(i2c->adapter, I2C_ADDR_DEBUG);
-	s2mps24->adc_i2c = i2c_new_dummy(i2c->adapter, I2C_ADDR_ADC);
+	s2mps24->pmic = devm_i2c_new_dummy_device(s2mps24->dev,
+			i2c->adapter, I2C_ADDR_PMIC);
+	s2mps24->debug_i2c = devm_i2c_new_dummy_device(s2mps24->dev,
+			i2c->adapter, I2C_ADDR_DEBUG);
+	s2mps24->adc_i2c = devm_i2c_new_dummy_device(s2mps24->dev,
+			i2c->adapter, I2C_ADDR_ADC);
 
 	i2c_set_clientdata(s2mps24->pmic, s2mps24);
 	i2c_set_clientdata(s2mps24->debug_i2c, s2mps24);
@@ -371,21 +374,19 @@ static int s2mps24_i2c_probe(struct i2c_client *i2c,
 	if (ret < 0)
 		pr_err("%s: s2mps24_notifier_init fail\n", __func__);
 
-	ret = mfd_add_devices(s2mps24->dev, -1, s2mps24_devs,
+	ret = devm_mfd_add_devices(s2mps24->dev, -1, s2mps24_devs,
 			      ARRAY_SIZE(s2mps24_devs), NULL, 0, NULL);
 	if (ret < 0)
-		goto err_mfd;
+		goto err_w_lock;
 
 	ret = device_init_wakeup(s2mps24->dev, pdata->wakeup);
 	if (ret < 0) {
 		pr_err("%s: device_init_wakeup fail(%d)\n", __func__, ret);
-		goto err_mfd;
+		goto err_w_lock;
 	}
 
 	return ret;
 
-err_mfd:
-	mfd_remove_devices(s2mps24->dev);
 err_w_lock:
 	mutex_destroy(&s2mps24->i2c_lock);
 err:
@@ -398,9 +399,8 @@ static int s2mps24_i2c_remove(struct i2c_client *i2c)
 
 	if(s2mps24->pdata->wakeup)
 		device_init_wakeup(s2mps24->dev, false);
+
 	s2mps24_notifier_deinit(s2mps24);
-	mfd_remove_devices(s2mps24->dev);
-	i2c_unregister_device(s2mps24->i2c);
 	mutex_destroy(&s2mps24->i2c_lock);
 
 	return 0;
