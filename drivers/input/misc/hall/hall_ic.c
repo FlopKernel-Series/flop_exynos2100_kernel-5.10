@@ -26,6 +26,7 @@
 #include <linux/spinlock.h>
 #include <linux/version.h>
 #include <linux/pm_wakeup.h>
+#include <linux/floppykernel.h>
 #if IS_ENABLED(CONFIG_DRV_SAMSUNG)
 #include <linux/sec_class.h>
 #endif
@@ -642,7 +643,10 @@ static struct hall_ic_pdata *hall_ic_parsing_dt(struct device *dev)
 		}
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
 		if (hall->event == 0x15) { /* SW_FLIP */
-			hall->event = SW_LID;
+			if (is_aosp_mode())
+				hall->event = SW_LID;
+			else
+				hall->event = 0x10;
 		} else if (hall->event == 0x1b) {	/* SW_CERTIFYHALL */
 			hall->event = 0x0b;
 		} else if (hall->event == 0x1e) {	/* SW_WACOM_HALL */
