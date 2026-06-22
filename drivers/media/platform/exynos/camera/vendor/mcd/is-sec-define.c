@@ -394,7 +394,7 @@ bool is_sec_check_awb_lsc_crc32_post_sec2lsi(char *buf, int position, int awb_le
 			info("%s  AWB CRC is pass! ", __func__);
 		}
 	} else {
-		pr_warning("Camera[%d]: Skip to check awb crc32\n", position);
+		pr_warn("Camera[%d]: Skip to check awb crc32\n", position);
 	}
 
 	/* Shading Cal Data CRC CHECK*/
@@ -432,7 +432,7 @@ bool is_sec_check_awb_lsc_crc32_post_sec2lsi(char *buf, int position, int awb_le
 		}
 
 	} else {
-		pr_warning("Camera[%d]: Skip to check shading crc32\n", position);
+		pr_warn("Camera[%d]: Skip to check shading crc32\n", position);
 	}
 
 out:
@@ -1057,7 +1057,7 @@ int is_sec_ldo_enable(struct device *dev, char *name, bool on)
 
 	if (on) {
 		if (regulator_is_enabled(regulator)) {
-			pr_warning("%s: regulator is already enabled\n", name);
+			pr_warn("%s: regulator is already enabled\n", name);
 			goto exit;
 		}
 
@@ -1068,7 +1068,7 @@ int is_sec_ldo_enable(struct device *dev, char *name, bool on)
 		}
 	} else {
 		if (!regulator_is_enabled(regulator)) {
-			pr_warning("%s: regulator is already disabled\n", name);
+			pr_warn("%s: regulator is already disabled\n", name);
 			goto exit;
 		}
 

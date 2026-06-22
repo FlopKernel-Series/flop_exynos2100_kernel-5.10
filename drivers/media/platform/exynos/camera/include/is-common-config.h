@@ -493,7 +493,7 @@ extern int debug_lvn;
 #define probe_err(fmt, args...)		\
 	pr_err("[@][ERR]%s:%d:" fmt "\n", __func__, __LINE__, ##args)
 #define probe_warn(fmt, args...)	\
-	pr_warning("[@][WRN]" fmt "\n", ##args)
+	pr_warn("[@][WRN]" fmt "\n", ##args)
 
 #if defined(DEBUG_LOG_MEMORY)
 #define is_err(fmt, ...)	printk(KERN_DEBUG fmt, ##__VA_ARGS__)
@@ -503,7 +503,7 @@ extern int debug_lvn;
 #define is_cont(fmt, ...)	printk(KERN_DEBUG fmt, ##__VA_ARGS__)
 #else
 #define is_err(fmt, ...)	pr_err(fmt, ##__VA_ARGS__)
-#define is_warn(fmt, ...)	pr_warning(fmt, ##__VA_ARGS__)
+#define is_warn(fmt, ...)	pr_warn(fmt, ##__VA_ARGS__)
 #define is_dbg(fmt, ...)	pr_info(fmt, ##__VA_ARGS__)
 #define is_info(fmt, ...)	pr_info(fmt, ##__VA_ARGS__)
 #define is_cont(fmt, ...)	pr_cont(fmt, ##__VA_ARGS__)
