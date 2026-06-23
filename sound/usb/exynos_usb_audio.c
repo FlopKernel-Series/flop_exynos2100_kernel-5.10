@@ -6,7 +6,6 @@
  *
  */
 
-
 #include <linux/bitops.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
@@ -25,7 +24,6 @@
 
 #include <sound/pcm.h>
 #include <linux/usb/exynos_usb_audio.h>
-#include "../../drivers/usb/host/xhci.h"
 #include <sound/samsung/abox.h>
 #include "usbaudio.h"
 #include "helper.h"
@@ -42,6 +40,13 @@ static const unsigned long USB_LOCK_ID_IN = 0x49425355; // ASCII Value : USBI
 static struct exynos_usb_audio *usb_audio;
 static struct snd_usb_audio_vendor_ops exynos_usb_audio_ops;
 static int exynos_usb_audio_unmap_all(void);
+
+struct hcd_hw_info *g_hwinfo;
+EXPORT_SYMBOL_GPL(g_hwinfo);
+int otg_connection;
+EXPORT_SYMBOL_GPL(otg_connection);
+int usb_audio_connection;
+EXPORT_SYMBOL_GPL(usb_audio_connection);
 
 static void exynos_usb_audio_set_device(struct usb_device *udev)
 {
