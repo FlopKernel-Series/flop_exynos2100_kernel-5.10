@@ -17,8 +17,11 @@
 #ifdef CONFIG_OF
 #include <linux/of_gpio.h>
 #endif
-#include <linux/sec_debug.h>
 #include <linux/sec_batt.h>
+
+#ifdef CONFIG_SEC_DEBUG
+#include <linux/sec_debug.h>
+#endif
 
 #define DEBUG
 
@@ -131,13 +134,7 @@ void ssp_enable(struct ssp_data *data, bool enable)
 
 u64 get_current_timestamp(void)
 {
-	u64 timestamp;
-	struct timespec ts;
-
-	ts = ktime_to_timespec(ktime_get_boottime());
-	timestamp = ts.tv_sec * 1000000000ULL + ts.tv_nsec;
-
-	return timestamp;
+	return ktime_get_boottime_ns();
 }
 
 /*************************************************************************/
@@ -271,8 +268,8 @@ static void initialize_variable(struct ssp_data *data)
 	data->skipSensorData = 0;
 	data->IsGyroselftest = false;
 	data->IsVDIS_Enabled = false;
-        data->IsAPsuspend = false;
-        data->IsNoRespCnt = 0;
+	data->IsAPsuspend = false;
+	data->IsNoRespCnt = 0;
 #ifdef CONFIG_PANEL_NOTIFY
 	memset(&data->panel_event_data, 0, sizeof(struct panel_bl_event_data));
 #endif
@@ -1257,8 +1254,9 @@ static void ssp_late_resume(struct early_suspend *handler)
 
 #else /* no early suspend */
 
-char get_copr_status(struct ssp_data *data){
-	return !data->ub_disabled && data->uLastAPState == MSG2SSP_AP_STATUS_WAKEUP ? 
+char get_copr_status(struct ssp_data *data) {
+	return !data->ub_disabled &&
+		data->uLastAPState == MSG2SSP_AP_STATUS_WAKEUP ?
 		MSG2SSP_AP_STATUS_WAKEUP : MSG2SSP_AP_STATUS_SLEEP;
 }
 
@@ -1292,7 +1290,8 @@ static int ssp_resume(struct device *dev)
 	data->bIsResumed = true;
 #endif
 	gpio_set_value(data->pin_ap_sleep, 1);
-	pr_err("[SSP]: status of resume notifier: %d", gpio_get_value(data->pin_ap_sleep));
+	pr_err("[SSP]: status of resume notifier: %d",
+		gpio_get_value(data->pin_ap_sleep));
 
 	/*
 	 * Skip sending resume command if BBD MCU is down or disabled.
@@ -1332,10 +1331,10 @@ static struct spi_driver ssp_driver = {
 	.id_table = ssp_id,
 	.driver = {
 #ifndef CONFIG_HAS_EARLYSUSPEND
-		   .pm = &ssp_pm_ops,
+	.pm = &ssp_pm_ops,
 #endif
-		   .owner = THIS_MODULE,
-		   .name = "ssp-spi",
+	.owner = THIS_MODULE,
+	.name = "ssp-spi",
 	},
 };
 

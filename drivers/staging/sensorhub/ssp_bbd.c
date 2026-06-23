@@ -683,8 +683,7 @@ static inline void bbd_send_timestamp(void)
 {
 		struct ssp_msg msg;
 		unsigned char *bmsg = kzalloc(SSP_INSTRUCTION_PACKET + sizeof(s64), GFP_KERNEL);
-		struct timespec curr_ts = ktime_to_timespec(ktime_get_boottime());
-		s64 timestamp = timespec_to_ns(&curr_ts);
+		s64 timestamp = ktime_get_boottime_ns();
 
 		memset(&msg, 0, sizeof(struct ssp_msg));
 		msg.cmd = MSG2SSP_INST_CURRENT_TIMESTAMP; //you should modify this to proper command
