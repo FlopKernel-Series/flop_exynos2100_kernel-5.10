@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- *  drivers/usb/notify/usblog_proc_notify.c
  *
- * Copyright (C) 2016-2020 Samsung, Inc.
+ * Copyright (C) 2016-2021 Samsung, Inc.
  * Author: Dongrak Shin <dongrak.shin@samsung.com>
  *
  */
 
- /* usb notify layer v3.5 */
+ /* usb notify layer v3.6 */
 
  #define pr_fmt(fmt) "usb_notify: " fmt
 
 #include <linux/types.h>
 #include <linux/errno.h>
 #include <linux/time.h>
+#include <linux/ktime.h>
+#include <linux/rtc.h>
 #include <linux/kernel.h>
 #include <linux/vmalloc.h>
 #include <linux/security.h>
@@ -40,6 +41,19 @@
 #define USBLOG_PORT_BUFFER_SIZE		USBLOG_MAX_BUF2_SIZE
 #define USBLOG_PCM_BUFFER_SIZE		USBLOG_MAX_BUF_SIZE
 #define USBLOG_EXTRA_BUFFER_SIZE	USBLOG_MAX_BUF2_SIZE
+
+#define USBLOG_INDEX 0xABCDABCD
+
+#define USBLOG_CC1		0xffffffff00000000
+#define USBLOG_CC2		0x00000000ffffffff
+
+struct usblog_rtc_time {
+	int tm_sec;
+	int tm_min;
+	int tm_hour;
+	int tm_mday;
+	int tm_mon;
+};
 
 struct ccic_buf {
 	unsigned long long ts_nsec;
@@ -78,6 +92,7 @@ struct port_count {
 };
 
 struct pcm_buf {
+	struct usblog_rtc_time rt;
 	unsigned long long ts_nsec;
 	int type;
 	int enable;
@@ -86,6 +101,15 @@ struct pcm_buf {
 struct extra_buf {
 	unsigned long long ts_nsec;
 	int event;
+};
+
+struct usblog_rtc_buf {
+	struct usblog_rtc_time ccic_buf_rt[USBLOG_CCIC_BUFFER_SIZE];
+	struct usblog_rtc_time mode_buf_rt[USBLOG_MODE_BUFFER_SIZE];
+	struct usblog_rtc_time state_buf_rt[USBLOG_STATE_BUFFER_SIZE];
+	struct usblog_rtc_time event_buf_rt[USBLOG_EVENT_BUFFER_SIZE];
+	struct usblog_rtc_time port_buf_rt[USBLOG_PORT_BUFFER_SIZE];
+	struct usblog_rtc_time extra_buf_rt[USBLOG_EXTRA_BUFFER_SIZE];
 };
 
 struct usblog_buf {
@@ -123,8 +147,10 @@ struct ccic_version {
 };
 
 struct usblog_root_str {
+	unsigned long usblog_index;
 	struct usblog_buf *usblog_buffer;
 	struct usblog_vm_buf *usblog_vm_buffer;
+	struct usblog_rtc_buf *usblog_rtc_buffer;
 	struct ccic_version ccic_ver;
 	struct ccic_version ccic_bin_ver;
 	spinlock_t usblog_lock;
@@ -253,6 +279,10 @@ static const char *ccic_dev_string(enum ccic_device dev)
 		return "BATTERY2";
 	case NOTIFY_DEV_SECOND_MUIC:
 		return "MUIC2";
+	case NOTIFY_DEV_DEDICATED_MUIC:
+		return "DEDICATED MUIC";
+	case NOTIFY_DEV_ALL:
+		return "DEV ALL";
 	default:
 		return "UNDEFINED";
 	}
@@ -295,6 +325,14 @@ static const char *ccic_id_string(enum ccic_id id)
 		return "ID_PIN_STATUS";
 	case NOTIFY_ID_WATER_CABLE:
 		return "ID_WATER_CABLE";
+	case NOTIFY_ID_POFF_WATER:
+		return "ID_POWEROFF_WATER";
+	case NOTIFY_ID_DEVICE_INFO:
+		return "ID_DEVICE_INFO";
+	case NOTIFY_ID_SVID_INFO:
+		return "ID_SVID_INFO";
+	case NOTIFY_ID_CLEAR_INFO:
+		return "ID_CLEAR_INFO";
 	default:
 		return "UNDEFINED";
 	}
@@ -427,6 +465,28 @@ static const char *ccic_alternatemode_string(uint64_t id)
 		return "UNDEFINED";
 }
 
+static const char *ccic_voltage_string(uint8_t cc)
+{
+	switch (cc) {
+	case NOTIFY_CC_VOLT_OPEN:
+		return "open";
+	case NOTIFY_CC_VOLT_RA:
+		return "ra";
+	case NOTIFY_CC_VOLT_RD:
+		return "rd";
+	case NOTIFY_CC_VOLT_SNK_DFT:
+		return "rp 56k";
+	case NOTIFY_CC_VOLT_SNK_1_5:
+		return "rp 22k";
+	case NOTIFY_CC_VOLT_SNK_3_0:
+		return "rp 10k";
+	case NOTIFY_CC_DRP_TOGGLING:
+		return "cc toggle";
+	default:
+		return "undefined";
+	}
+}
+
 static const char *ccic_pinstatus_string(enum ccic_pin_status pinstatus)
 {
 	switch (pinstatus) {
@@ -480,21 +540,60 @@ static const char *extra_string(enum extra event)
 		return "PORT REMOTE WAKEUP FAIL";
 	case NOTIFY_EXTRA_PORT_SUSPEND_LTM_FAIL:
 		return "PORT LTM FAIL";
+	case NOTIFY_EXTRA_VIB_FW_LOAD_SUCCESS:
+		return "VIBRATOR FIRMWARE LOAD SUCCESS";
 	default:
 		return "ETC";
 	}
+}
+
+static const char * const tcpm_states[] = {
+	NOTIFY_FOREACH_STATE(NOTIFY_GENERATE_STRING)
+};
+
+static void usblog_get_rt(struct usblog_rtc_time *rt)
+{
+	struct rtc_time tm;
+	struct timespec64 ts64;
+
+	ktime_get_real_ts64(&ts64);
+	rtc_time64_to_tm(ts64.tv_sec - (sys_tz.tz_minuteswest * 60), &tm);
+	rt->tm_mon = tm.tm_mon + 1;
+	rt->tm_mday = tm.tm_mday;
+	rt->tm_hour = tm.tm_hour;
+	rt->tm_min = tm.tm_min;
+	rt->tm_sec = tm.tm_sec;
 }
 
 static void print_ccic_event(struct seq_file *m, unsigned long long ts,
 		unsigned long rem_nsec, int cc_type, uint64_t *noti)
 {
 	struct ccic_type type = *(struct ccic_type *)noti;
+	uint8_t cc1 = 0, cc2 = 0;
 	int cable = type.sub3;
 
 	switch (cc_type) {
 	case NOTIFY_FUNCSTATE:
 		seq_printf(m, "[%5lu.%06lu] function state = %llu\n",
 			(unsigned long)ts, rem_nsec / 1000, *noti);
+		break;
+	case NOTIFY_TCPMSTATE:
+		if (*noti >= ARRAY_SIZE(tcpm_states)) {
+			seq_printf(m, "[%5lu.%06lu] tcpm state = %llu\n",
+				(unsigned long)ts, rem_nsec / 1000, *noti);
+		} else {
+			seq_printf(m, "[%5lu.%06lu] tcpm state = %s(%llu)\n",
+				(unsigned long)ts, rem_nsec / 1000,
+					tcpm_states[*noti], *noti);
+		}
+		break;
+	case NOTIFY_CCSTATE:
+		cc1 = (*noti & USBLOG_CC1) >> 32;
+		cc2 = (*noti & USBLOG_CC2);
+
+		seq_printf(m, "[%5lu.%06lu] cc1=%s cc2=%s\n",
+			(unsigned long)ts, rem_nsec / 1000,
+			ccic_voltage_string(cc1), ccic_voltage_string(cc2));
 		break;
 	case NOTIFY_ALTERNATEMODE:
 		seq_printf(m, "[%5lu.%06lu] ccic alternate mode is %s 0x%04llx\n",
@@ -504,7 +603,8 @@ static void print_ccic_event(struct seq_file *m, unsigned long long ts,
 	case NOTIFY_CCIC_EVENT:
 		if (type.id == NOTIFY_ID_ATTACH) {
 			if (type.src == NOTIFY_DEV_MUIC
-				|| type.src == NOTIFY_DEV_SECOND_MUIC)
+				|| type.src == NOTIFY_DEV_SECOND_MUIC
+					|| type.src == NOTIFY_DEV_DEDICATED_MUIC)
 				seq_printf(m,
 					"[%5lu.%06lu] ccic notify:    id=%s src=%s dest=%s rprd=%s cable=%d %s\n",
 				(unsigned long)ts, rem_nsec / 1000,
@@ -632,6 +732,34 @@ static void print_ccic_event(struct seq_file *m, unsigned long long ts,
 			ccic_dev_string(type.src),
 			ccic_dev_string(type.dest),
 			ccic_con_string(type.sub1));
+		else if (type.id  == NOTIFY_ID_POFF_WATER)
+			seq_printf(m, "[%5lu.%06lu] ccic notify:    id=%s src=%s dest=%s POWEROFF %s detected\n",
+			(unsigned long)ts, rem_nsec / 1000,
+			ccic_id_string(type.id),
+			ccic_dev_string(type.src),
+			ccic_dev_string(type.dest),
+			type.sub1 ? "WATER":"DRY");
+		else if (type.id  == NOTIFY_ID_DEVICE_INFO)
+			seq_printf(m, "[%5lu.%06lu] ccic notify:    id=%s src=%s dest=%s vid=%04x pid=%04x bcd=%04x\n",
+			(unsigned long)ts, rem_nsec / 1000,
+			ccic_id_string(type.id),
+			ccic_dev_string(type.src),
+			ccic_dev_string(type.dest),
+			type.sub1, type.sub2, type.sub3);
+		else if (type.id  == NOTIFY_ID_SVID_INFO)
+			seq_printf(m, "[%5lu.%06lu] ccic notify:    id=%s src=%s dest=%s svid=%04x\n",
+			(unsigned long)ts, rem_nsec / 1000,
+			ccic_id_string(type.id),
+			ccic_dev_string(type.src),
+			ccic_dev_string(type.dest),
+			type.sub1);
+		else if (type.id  == NOTIFY_ID_CLEAR_INFO)
+			seq_printf(m, "[%5lu.%06lu] ccic notify:    id=%s src=%s dest=%s clear %s\n",
+			(unsigned long)ts, rem_nsec / 1000,
+			ccic_id_string(type.id),
+			ccic_dev_string(type.src),
+			ccic_dev_string(type.dest),
+			(type.sub1 == NOTIFY_ID_DEVICE_INFO) ? "DEVICE INFO" : "SVID INFO");
 		else
 			seq_printf(m, "[%5lu.%06lu] ccic notify:    id=%s src=%s dest=%s rprd=%s %s\n",
 			(unsigned long)ts, rem_nsec / 1000,
@@ -644,7 +772,8 @@ static void print_ccic_event(struct seq_file *m, unsigned long long ts,
 	case NOTIFY_MANAGER:
 		if (type.id == NOTIFY_ID_ATTACH) {
 			if (type.src == NOTIFY_DEV_MUIC
-				|| type.src == NOTIFY_DEV_SECOND_MUIC)
+				|| type.src == NOTIFY_DEV_SECOND_MUIC
+					|| type.src == NOTIFY_DEV_DEDICATED_MUIC)
 				seq_printf(m,
 					"[%5lu.%06lu] manager notify: id=%s src=%s dest=%s rprd=%s cable=%d %s\n",
 				(unsigned long)ts, rem_nsec / 1000,
@@ -765,6 +894,34 @@ static void print_ccic_event(struct seq_file *m, unsigned long long ts,
 			ccic_dev_string(type.src),
 			ccic_dev_string(type.dest),
 			ccic_pinstatus_string(type.sub1));
+		else if (type.id == NOTIFY_ID_WATER_CABLE)
+			seq_printf(m, "[%5lu.%06lu] manager notify:	id=%s src=%s dest=%s %s\n",
+			(unsigned long)ts, rem_nsec / 1000,
+			ccic_id_string(type.id),
+			ccic_dev_string(type.src),
+			ccic_dev_string(type.dest),
+			ccic_con_string(type.sub1));
+		else if (type.id  == NOTIFY_ID_DEVICE_INFO)
+			seq_printf(m, "[%5lu.%06lu] manager notify: id=%s src=%s dest=%s vid=%04x pid=%04x bcd=%04x\n",
+			(unsigned long)ts, rem_nsec / 1000,
+			ccic_id_string(type.id),
+			ccic_dev_string(type.src),
+			ccic_dev_string(type.dest),
+			type.sub1, type.sub2, type.sub3);
+		else if (type.id  == NOTIFY_ID_SVID_INFO)
+			seq_printf(m, "[%5lu.%06lu] manager notify: id=%s src=%s dest=%s svid=%04x\n",
+			(unsigned long)ts, rem_nsec / 1000,
+			ccic_id_string(type.id),
+			ccic_dev_string(type.src),
+			ccic_dev_string(type.dest),
+			type.sub1);
+		else if (type.id  == NOTIFY_ID_CLEAR_INFO)
+			seq_printf(m, "[%5lu.%06lu] manager notify: id=%s src=%s dest=%s clear %s\n",
+			(unsigned long)ts, rem_nsec / 1000,
+			ccic_id_string(type.id),
+			ccic_dev_string(type.src),
+			ccic_dev_string(type.dest),
+			(type.sub1 == NOTIFY_ID_DEVICE_INFO) ? "DEVICE INFO" : "SVID INFO");
 		else
 			seq_printf(m, "[%5lu.%06lu] manager notify: id=%s src=%s dest=%s rprd=%s %s\n",
 			(unsigned long)ts, rem_nsec / 1000,
@@ -836,22 +993,25 @@ static uint16_t set_port_count(uint16_t vid, uint16_t pid)
 	return ret;
 }
 
-static void print_pcm_string(struct seq_file *m, unsigned long long ts,
-	unsigned long rem_nsec, int type, int enable)
+static void print_pcm_string(struct seq_file *m, struct usblog_rtc_time *rt,
+	unsigned long long ts, unsigned long rem_nsec, int type, int enable)
 {
 	switch (type) {
 	case NOTIFY_PCM_PLAYBACK:
-		seq_printf(m, "[%5lu.%06lu] USB PCM PLAYBACK %s\n",
+		seq_printf(m, "[%02d-%02d %02d:%02d:%02d][%5lu.%06lu] USB PCM PLAYBACK %s\n",
+			rt->tm_mon, rt->tm_mday, rt->tm_hour, rt->tm_min, rt->tm_sec,
 			(unsigned long)ts, rem_nsec / 1000,
 				enable ? "OPEN" : "CLOSE");
 		break;
 	case NOTIFY_PCM_CAPTURE:
-		seq_printf(m, "[%5lu.%06lu] USB PCM CAPTURE %s\n",
+		seq_printf(m, "[%02d-%02d %02d:%02d:%02d][%5lu.%06lu] USB PCM CAPTURE %s\n",
+			rt->tm_mon, rt->tm_mday, rt->tm_hour, rt->tm_min, rt->tm_sec,
 			(unsigned long)ts, rem_nsec / 1000,
 				enable ? "OPEN" : "CLOSE");
 		break;
 	default:
-		seq_printf(m, "[%5lu.%06lu] undefined event\n",
+		seq_printf(m, "[%02d-%02d %02d:%02d:%02d][%5lu.%06lu] undefined event\n",
+			rt->tm_mon, rt->tm_mday, rt->tm_hour, rt->tm_min, rt->tm_sec,
 			(unsigned long)ts, rem_nsec / 1000);
 		break;
 	}
@@ -861,15 +1021,27 @@ static int usblog_proc_show(struct seq_file *m, void *v)
 {
 	struct usblog_buf *temp_usblog_buffer;
 	struct usblog_vm_buf *temp_usblog_vm_buffer;
+	struct usblog_rtc_buf *temp_usblog_rt_buffer;
+	struct usblog_rtc_time rt;
 	unsigned long long ts;
 	unsigned long rem_nsec;
 	unsigned long i;
 
 	temp_usblog_buffer = usblog_root.usblog_buffer;
 	temp_usblog_vm_buffer = usblog_root.usblog_vm_buffer;
+	temp_usblog_rt_buffer = usblog_root.usblog_rtc_buffer;
 
-	if (!temp_usblog_buffer || !temp_usblog_vm_buffer)
+	if (!temp_usblog_buffer || !temp_usblog_vm_buffer || !temp_usblog_rt_buffer)
 		goto err;
+
+	usblog_get_rt(&rt);
+	ts = local_clock();
+	rem_nsec = do_div(ts, 1000000000);
+
+	seq_printf(m,
+		"time sync: [%02d-%02d %02d:%02d:%02d][%5lu.%06lu]\n",
+		rt.tm_mon, rt.tm_mday, rt.tm_hour, rt.tm_min, rt.tm_sec,
+		(unsigned long)ts, rem_nsec / 1000);
 
 	seq_printf(m,
 		"usblog CC IC version:\n");
@@ -906,8 +1078,11 @@ static int usblog_proc_show(struct seq_file *m, void *v)
 	if (temp_usblog_buffer->ccic_count >= USBLOG_CCIC_BUFFER_SIZE) {
 		for (i = temp_usblog_buffer->ccic_index;
 			i < USBLOG_CCIC_BUFFER_SIZE; i++) {
+			rt = temp_usblog_rt_buffer->ccic_buf_rt[i];
 			ts = temp_usblog_buffer->ccic_buffer[i].ts_nsec;
 			rem_nsec = do_div(ts, 1000000000);
+			seq_printf(m, "[%02d-%02d %02d:%02d:%02d] ",
+				rt.tm_mon, rt.tm_mday, rt.tm_hour, rt.tm_min, rt.tm_sec);
 			print_ccic_event(m, ts, rem_nsec,
 				temp_usblog_buffer->ccic_buffer[i].cc_type,
 				&temp_usblog_buffer->ccic_buffer[i].noti);
@@ -915,8 +1090,11 @@ static int usblog_proc_show(struct seq_file *m, void *v)
 	}
 
 	for (i = 0; i < temp_usblog_buffer->ccic_index; i++) {
+		rt = temp_usblog_rt_buffer->ccic_buf_rt[i];
 		ts = temp_usblog_buffer->ccic_buffer[i].ts_nsec;
 		rem_nsec = do_div(ts, 1000000000);
+		seq_printf(m, "[%02d-%02d %02d:%02d:%02d] ",
+			rt.tm_mon, rt.tm_mday, rt.tm_hour, rt.tm_min, rt.tm_sec);
 		print_ccic_event(m, ts, rem_nsec,
 				temp_usblog_buffer->ccic_buffer[i].cc_type,
 				&temp_usblog_buffer->ccic_buffer[i].noti);
@@ -932,19 +1110,23 @@ static int usblog_proc_show(struct seq_file *m, void *v)
 	if (temp_usblog_buffer->mode_count >= USBLOG_MODE_BUFFER_SIZE) {
 		for (i = temp_usblog_buffer->mode_index;
 			i < USBLOG_MODE_BUFFER_SIZE; i++) {
+			rt = temp_usblog_rt_buffer->mode_buf_rt[i];
 			ts = temp_usblog_buffer->mode_buffer[i].ts_nsec;
 			rem_nsec = do_div(ts, 1000000000);
-			seq_printf(m, "[%5lu.%06lu] %s\n", (unsigned long)ts,
-				rem_nsec / 1000,
+			seq_printf(m, "[%02d-%02d %02d:%02d:%02d] [%5lu.%06lu] %s\n",
+				rt.tm_mon, rt.tm_mday, rt.tm_hour, rt.tm_min, rt.tm_sec,
+				(unsigned long)ts, rem_nsec / 1000,
 			temp_usblog_buffer->mode_buffer[i].usbmode_str);
 		}
 	}
 
 	for (i = 0; i < temp_usblog_buffer->mode_index; i++) {
+		rt = temp_usblog_rt_buffer->mode_buf_rt[i];
 		ts = temp_usblog_buffer->mode_buffer[i].ts_nsec;
 		rem_nsec = do_div(ts, 1000000000);
-		seq_printf(m, "[%5lu.%06lu] %s\n", (unsigned long)ts,
-			rem_nsec / 1000,
+		seq_printf(m, "[%02d-%02d %02d:%02d:%02d] [%5lu.%06lu] %s\n",
+			rt.tm_mon, rt.tm_mday, rt.tm_hour, rt.tm_min, rt.tm_sec,
+			(unsigned long)ts, rem_nsec / 1000,
 		temp_usblog_buffer->mode_buffer[i].usbmode_str);
 	}
 
@@ -958,21 +1140,26 @@ static int usblog_proc_show(struct seq_file *m, void *v)
 	if (temp_usblog_buffer->state_count >= USBLOG_STATE_BUFFER_SIZE) {
 		for (i = temp_usblog_buffer->state_index;
 			i < USBLOG_STATE_BUFFER_SIZE; i++) {
+			rt = temp_usblog_rt_buffer->state_buf_rt[i];
 			ts = temp_usblog_buffer->state_buffer[i].ts_nsec;
 			rem_nsec = do_div(ts, 1000000000);
-			seq_printf(m, "[%5lu.%06lu] %s\n", (unsigned long)ts,
-				rem_nsec / 1000,
+			seq_printf(m, "[%02d-%02d %02d:%02d:%02d] [%5lu.%06lu] %s\n",
+				rt.tm_mon, rt.tm_mday, rt.tm_hour, rt.tm_min, rt.tm_sec,
+				(unsigned long)ts, rem_nsec / 1000,
 			usbstate_string(temp_usblog_buffer
 						->state_buffer[i].usbstate));
 		}
 	}
 
 	for (i = 0; i < temp_usblog_buffer->state_index; i++) {
+		rt = temp_usblog_rt_buffer->state_buf_rt[i];
 		ts = temp_usblog_buffer->state_buffer[i].ts_nsec;
 		rem_nsec = do_div(ts, 1000000000);
-		seq_printf(m, "[%5lu.%06lu] %s\n", (unsigned long)ts,
-			rem_nsec / 1000,
-		usbstate_string(temp_usblog_buffer->state_buffer[i].usbstate));
+		seq_printf(m, "[%02d-%02d %02d:%02d:%02d] [%5lu.%06lu] %s\n",
+			rt.tm_mon, rt.tm_mday, rt.tm_hour, rt.tm_min, rt.tm_sec,
+			(unsigned long)ts, rem_nsec / 1000,
+			usbstate_string(temp_usblog_buffer
+						->state_buffer[i].usbstate));
 	}
 
 	seq_printf(m,
@@ -985,10 +1172,12 @@ static int usblog_proc_show(struct seq_file *m, void *v)
 	if (temp_usblog_buffer->event_count >= USBLOG_EVENT_BUFFER_SIZE) {
 		for (i = temp_usblog_buffer->event_index;
 			i < USBLOG_EVENT_BUFFER_SIZE; i++) {
+			rt = temp_usblog_rt_buffer->event_buf_rt[i];
 			ts = temp_usblog_buffer->event_buffer[i].ts_nsec;
 			rem_nsec = do_div(ts, 1000000000);
-			seq_printf(m, "[%5lu.%06lu] %s %s\n", (unsigned long)ts,
-				rem_nsec / 1000,
+			seq_printf(m, "[%02d-%02d %02d:%02d:%02d] [%5lu.%06lu] %s %s\n",
+				rt.tm_mon, rt.tm_mday, rt.tm_hour, rt.tm_min, rt.tm_sec,
+				(unsigned long)ts, rem_nsec / 1000,
 			event_string(temp_usblog_buffer->event_buffer[i].event),
 			status_string(temp_usblog_buffer
 				->event_buffer[i].enable));
@@ -996,10 +1185,12 @@ static int usblog_proc_show(struct seq_file *m, void *v)
 	}
 
 	for (i = 0; i < temp_usblog_buffer->event_index; i++) {
+		rt = temp_usblog_rt_buffer->event_buf_rt[i];
 		ts = temp_usblog_buffer->event_buffer[i].ts_nsec;
 		rem_nsec = do_div(ts, 1000000000);
-		seq_printf(m, "[%5lu.%06lu] %s %s\n", (unsigned long)ts,
-			rem_nsec / 1000,
+		seq_printf(m, "[%02d-%02d %02d:%02d:%02d] [%5lu.%06lu] %s %s\n",
+			rt.tm_mon, rt.tm_mday, rt.tm_hour, rt.tm_min, rt.tm_sec,
+			(unsigned long)ts, rem_nsec / 1000,
 		event_string(temp_usblog_buffer->event_buffer[i].event),
 		status_string(temp_usblog_buffer->event_buffer[i].enable));
 	}
@@ -1014,8 +1205,11 @@ static int usblog_proc_show(struct seq_file *m, void *v)
 	if (temp_usblog_buffer->port_count >= USBLOG_PORT_BUFFER_SIZE) {
 		for (i = temp_usblog_buffer->port_index;
 			i < USBLOG_PORT_BUFFER_SIZE; i++) {
+			rt = temp_usblog_rt_buffer->port_buf_rt[i];
 			ts = temp_usblog_buffer->port_buffer[i].ts_nsec;
 			rem_nsec = do_div(ts, 1000000000);
+			seq_printf(m, "[%02d-%02d %02d:%02d:%02d] ",
+				rt.tm_mon, rt.tm_mday, rt.tm_hour, rt.tm_min, rt.tm_sec);
 			print_port_string(m, ts, rem_nsec,
 				temp_usblog_buffer->port_buffer[i].type,
 				temp_usblog_buffer->port_buffer[i].param1,
@@ -1025,8 +1219,11 @@ static int usblog_proc_show(struct seq_file *m, void *v)
 	}
 
 	for (i = 0; i < temp_usblog_buffer->port_index; i++) {
+		rt = temp_usblog_rt_buffer->port_buf_rt[i];
 		ts = temp_usblog_buffer->port_buffer[i].ts_nsec;
 		rem_nsec = do_div(ts, 1000000000);
+		seq_printf(m, "[%02d-%02d %02d:%02d:%02d] ",
+			rt.tm_mon, rt.tm_mday, rt.tm_hour, rt.tm_min, rt.tm_sec);
 		print_port_string(m, ts, rem_nsec,
 			temp_usblog_buffer->port_buffer[i].type,
 			temp_usblog_buffer->port_buffer[i].param1,
@@ -1046,7 +1243,8 @@ static int usblog_proc_show(struct seq_file *m, void *v)
 			i < USBLOG_PCM_BUFFER_SIZE; i++) {
 			ts = temp_usblog_vm_buffer->pcm_buffer[i].ts_nsec;
 			rem_nsec = do_div(ts, 1000000000);
-			print_pcm_string(m, ts, rem_nsec,
+			print_pcm_string(m, &temp_usblog_vm_buffer->pcm_buffer[i].rt,
+				ts, rem_nsec,
 				temp_usblog_vm_buffer->pcm_buffer[i].type,
 				temp_usblog_vm_buffer->pcm_buffer[i].enable);
 		}
@@ -1055,7 +1253,8 @@ static int usblog_proc_show(struct seq_file *m, void *v)
 	for (i = 0; i < temp_usblog_vm_buffer->pcm_index; i++) {
 		ts = temp_usblog_vm_buffer->pcm_buffer[i].ts_nsec;
 		rem_nsec = do_div(ts, 1000000000);
-		print_pcm_string(m, ts, rem_nsec,
+		print_pcm_string(m, &temp_usblog_vm_buffer->pcm_buffer[i].rt,
+			ts, rem_nsec,
 			temp_usblog_vm_buffer->pcm_buffer[i].type,
 			temp_usblog_vm_buffer->pcm_buffer[i].enable);
 	}
@@ -1070,20 +1269,24 @@ static int usblog_proc_show(struct seq_file *m, void *v)
 	if (temp_usblog_buffer->extra_count >= USBLOG_EXTRA_BUFFER_SIZE) {
 		for (i = temp_usblog_buffer->extra_index;
 			i < USBLOG_EXTRA_BUFFER_SIZE; i++) {
+			rt = temp_usblog_rt_buffer->extra_buf_rt[i];
 			ts = temp_usblog_buffer->extra_buffer[i].ts_nsec;
 			rem_nsec = do_div(ts, 1000000000);
-			seq_printf(m, "[%5lu.%06lu] %s\n", (unsigned long)ts,
-				rem_nsec / 1000,
+			seq_printf(m, "[%02d-%02d %02d:%02d:%02d] [%5lu.%06lu] %s\n",
+				rt.tm_mon, rt.tm_mday, rt.tm_hour, rt.tm_min, rt.tm_sec,
+				(unsigned long)ts, rem_nsec / 1000,
 			extra_string(temp_usblog_buffer
 				->extra_buffer[i].event));
 		}
 	}
 
 	for (i = 0; i < temp_usblog_buffer->extra_index; i++) {
+		rt = temp_usblog_rt_buffer->extra_buf_rt[i];
 		ts = temp_usblog_buffer->extra_buffer[i].ts_nsec;
 		rem_nsec = do_div(ts, 1000000000);
-		seq_printf(m, "[%5lu.%06lu] %s\n", (unsigned long)ts,
-			rem_nsec / 1000,
+		seq_printf(m, "[%02d-%02d %02d:%02d:%02d] [%5lu.%06lu] %s\n",
+			rt.tm_mon, rt.tm_mday, rt.tm_hour, rt.tm_min, rt.tm_sec,
+			(unsigned long)ts, rem_nsec / 1000,
 		extra_string(temp_usblog_buffer->extra_buffer[i].event));
 	}
 err:
@@ -1095,26 +1298,29 @@ static int usblog_proc_open(struct inode *inode, struct file *file)
 	return single_open(file, usblog_proc_show, NULL);
 }
 
-static const struct file_operations usblog_proc_fops = {
-	.open		= usblog_proc_open,
-	.read		= seq_read,
-	.llseek		= seq_lseek,
-	.release	= single_release,
+static const struct proc_ops usblog_proc_fops = {
+	.proc_open        = usblog_proc_open,
+	.proc_read        = seq_read,
+	.proc_lseek        = seq_lseek,
+	.proc_release    = single_release,
 };
 
 void ccic_store_usblog_notify(int type, uint64_t *param1)
 {
 	struct ccic_buf *ccic_buffer;
+	struct usblog_rtc_time *ccic_rtc;
 	unsigned long long *target_count;
 	unsigned long *target_index;
 
 	target_count = &usblog_root.usblog_buffer->ccic_count;
 	target_index = &usblog_root.usblog_buffer->ccic_index;
 	ccic_buffer = &usblog_root.usblog_buffer->ccic_buffer[*target_index];
+	ccic_rtc = &usblog_root.usblog_rtc_buffer->ccic_buf_rt[*target_index];
 	if (ccic_buffer == NULL) {
 		pr_err("%s target_buffer error\n", __func__);
 		goto err;
 	}
+	usblog_get_rt(ccic_rtc);
 	ccic_buffer->ts_nsec = local_clock();
 	ccic_buffer->cc_type = type;
 	ccic_buffer->noti = *param1;
@@ -1128,6 +1334,7 @@ err:
 void mode_store_usblog_notify(int type, char *param1)
 {
 	struct mode_buf *md_buffer;
+	struct usblog_rtc_time *mode_rtc;
 	unsigned long long *target_count;
 	unsigned long *target_index;
 	char buf[256], buf2[4];
@@ -1137,10 +1344,12 @@ void mode_store_usblog_notify(int type, char *param1)
 	target_count = &usblog_root.usblog_buffer->mode_count;
 	target_index = &usblog_root.usblog_buffer->mode_index;
 	md_buffer = &usblog_root.usblog_buffer->mode_buffer[*target_index];
+	mode_rtc = &usblog_root.usblog_rtc_buffer->mode_buf_rt[*target_index];
 	if (md_buffer == NULL) {
 		pr_err("%s target_buffer error\n", __func__);
 		goto err;
 	}
+	usblog_get_rt(mode_rtc);
 	md_buffer->ts_nsec = local_clock();
 
 	strlcpy(buf, param1, sizeof(buf));
@@ -1184,6 +1393,7 @@ err:
 void state_store_usblog_notify(int type, char *param1)
 {
 	struct state_buf *st_buffer;
+	struct usblog_rtc_time *state_rtc;
 	unsigned long long *target_count;
 	unsigned long *target_index;
 	char buf[256], index, index2, index3;
@@ -1193,10 +1403,12 @@ void state_store_usblog_notify(int type, char *param1)
 	target_count = &usblog_root.usblog_buffer->state_count;
 	target_index = &usblog_root.usblog_buffer->state_index;
 	st_buffer = &usblog_root.usblog_buffer->state_buffer[*target_index];
+	state_rtc = &usblog_root.usblog_rtc_buffer->state_buf_rt[*target_index];
 	if (st_buffer == NULL) {
 		pr_err("%s target_buffer error\n", __func__);
 		goto err;
 	}
+	usblog_get_rt(state_rtc);
 	st_buffer->ts_nsec = local_clock();
 
 	strlcpy(buf, param1, sizeof(buf));
@@ -1366,16 +1578,19 @@ err:
 void event_store_usblog_notify(int type, unsigned long *param1, int *param2)
 {
 	struct event_buf *ev_buffer;
+	struct usblog_rtc_time *event_rtc;
 	unsigned long long *target_count;
 	unsigned long *target_index;
 
 	target_count = &usblog_root.usblog_buffer->event_count;
 	target_index = &usblog_root.usblog_buffer->event_index;
 	ev_buffer = &usblog_root.usblog_buffer->event_buffer[*target_index];
+	event_rtc = &usblog_root.usblog_rtc_buffer->event_buf_rt[*target_index];
 	if (ev_buffer == NULL) {
 		pr_err("%s target_buffer error\n", __func__);
 		goto err;
 	}
+	usblog_get_rt(event_rtc);
 	ev_buffer->ts_nsec = local_clock();
 	ev_buffer->event = *param1;
 	ev_buffer->enable = *param2;
@@ -1389,16 +1604,19 @@ err:
 void port_store_usblog_notify(int type, void *param1, void *param2)
 {
 	struct port_buf *pt_buffer;
+	struct usblog_rtc_time *port_rtc;
 	unsigned long long *target_count;
 	unsigned long *target_index;
 
 	target_count = &usblog_root.usblog_buffer->port_count;
 	target_index = &usblog_root.usblog_buffer->port_index;
 	pt_buffer = &usblog_root.usblog_buffer->port_buffer[*target_index];
+	port_rtc = &usblog_root.usblog_rtc_buffer->port_buf_rt[*target_index];
 	if (pt_buffer == NULL) {
 		pr_err("%s target_buffer error\n", __func__);
 		goto err;
 	}
+	usblog_get_rt(port_rtc);
 	pt_buffer->ts_nsec = local_clock();
 	pt_buffer->type = type;
 	if (type == NOTIFY_PORT_CONNECT) {
@@ -1433,6 +1651,7 @@ void pcm_store_usblog_notify(int type, int *param1)
 		pr_err("%s target_buffer error\n", __func__);
 		goto err;
 	}
+	usblog_get_rt(&pcm_buffer->rt);
 	pcm_buffer->ts_nsec = local_clock();
 	pcm_buffer->type = type;
 	pcm_buffer->enable = *param1;
@@ -1446,16 +1665,19 @@ err:
 void extra_store_usblog_notify(int type, int *param1)
 {
 	struct extra_buf *ex_buffer;
+	struct usblog_rtc_time *extra_rtc;
 	unsigned long long *target_count;
 	unsigned long *target_index;
 
 	target_count = &usblog_root.usblog_buffer->extra_count;
 	target_index = &usblog_root.usblog_buffer->extra_index;
 	ex_buffer = &usblog_root.usblog_buffer->extra_buffer[*target_index];
+	extra_rtc = &usblog_root.usblog_rtc_buffer->extra_buf_rt[*target_index];
 	if (ex_buffer == NULL) {
 		pr_err("%s target_buffer error\n", __func__);
 		goto err;
 	}
+	usblog_get_rt(extra_rtc);
 	ex_buffer->ts_nsec = local_clock();
 	ex_buffer->event = *param1;
 
@@ -1487,10 +1709,11 @@ void store_usblog_notify(int type, void *param1, void *param2)
 		return;
 	}
 
-	if (type == NOTIFY_FUNCSTATE || type == NOTIFY_ALTERNATEMODE) {
+	if (type == NOTIFY_FUNCSTATE || type == NOTIFY_TCPMSTATE
+			|| type == NOTIFY_ALTERNATEMODE) {
 		temp = *(int *)param1;
 		ccic_store_usblog_notify(type, &temp);
-	} else if (type == NOTIFY_CCIC_EVENT
+	} else if (type == NOTIFY_CCSTATE || type == NOTIFY_CCIC_EVENT
 		|| type == NOTIFY_MANAGER)
 		ccic_store_usblog_notify(type, (uint64_t *)param1);
 	else if (type == NOTIFY_EVENT)
@@ -1566,6 +1789,7 @@ int register_usblog_proc(void)
 
 	spin_lock_init(&usblog_root.usblog_lock);
 
+	usblog_root.usblog_index = USBLOG_INDEX;
 	usblog_root.init = 1;
 
 	proc_create("usblog", 0444, NULL, &usblog_proc_fops);
@@ -1576,14 +1800,26 @@ int register_usblog_proc(void)
 		ret = -ENOMEM;
 		goto err;
 	}
+
+	usblog_root.usblog_rtc_buffer = vzalloc(sizeof(struct usblog_rtc_buf));
+	if (!usblog_root.usblog_rtc_buffer) {
+		ret = -ENOMEM;
+		goto err1;
+	} else
+		pr_info("usb: %s: usblog_root.usblog_rtc_buffer = %d\n",
+			__func__, sizeof(struct usblog_rtc_buf));
+
 	usblog_root.usblog_vm_buffer
 		= vzalloc(sizeof(struct usblog_vm_buf));
 	if (!usblog_root.usblog_vm_buffer) {
 		ret = -ENOMEM;
-		goto err1;
+		goto err2;
 	}
 	pr_info("%s size=%zu\n", __func__, sizeof(struct usblog_buf));
 	return ret;
+err2:
+	vfree(usblog_root.usblog_rtc_buffer);
+	usblog_root.usblog_rtc_buffer = NULL;
 err1:
 	kfree(usblog_root.usblog_buffer);
 	usblog_root.usblog_buffer = NULL;
@@ -1595,6 +1831,8 @@ EXPORT_SYMBOL(register_usblog_proc);
 
 void unregister_usblog_proc(void)
 {
+	vfree(usblog_root.usblog_rtc_buffer);
+	usblog_root.usblog_rtc_buffer = NULL;
 	vfree(usblog_root.usblog_vm_buffer);
 	usblog_root.usblog_vm_buffer = NULL;
 	kfree(usblog_root.usblog_buffer);

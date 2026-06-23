@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Copyright (C) 2015-2020 Samsung Electronics Co. Ltd.
+ * Copyright (C) 2015-2021 Samsung Electronics Co. Ltd.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -8,7 +8,7 @@
  * (at your option) any later version.
  */
 
- /* usb notify layer v3.5 */
+ /* usb notify layer v3.6 */
 
 #define pr_fmt(fmt) "usb_notify: " fmt
 
@@ -76,7 +76,7 @@ static struct dev_table update_autotimer_device_table[] = {
 
 static struct dev_table unsupport_device_table[] = {
 	{ .dev = { USB_DEVICE(0x1a0a, 0x0201), },
-	},
+	}, /* The device for usb certification */
 	{}
 };
 
@@ -414,7 +414,7 @@ static int call_device_notify(struct usb_device *dev, int connect)
 			} else if (ret == USB_NOTIFY_NORESTRICT) {
 				connect_usb_driver(dev);
 			}
-#endif
+#endif			
 		} else {
 			send_otg_notify(o_notify,
 				NOTIFY_EVENT_DEVICE_CONNECT, 0);
@@ -471,63 +471,7 @@ static void check_device_speed(struct usb_device *dev, bool on)
 	struct usb_device *udev;
 	int port = 0;
 	int speed = USB_SPEED_UNKNOWN;
-	static int hs_hub;
-	static int ss_hub;
-
-	if (!o_notify) {
-		pr_err("%s otg_notify is null\n", __func__);
-		return;
-	}
-
-	hdev = dev->parent;
-	if (!hdev)
-		return;
-
-	hdev = dev->bus->root_hub;
-	if (!hdev)
-		return;
-
-	usb_hub_for_each_child(hdev, port, udev) {
-		if (!on && (udev == dev))
-			continue;
-		if (udev->speed > speed)
-			speed = udev->speed;
-	}
-
-	if (hdev->speed >= USB_SPEED_SUPER) {
-		if (speed > USB_SPEED_UNKNOWN)
-			ss_hub = 1;
-		else
-			ss_hub = 0;
-	} else if (hdev->speed > USB_SPEED_UNKNOWN
-			&& hdev->speed != USB_SPEED_WIRELESS) {
-		if (speed > USB_SPEED_UNKNOWN)
-			hs_hub = 1;
-		else
-			hs_hub = 0;
-	} else
-		;
-
-	if (ss_hub || hs_hub) {
-		if (speed > o_notify->speed)
-			o_notify->speed = speed;
-	} else
-		o_notify->speed = USB_SPEED_UNKNOWN;
-
-	pr_info("%s : dev->speed %s %s\n", __func__,
-		usb_speed_string(dev->speed), on ? "on" : "off");
-
-	pr_info("%s : o_notify->speed %s\n", __func__,
-		usb_speed_string(o_notify->speed));
-}
-
-static void check_roothub_device(struct usb_device *dev, bool on)
-{
-	struct otg_notify *o_notify = get_otg_notify();
-	struct usb_device *hdev;
-	struct usb_device *udev;
-	int port = 0;
-	int speed = USB_SPEED_UNKNOWN;
+	int pr_speed = USB_SPEED_UNKNOWN;
 	static int hs_hub;
 	static int ss_hub;
 	int con_hub = 0;
@@ -536,6 +480,8 @@ static void check_roothub_device(struct usb_device *dev, bool on)
 		pr_err("%s otg_notify is null\n", __func__);
 		return;
 	}
+
+	pr_speed = get_con_dev_max_speed(o_notify);
 
 	hdev = dev->parent;
 	if (!hdev)
@@ -550,7 +496,6 @@ static void check_roothub_device(struct usb_device *dev, bool on)
 			continue;
 		if (is_usbhub(udev))
 			con_hub = 1;
-
 		if (udev->speed > speed)
 			speed = udev->speed;
 	}
@@ -570,16 +515,16 @@ static void check_roothub_device(struct usb_device *dev, bool on)
 		;
 
 	if (ss_hub || hs_hub) {
-		if (speed > o_notify->speed)
-			o_notify->speed = speed;
+		if (speed > pr_speed)
+			set_con_dev_max_speed(o_notify, speed);
 	} else
-		o_notify->speed = USB_SPEED_UNKNOWN;
+		set_con_dev_max_speed(o_notify, USB_SPEED_UNKNOWN);
 
 	pr_info("%s : dev->speed %s %s\n", __func__,
 		usb_speed_string(dev->speed), on ? "on" : "off");
 
 	pr_info("%s : o_notify->speed %s\n", __func__,
-		usb_speed_string(o_notify->speed));
+		usb_speed_string(get_con_dev_max_speed(o_notify)));
 
 	set_con_dev_hub(o_notify, speed, con_hub);
 }
@@ -688,7 +633,6 @@ static int dev_notify(struct notifier_block *self,
 		call_battery_notify(dev, 1);
 		check_device_speed(dev, 1);
 		update_hub_autosuspend_timer(dev);
-		check_roothub_device(dev, 1);
 #if defined(CONFIG_USB_HW_PARAM)
 		set_hw_param(dev);
 #endif
@@ -700,7 +644,6 @@ static int dev_notify(struct notifier_block *self,
 		call_device_notify(dev, 0);
 		call_battery_notify(dev, 0);
 		check_device_speed(dev, 0);
-		check_roothub_device(dev, 0);
 		break;
 	}
 	return NOTIFY_OK;

@@ -24,14 +24,16 @@
 #include <linux/pm_wakeup.h>
 #include <linux/usb/otg-fsm.h>
 #include <linux/pm_qos.h>
-#if IS_ENABLED(CONFIG_EXYNOS_PM_QOS) || IS_ENABLED(CONFIG_EXYNOS_PM_QOS_MODULE)
 #include <soc/samsung/exynos_pm_qos.h>
-#endif
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO
-#include "../../../sound/usb/exynos_usb_audio.h"
+#include <linux/usb/exynos_usb_audio.h>
 #endif
 #include "dwc3-exynos.h"
+#if IS_ENABLED(CONFIG_IF_CB_MANAGER)
+#include <linux/usb/typec/manager/if_cb_manager.h>
+#endif
 
+#define MAX_STATE_MACHINE_CNT 100
 
 struct dwc3_ext_otg_ops {
 	int	(*setup)(struct device *dev, struct otg_fsm *fsm);
@@ -61,17 +63,12 @@ struct dwc3_otg {
 	int                     irq;
 	void __iomem            *regs;
 	struct wakeup_source	*wakelock;
-	struct wakeup_source	*reconn_wakelock;
 
 	unsigned		ready:1;
 
 	struct regulator	*vbus_reg;
 
-#if IS_ENABLED(CONFIG_EXYNOS_PM_QOS) || IS_ENABLED(CONFIG_EXYNOS_PM_QOS_MODULE)
-	struct exynos_pm_qos_request	pm_qos_hsi0_req;
 	struct exynos_pm_qos_request	pm_qos_int_req;
-#endif
-	int			pm_qos_hsi0_val;
 	int			pm_qos_int_val;
 
 	struct dwc3_ext_otg_ops *ext_otg_ops;
@@ -85,14 +82,19 @@ struct dwc3_otg {
 	int			fsm_reset;
 
 	struct mutex lock;
-	u8 combo_phy_control;
+	u16 combo_phy_control;
+	u16 usb2_phy_control;
+#if IS_ENABLED(CONFIG_IF_CB_MANAGER)
+	struct usb_dev usb_d;
+	struct if_cb_manager *man;
+#endif
 };
 
 static inline int dwc3_ext_otg_setup(struct dwc3_otg *dotg)
 {
 	struct device *dev = dotg->exynos->dev;
 
-	pr_info("%s, fsm = %8x\n", __func__, &dotg->fsm);
+	pr_info("%s, fsm = %pK\n", __func__, &dotg->fsm);
 
 	if (!dotg->ext_otg_ops->setup)
 		return -EOPNOTSUPP;
@@ -136,6 +138,8 @@ int dwc3_otg_start(struct dwc3 *dwc, struct dwc3_exynos *exynos);
 void dwc3_otg_stop(struct dwc3 *dwc, struct dwc3_exynos *exynos);
 
 void usb_power_notify_control(int owner, int on);
+u8 dwc3_otg_get_link_state(struct dwc3 *dwc);
+
 extern int xhci_exynos_port_power_set(u32 on, u32 prt);
 extern void usb_dr_role_control(int on);
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Copyright (C) 2014-2020 Samsung Electronics Co. Ltd.
+ * Copyright (C) 2014-2021 Samsung Electronics Co. Ltd.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -8,8 +8,8 @@
  * (at your option) any later version.
  */
 
- /* usb notify layer v3.5 */
-#define NOTIFY_VERSION "3.5"
+ /* usb notify layer v3.6 */
+#define NOTIFY_VERSION "3.6"
 
 #define pr_fmt(fmt) "usb_notify: " fmt
 
@@ -26,6 +26,7 @@
 #include <linux/reboot.h>
 #include <linux/usb_notify.h>
 #include <sound/core.h>
+#include <linux/usb.h>
 #include <linux/usb/audio.h>
 #include <linux/ratelimit.h>
 #include "host_notify_class.h"
@@ -102,6 +103,7 @@ struct usb_notify {
 	spinlock_t event_spin_lock;
 	wait_queue_head_t init_delay;
 	int is_device;
+	int cond_max_speed;
 	int check_work_complete;
 	int oc_noti;
 	int disable_v_drive;
@@ -115,7 +117,7 @@ struct usb_notify {
 	int allowlist_restricted;
 	int cond_sshub;
 	int cond_hshub;
-	int skip_possible_usb;	
+	int skip_possible_usb;
 	unsigned int secure_connect_group[USB_GROUP_MAX];
 #if defined(CONFIG_USB_HW_PARAM)
 	unsigned long long hw_param[USB_CCIC_HW_PARAM_MAX];
@@ -810,8 +812,9 @@ static int set_notify_disable(struct usb_notify_dev *udev, int disable);
 
 static void reserve_state_check(struct work_struct *work)
 {
-	struct otg_booting_delay *o_b_d = container_of(work,
-			struct otg_booting_delay, booting_work.work);
+	struct otg_booting_delay *o_b_d =
+		container_of(to_delayed_work(work),
+			struct otg_booting_delay, booting_work);
 	struct usb_notify *u_noti = container_of(o_b_d,
 			struct usb_notify, b_delay);
 	int enable = 1;
@@ -870,8 +873,8 @@ static void reserve_state_check(struct work_struct *work)
 
 static void device_connect_check(struct work_struct *work)
 {
-	struct usb_notify *u_notify = container_of(work,
-			struct usb_notify, check_work.work);
+	struct usb_notify *u_notify = container_of(to_delayed_work(work),
+			struct usb_notify, check_work);
 
 	pr_info("%s start. is_device=%d\n", __func__, u_notify->is_device);
 	if (!u_notify->is_device) {
@@ -885,7 +888,7 @@ static void device_connect_check(struct work_struct *work)
 	pr_info("%s finished\n", __func__);
 }
 
-int set_notify_disable(struct usb_notify_dev *udev, int disable)
+static int set_notify_disable(struct usb_notify_dev *udev, int disable)
 {
 	struct otg_notify *n = udev->o_notify;
 	struct usb_notify *u_notify = (struct usb_notify *)(n->u_notify);
@@ -1025,8 +1028,9 @@ int set_notify_disable(struct usb_notify_dev *udev, int disable)
 				(u_notify->typec_status.power_role
 						 == HNOTIFY_SOURCE) &&
 				check_event_type(u_notify->c_type)
-					& NOTIFY_EVENT_NEED_VBUSDRIVE)
+					& NOTIFY_EVENT_NEED_VBUSDRIVE) {
 				send_otg_notify(n, NOTIFY_EVENT_DRIVE_VBUS, 1);
+			}
 		} else {
 			if (u_notify->typec_status.power_role
 					== HNOTIFY_SOURCE)
@@ -1185,6 +1189,39 @@ int set_notify_disable(struct usb_notify_dev *udev, int disable)
 #endif	
 skip:
 	return 0;
+}
+
+static void set_notify_mdm(struct usb_notify_dev *udev, int disable)
+{
+	struct otg_notify *n = udev->o_notify;
+
+	switch (disable) {
+	case NOTIFY_MDM_TYPE_ON:
+		send_otg_notify(n, NOTIFY_EVENT_MDM_ON_OFF, 1);
+		if (is_host_cable_enable(n)) {
+			pr_info("%s event=%s(%d)\n", __func__,
+				event_string(
+					VIRT_EVENT(NOTIFY_EVENT_HOST_RELOAD)),
+					VIRT_EVENT(NOTIFY_EVENT_HOST_RELOAD));
+			send_otg_notify(n,
+				VIRT_EVENT(NOTIFY_EVENT_HOST_RELOAD), 1);
+		}
+		break;
+	case NOTIFY_MDM_TYPE_OFF:
+		send_otg_notify(n, NOTIFY_EVENT_MDM_ON_OFF, 0);
+		break;
+	}
+}
+
+static int control_usb_maximum_speed(struct usb_notify_dev *udev, int speed)
+{
+	struct otg_notify *n = udev->o_notify;
+	int ret = 0;
+
+	if (n->usb_maximum_speed) {
+		ret = n->usb_maximum_speed(speed);
+	}
+	return ret;
 }
 
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
@@ -1454,9 +1491,11 @@ void send_usb_err_uevent(int err_type, int mode)
 	switch (err_type) {
 	case USB_ERR_ABNORMAL_RESET:
 		words = "WORDS=abnormal_reset";
+#if defined(CONFIG_USB_HW_PARAM)
 		if (mode)
 			inc_hw_param(o_notify,
 				USB_CLIENT_ANDROID_AUTO_RESET_POPUP_COUNT);
+#endif
 		break;
 	default:
 		pr_err("%s invalid input\n", __func__);
@@ -1749,28 +1788,6 @@ int usb_otg_restart_accessory(struct usb_device *dev)
 	return res;
 }
 EXPORT_SYMBOL(usb_otg_restart_accessory);
-
-void set_notify_mdm(struct usb_notify_dev *udev, int disable)
-{
-	struct otg_notify *n = udev->o_notify;
-
-	switch (disable) {
-	case NOTIFY_MDM_TYPE_ON:
-		send_otg_notify(n, NOTIFY_EVENT_MDM_ON_OFF, 1);
-		if (is_host_cable_enable(n)) {
-			pr_info("%s event=%s(%d)\n", __func__,
-				event_string(
-					VIRT_EVENT(NOTIFY_EVENT_HOST_RELOAD)),
-					VIRT_EVENT(NOTIFY_EVENT_HOST_RELOAD));
-			send_otg_notify(n,
-				VIRT_EVENT(NOTIFY_EVENT_HOST_RELOAD), 1);
-		}
-		break;
-	case NOTIFY_MDM_TYPE_OFF:
-		send_otg_notify(n, NOTIFY_EVENT_MDM_ON_OFF, 0);
-		break;
-	}
-}
 
 static void otg_notify_state(struct otg_notify *n,
 			unsigned long event, int enable)
@@ -2142,7 +2159,7 @@ static void otg_notify_state(struct otg_notify *n,
 	}
 	if (type & NOTIFY_EVENT_NEED_HOST) {
 		if (!enable) {
-#ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION			
+#ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
 			if (!virtual)
 				u_notify->allowlist_restricted = 0;
 #endif
@@ -2442,7 +2459,7 @@ void send_otg_notify(struct otg_notify *n,
 
 	notify_event_lock(u_notify, type);
 
-	if (type & NOTIFY_EVENT_DELAY) {
+	if ((type & NOTIFY_EVENT_DELAY) && (type & NOTIFY_EVENT_STATE)) {
 		if (n->booting_delay_sec) {
 			if (u_notify) {
 				u_notify->b_delay.reserve_state =
@@ -2450,7 +2467,7 @@ void send_otg_notify(struct otg_notify *n,
 #ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
 				if (enable && (check_event_type(event) & NOTIFY_EVENT_NEED_CLIENT))
 					wake_up_interruptible(&u_notify->init_delay);
-					
+
 				if (u_notify->lock_state == USB_NOTIFY_LOCK_USB_RESTRICT)
 					noti = 1;
 #endif					
@@ -2764,6 +2781,49 @@ bool is_snkdfp_usb_device_connected(struct otg_notify *n)
 	return false;
 }
 EXPORT_SYMBOL(is_snkdfp_usb_device_connected);
+
+int get_con_dev_max_speed(struct otg_notify *n)
+{
+	struct usb_notify *u_notify = NULL;
+
+	if (!n) {
+		pr_err("%s otg_notify is null\n", __func__);
+		return false;
+	}
+	u_notify = (struct usb_notify *)(n->u_notify);
+
+	if (!u_notify) {
+		pr_err("%s u_notify structure is null\n", __func__);
+		return false;
+	}
+
+	pr_info("%s device max speed=%s\n", __func__,
+		usb_speed_string(u_notify->cond_max_speed));
+	return u_notify->cond_max_speed;
+}
+EXPORT_SYMBOL(get_con_dev_max_speed);
+
+void set_con_dev_max_speed(struct otg_notify *n, int speed)
+{
+	struct usb_notify *u_notify = NULL;
+
+	if (!n) {
+		pr_err("%s otg_notify is null\n", __func__);
+		return;
+	}
+	u_notify = (struct usb_notify *)(n->u_notify);
+
+	if (!u_notify) {
+		pr_err("%s u_notify structure is null\n", __func__);
+		return;
+	}
+
+	u_notify->cond_max_speed = speed;
+
+	pr_info("%s device max speed=%s\n", __func__,
+		usb_speed_string(speed));
+}
+EXPORT_SYMBOL(set_con_dev_max_speed);
 
 void set_con_dev_hub(struct otg_notify *n, int speed, int conn)
 {
@@ -3592,6 +3652,7 @@ int set_otg_notify(struct otg_notify *n)
 	u_notify->udev.name = "usb_control";
 	u_notify->udev.set_disable = set_notify_disable;
 	u_notify->udev.set_mdm = set_notify_mdm;
+	u_notify->udev.control_usb_max_speed = control_usb_maximum_speed;
 	u_notify->udev.fp_hw_param_manager = NULL;
 	u_notify->udev.set_lock_state = set_notify_lock_state;
 	u_notify->udev.o_notify = n;
@@ -3626,9 +3687,7 @@ int set_otg_notify(struct otg_notify *n)
 #endif
 
 	if (n->booting_delay_sec) {
-#ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
 		u_notify->lock_state = USB_NOTIFY_INIT_STATE;
-#endif
 		INIT_DELAYED_WORK(&u_notify->b_delay.booting_work,
 				  reserve_state_check);
 		schedule_delayed_work(&u_notify->b_delay.booting_work,

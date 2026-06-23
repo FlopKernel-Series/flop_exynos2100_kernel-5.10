@@ -114,27 +114,30 @@ int xhci_halt(struct xhci_hcd *xhci)
 {
 	int ret, i, retry = 5;
 	xhci_dbg_trace(xhci, trace_xhci_dbg_init, "// Halt the HC");
+#ifdef CONFIG_USB_DEBUG_DETAILED_LOG
+	xhci_info(xhci, "%s\n", __func__);
+#endif
 	xhci_quiesce(xhci);
 
 	ret = xhci_handshake(&xhci->op_regs->status,
 			STS_HALT, STS_HALT, XHCI_MAX_HALT_USEC);
 	if (ret) {
-		if (!(xhci->xhc_state & XHCI_STATE_DYING)) {
+		if (!(xhci->xhc_state & XHCI_STATE_DYING))
 			xhci_warn(xhci, "Host halt failed, %d\n", ret);
-			xhci_info(xhci, "Resetting HCD\n");
-			/* Reset the internal HC memory state and registers. */
-			for (i = 0; i < retry; i++) {
-				ret = xhci_reset(xhci);
-				if (!ret) {
-					xhci_info(xhci, "Reset complete\n");
-					ret = xhci_handshake(&xhci->op_regs->status,
-							STS_HALT, STS_HALT, XHCI_MAX_HALT_USEC);
-					if (!ret)
-						goto out;
-				}
+		xhci_info(xhci, "Resetting HCD\n");
+
+		/* Reset the internal HC memory state and registers. */
+		for (i = 0; i < retry; i++) {
+			ret = xhci_reset(xhci, XHCI_RESET_SHORT_USEC);
+			if (!ret) {
+				xhci_info(xhci, "Reset complete\n");
+				ret = xhci_handshake(&xhci->op_regs->status,
+						STS_HALT, STS_HALT, XHCI_MAX_HALT_USEC);
+				if (!ret)
+					goto out;
 			}
-			xhci_warn(xhci, "Host halt retry failed, %d\n", ret);
 		}
+		xhci_warn(xhci, "Host halt retry failed, %d\n", ret);
 		return ret;
 	}
 out:
@@ -4300,6 +4303,7 @@ static int xhci_setup_device(struct usb_hcd *hcd, struct usb_device *udev,
 	xhci_dbg_trace(xhci, trace_xhci_dbg_address,
 		       "Internal device address = %d",
 		       le32_to_cpu(slot_ctx->dev_state) & DEV_ADDR_MASK);
+
 out:
 	mutex_unlock(&xhci->mutex);
 	if (command) {

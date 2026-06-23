@@ -43,10 +43,21 @@
 #include <linux/of_device.h>
 #endif
 
+#if IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
+#include <linux/usb/typec/manager/usb_typec_manager_notifier.h>
+#endif
+#if IS_ENABLED(CONFIG_USB_NOTIFY_LAYER)
+#include <linux/usb_notify.h>
+#endif
+#include <linux/kprobes.h>
+#if IS_ENABLED(CONFIG_USB_CONFIGFS_F_SS_MON_GADGET)
+#include <linux/usb/f_ss_mon_gadget.h>
+#endif
+
 #include <soc/samsung/exynos-cpupm.h>
 
 #if IS_ENABLED(CONFIG_SND_EXYNOS_USB_AUDIO_MODULE)
-#include "../../../sound/usb/exynos_usb_audio.h"
+#include <linux/usb/exynos_usb_audio.h>
 
 struct host_data xhci_data;
 EXPORT_SYMBOL_GPL(xhci_data);
@@ -143,7 +154,7 @@ static int dwc3_exynos_clk_get(struct dwc3_exynos *exynos)
 	clk_ids[clk_count] = NULL;
 
 	exynos->clocks = (struct clk **) devm_kmalloc(exynos->dev,
-			clk_count * sizeof(struct clk *), GFP_KERNEL);
+			(clk_count + 1) * sizeof(struct clk *), GFP_KERNEL);
 	if (!exynos->clocks) {
 		dev_err(exynos->dev, "%s: couldn't alloc\n", __func__);
 		return -ENOMEM;
@@ -234,6 +245,7 @@ static void dwc3_core_config(struct dwc3 *dwc, struct dwc3_exynos *exynos)
 	/* AHB bus configuration */
 	reg = dwc3_readl(dwc->regs, DWC3_GSBUSCFG0);
 	reg |= (DWC3_GSBUSCFG0_INCRBRSTEN | DWC3_GSBUSCFG0_INCR16BRSTEN);
+
 	/**
 	 * AXI Bus' cache type configuration for DMA transfer.
 	 * By below setting, cache type was set to Cacheable/Modifiable.
@@ -389,8 +401,23 @@ static void dwc3_core_config(struct dwc3 *dwc, struct dwc3_exynos *exynos)
 		dwc3_writel(dwc->regs, DWC3_GUCTL1, reg);
 	}
 
-	/* Enable interrupt moderation */
-	dwc->imod_interval = 1;
+	/*
+	 * WORKAROUND: DWC3 revisions 2.10a and earlier have a bug
+	 * Race Condition in PORTSC Write Followed by Read
+	 * If the software quickly does a read to the PORTSC,
+	 * some fields (port status change related fields
+	 * like OCC, etc.) may not have correct value
+	 * due to the current way of handling these bits.
+	 * After clearing the status register (for example, OCC) bit
+	 * by writing PORTSC tregister, software can insert some delay
+	 * (for example, 5 mac2_clk -> UTMI clock = 60 MHz ->
+	 * (16.66 ns x 5 = 84ns)) before reading the PORTSC to check status.
+	 */
+	if (DWC3_VER_IS_PRIOR(DWC3, 220A)) {
+		reg = dwc3_readl(dwc->regs, DWC3_GUSB2PHYCFG(0));
+		reg |= (DWC3_GUSB2PHYCFG_PHYIF(UTMI_PHYIF_16_BIT));
+		dwc3_writel(dwc->regs, DWC3_GUSB2PHYCFG(0), reg);
+	}
 }
 
 /**
@@ -726,7 +753,7 @@ int dwc3_exynos_set_sclk_clock(struct device *dev)
 	struct dwc3_exynos *exynos = dev_get_drvdata(dev);
 
 	dev_info(dev, "Set USB Source clock to 26Mhz\n");
-	clk_set_rate(exynos->sclk_clock, 19500000);
+	clk_set_rate(exynos->sclk_clock, 27000000);
 	dev_info(dev, "Changed USB Source clock %d\n",
 				clk_get_rate(exynos->sclk_clock));
 
@@ -736,23 +763,39 @@ int dwc3_exynos_set_sclk_clock(struct device *dev)
 int dwc3_exynos_set_bus_clock(struct device *dev, int clk_level)
 {
 	struct dwc3_exynos *exynos = dev_get_drvdata(dev);
+	struct dwc3 *dwc = exynos->dwc;
+	int phy_085_voltage = 0;
 
 	if (!IS_ERR_OR_NULL(exynos->bus_clock)) {
+		dev_info(dev, "Before USB Bus clock %d phy_085: %dmV\n",
+			 clk_get_rate(exynos->bus_clock), phy_085_voltage);
 		if (clk_level < 0) {
 			dev_info(dev, "Set USB Bus clock to 66Mhz\n");
 			clk_set_rate(exynos->bus_clock, 66666666);
+			phy_085_voltage = 0.75 * 1000 * 1000;
+
+			/* Retry set_rate when clock setting failed */
+			if (clk_get_rate(exynos->bus_clock) != 66666666) {
+				clk_set_rate(exynos->bus_clock, 266625000);
+				clk_set_rate(exynos->bus_clock, 66666666);
+				dev_info(dev, "Re-try USB Bus clock %d phy_085: %dmV\n",
+						clk_get_rate(exynos->bus_clock), phy_085_voltage);
+			}
 		} else if (clk_level == 1) {
 			dev_info(dev, "Set USB Bus clock to 266Mhz\n");
 			clk_set_rate(exynos->bus_clock, 266625000);
+			phy_085_voltage = 0.85 * 1000 * 1000;
 		} else if (clk_level == 0) {
 			dev_info(dev, "Set USB Bus clock to 266Mhz\n");
 			clk_set_rate(exynos->bus_clock, 266625000);
+			phy_085_voltage = 0.85 * 1000 * 1000;
 		} else {
 			dev_info(dev, "Unsupported clock level");
 		}
 
-		dev_info(dev, "Changed USB Bus clock %d\n",
-					clk_get_rate(exynos->bus_clock));
+		exynos_usbdrd_phy_vol_set(dwc->usb2_generic_phy, phy_085_voltage);
+		dev_info(dev, "Changed USB Bus clock %d phy_085: %dmV\n",
+				clk_get_rate(exynos->bus_clock), phy_085_voltage);
 	}
 
 	return 0;
@@ -868,6 +911,27 @@ int dwc3_exynos_vbus_event(struct device *dev, bool vbus_active)
 }
 EXPORT_SYMBOL_GPL(dwc3_exynos_vbus_event);
 
+int dwc3_gadget_speed(struct device *dev)
+{
+	struct dwc3_exynos	*exynos;
+	struct usb_gadget	*gadget;
+
+	exynos = dev_get_drvdata(dev);
+	if (!exynos) {
+		dev_err(dev, "%s: exynos is NULL!!\n", __func__);
+		return 0;
+	}
+
+	gadget = exynos->dwc->gadget;
+	if (!gadget) {
+		dev_err(dev, "%s: gadget is NULL!!\n", __func__);
+		return 0;
+	}
+
+	return gadget->speed;
+}
+EXPORT_SYMBOL(dwc3_gadget_speed);
+
 /**
  * dwc3_exynos_phy_enable - received combo phy control.
  */
@@ -940,15 +1004,11 @@ int dwc3_exynos_phy_enable(int owner, bool on)
 		if (ret < 0) {
 			dev_err(dwc->dev, "%s: failed to initialize exynos: %d\n",
 					__func__, ret);
-			pm_runtime_set_suspended(exynos_dev);
 		}
-		pr_info("core RPM Usage Count: %d\n", dev->power.usage_count);
-		pr_info("core RPM runtime_status: %d\n", dev->power.runtime_status);
 		ret = pm_runtime_get_sync(dev);
 		if (ret < 0) {
-			dev_err(dwc->dev, "%s: failed to initialize core: %d\n",
-					__func__, ret);
-			pm_runtime_set_suspended(dev);
+			dev_err(dwc->dev, "%s: failed to initialize core\n",
+					__func__);
 		}
 		usb_power_notify_control(1, 1);
 	}
@@ -968,12 +1028,13 @@ static int dwc3_exynos_register_phys(struct dwc3_exynos *exynos)
 {
 	struct platform_device	*pdev;
 	int			ret;
-	pdev = platform_device_alloc("usb_phy_generic", PLATFORM_DEVID_AUTO);
 
+	pdev = platform_device_alloc("usb_phy_generic", PLATFORM_DEVID_AUTO);
 	if (!pdev)
 		return -ENOMEM;
 
 	exynos->usb2_phy = pdev;
+
 	pdev = platform_device_alloc("usb_phy_generic", PLATFORM_DEVID_AUTO);
 	if (!pdev) {
 		ret = -ENOMEM;
@@ -981,6 +1042,7 @@ static int dwc3_exynos_register_phys(struct dwc3_exynos *exynos)
 	}
 
 	exynos->usb3_phy = pdev;
+
 	ret = platform_device_add(exynos->usb2_phy);
 	if (ret)
 		goto err2;
@@ -1145,6 +1207,13 @@ static int dwc3_exynos_get_properties(struct dwc3_exynos *exynos)
 		dev_err(dev, "can't get adj-sof-accuracy from %s node", node->name);
 		return -EINVAL;
 	}
+	if (!of_property_read_u32(node, "is_not_vbus_pad", &value)) {
+		exynos->config.is_not_vbus_pad = value ? true : false;
+		dev_info(dev, "is_not_vbus_pad set from %s node", node->name);
+	} else {
+		dev_err(dev, "can't get is_not_vbus_pad from %s node", node->name);
+		return -EINVAL;
+	}
 	if (!of_property_read_u32(node, "exynos,enable_sprs_transfer", &value)) {
 		exynos->config.sparse_transfer_control = value ? true : false;
 	} else {
@@ -1184,6 +1253,219 @@ static int dwc3_exynos_get_properties(struct dwc3_exynos *exynos)
 	return ret;
 }
 
+#if IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
+/**
+ * dwc3_gadget_get_cmply_link_state - Gets current state of USB Link
+ * @dwc: pointer to our context structure
+ *
+ * extern module can check dwc3 core link state  This function will
+ * return 1 link is on compliance of loopback mode else 0.
+ */
+static int dwc3_gadget_get_cmply_link_state(void *dev)
+{
+	struct dwc3 *dwc = (struct dwc3 *)dev;
+	u32 reg;
+	u32 ret = -ENODEV;
+
+	if (dwc->pullups_connected) {
+		reg = dwc3_otg_get_link_state(dwc);
+
+		pr_info("%s: link state = %d\n", __func__, reg);
+		if ((reg == DWC3_LINK_STATE_CMPLY) || (reg == DWC3_LINK_STATE_LPBK))
+			ret = 1;
+		else
+			ret = 0;
+	}
+
+	return ret;
+}
+
+static struct typec_manager_gadget_ops typec_manager_dwc3_gadget_ops = {
+	.get_cmply_link_state = dwc3_gadget_get_cmply_link_state,
+};
+#endif
+
+struct kprobe_data {
+	void *data0;
+	void *data1;
+	void *data2;
+	int data3;
+};
+
+static int entry_dwc3_gadget_conndone_interrupt(struct kretprobe_instance *ri,
+				   struct pt_regs *regs)
+{
+	struct kprobe_data *data = (struct kprobe_data *)ri->data;
+	struct dwc3 *dwc = (struct dwc3 *)regs->regs[0];
+
+	data->data0 = dwc;
+	return 0;
+}
+
+static int ret_dwc3_gadget_conndone_interrupt(struct kretprobe_instance *ri,
+				   struct pt_regs *regs)
+{
+	struct kprobe_data *data = (struct kprobe_data *)ri->data;
+	struct dwc3 *dwc = (struct dwc3 *)data->data0;
+
+	pr_info("usb: dwc3_gadget_conndone_interrupt (%d)\n", dwc->speed);
+	switch (dwc->speed) {
+	case DWC3_DSTS_SUPERSPEED_PLUS:
+#if defined(CONFIG_USB_NOTIFY_PROC_LOG)
+		store_usblog_notify(NOTIFY_USBSTATE,
+			(void *)"USB_STATE=ENUM:CONNDONE:PSS", NULL);
+#endif
+		break;
+	case DWC3_DSTS_SUPERSPEED:
+#if defined(CONFIG_USB_NOTIFY_PROC_LOG)
+		store_usblog_notify(NOTIFY_USBSTATE,
+			(void *)"USB_STATE=ENUM:CONNDONE:SS", NULL);
+#endif
+		break;
+	case DWC3_DSTS_HIGHSPEED:
+#if defined(CONFIG_USB_NOTIFY_PROC_LOG)
+		store_usblog_notify(NOTIFY_USBSTATE,
+			(void *)"USB_STATE=ENUM:CONNDONE:HS", NULL);
+#endif
+		break;
+	case DWC3_DSTS_FULLSPEED:
+#if defined(CONFIG_USB_NOTIFY_PROC_LOG)
+		store_usblog_notify(NOTIFY_USBSTATE,
+			(void *)"USB_STATE=ENUM:CONNDONE:FS", NULL);
+#endif
+		break;
+	case DWC3_DSTS_LOWSPEED:
+#if defined(CONFIG_USB_NOTIFY_PROC_LOG)
+		store_usblog_notify(NOTIFY_USBSTATE,
+			(void *)"USB_STATE=ENUM:CONNDONE:LS", NULL);
+#endif
+		break;
+	}
+	dwc->link_state = DWC3_LINK_STATE_U0;
+	return 0;
+}
+
+static int entry_dwc3_gadget_reset_interrupt(struct kretprobe_instance *ri,
+				   struct pt_regs *regs)
+{
+	struct dwc3 *dwc = (struct dwc3 *)regs->regs[0];
+
+#if IS_ENABLED(CONFIG_USB_CONFIGFS_F_SS_MON_GADGET)
+	usb_reset_notify(dwc->gadget);
+#endif
+	pr_info("usb: dwc3_gadget_reset_interrupt (Speed:%d)\n", dwc->gadget->speed);
+	return 0;
+}
+
+static int entry_dwc3_gadget_vbus_draw(struct kretprobe_instance *ri,
+				   struct pt_regs *regs)
+{
+	unsigned int mA = (unsigned int)regs->regs[1];
+
+	switch (mA) {
+	case 2:
+#if IS_ENABLED(CONFIG_USB_CONFIGFS_F_SS_MON_GADGET)
+		pr_info("usb: dwc3_gadget_vbus_draw: suspend\n");
+		make_suspend_current_event();
+#endif
+		break;
+	case 100:
+		break;
+	case 500:
+		break;
+	case 900:
+		break;
+	default:
+		break;
+	}
+	return 0;
+}
+
+static int entry_dwc3_gadget_run_stop(struct kretprobe_instance *ri,
+				   struct pt_regs *regs)
+{
+	struct dwc3 *dwc = (struct dwc3 *)regs->regs[0];
+	struct kprobe_data *data = (struct kprobe_data *)ri->data;
+	int is_on = (int)regs->regs[1];
+
+	data->data0 = dwc;
+	data->data3 = is_on;
+	pr_info("usb: dwc3_gadget_run_stop : is_on = %d\n", is_on);
+
+	return 0;
+}
+
+static int ret_dwc3_gadget_run_stop(struct kretprobe_instance *ri,
+				   struct pt_regs *regs)
+{
+	unsigned long long retval = regs_return_value(regs);
+	struct kprobe_data *data = (struct kprobe_data *)ri->data;
+	struct dwc3 *dwc = data->data0;
+	int is_on;
+
+	is_on = data->data3;
+#if IS_ENABLED(CONFIG_USB_CONFIGFS_F_SS_MON_GADGET)
+	vbus_session_notify(dwc->gadget, is_on, retval);
+#endif
+	if (retval) {
+		pr_info("usb: dwc3_gadget_run_stop : dwc3_gadget %s failed (%d)\n",
+			is_on ? "ON" : "OFF", retval);
+	}
+
+	return 0;
+}
+
+#define ENTRY_RET(name) {\
+	.handler = ret_##name,\
+	.entry_handler = entry_##name,\
+	.data_size = sizeof(struct kprobe_data),\
+	.maxactive = 8,\
+	.kp.symbol_name = #name,\
+}
+
+#define ENTRY(name) {\
+	.entry_handler = entry_##name,\
+	.data_size = sizeof(struct kprobe_data),\
+	.maxactive = 8,\
+	.kp.symbol_name = #name,\
+}
+
+static struct kretprobe dwc3_exynos_probes[] = {
+	ENTRY(dwc3_gadget_reset_interrupt),
+	ENTRY_RET(dwc3_gadget_conndone_interrupt),
+	ENTRY_RET(dwc3_gadget_run_stop),
+	ENTRY(dwc3_gadget_vbus_draw),
+};
+
+static int dwc3_exyons_kretprobe_init(void)
+{
+	int ret;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(dwc3_exynos_probes) ; i++) {
+		ret = register_kretprobe(&dwc3_exynos_probes[i]);
+		if (ret < 0) {
+			pr_err("register_kretprobe failed, returned %d\n", ret);
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
+void dwc3_exynos_kretprobe_exit(void)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(dwc3_exynos_probes); i++)
+		unregister_kretprobe(&dwc3_exynos_probes[i]);
+}
+
+static void dwc3_init_kprobe_work(struct work_struct *data)
+{
+	dwc3_exyons_kretprobe_init();
+}
+
 static int dwc3_exynos_probe(struct platform_device *pdev)
 {
 	struct dwc3_exynos	*exynos;
@@ -1218,7 +1500,7 @@ static int dwc3_exynos_probe(struct platform_device *pdev)
 	exynos->dev = dev;
 
 	if (fixed_usb_idle_ip_index == 0) {
-		exynos->idle_ip_index = exynos_get_idle_ip_index(dev_name(dev));
+		exynos->idle_ip_index = exynos_get_idle_ip_index(dev_name(dev), 0);
 		pr_info("%s, usb idle ip = %d\n", __func__, exynos->idle_ip_index);
 		fixed_usb_idle_ip_index = exynos->idle_ip_index;
 		/* Dose it need?? */
@@ -1346,6 +1628,13 @@ static int dwc3_exynos_probe(struct platform_device *pdev)
 
 	otg_set_peripheral(&exynos->dotg->otg, exynos->dwc->gadget);
 
+#if IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
+	typec_manager_dwc3_gadget_ops.driver_data = exynos->dwc;
+	probe_typec_manager_gadget_ops(&typec_manager_dwc3_gadget_ops);
+#endif
+	INIT_WORK(&exynos->int_kprobe_work, dwc3_init_kprobe_work);
+	schedule_work(&exynos->int_kprobe_work);
+
 	return 0;
 
 populate_err:
@@ -1376,6 +1665,7 @@ static int dwc3_exynos_remove(struct platform_device *pdev)
 	device_for_each_child(&pdev->dev, NULL, dwc3_exynos_remove_child);
 	platform_device_unregister(exynos->usb2_phy);
 	platform_device_unregister(exynos->usb3_phy);
+	dwc3_exynos_kretprobe_exit();
 
 	pm_runtime_disable(&pdev->dev);
 	if (!pm_runtime_status_suspended(&pdev->dev)) {

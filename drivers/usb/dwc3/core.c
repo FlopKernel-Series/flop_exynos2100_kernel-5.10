@@ -293,25 +293,10 @@ int dwc3_core_soft_reset(struct dwc3 *dwc)
 {
 	u32		reg;
 	int		retries = 1000;
-	int		ret;
 	int		i;
 
 	for (i = 0; i < 3; i++) {
 		pr_info("%s +++\n", __func__);
-
-		usb_phy_init(dwc->usb2_phy);
-		usb_phy_init(dwc->usb3_phy);
-		pr_info("%s: init_count:%d, power_count:%d\n", __func__,
-				dwc->usb2_generic_phy->init_count, dwc->usb2_generic_phy->power_count);
-		ret = phy_init(dwc->usb2_generic_phy);
-		if (ret < 0)
-			return ret;
-
-		ret = phy_init(dwc->usb3_generic_phy);
-		if (ret < 0) {
-			phy_exit(dwc->usb2_generic_phy);
-			return ret;
-		}
 
 		/*
 		 * We're resetting only the device side because, if we're in host mode,
@@ -323,7 +308,8 @@ int dwc3_core_soft_reset(struct dwc3 *dwc)
 
 		reg = dwc3_readl(dwc->regs, DWC3_DCTL);
 		reg |= DWC3_DCTL_CSFTRST;
-		dwc3_writel(dwc->regs, DWC3_DCTL, reg);
+		reg &= ~DWC3_DCTL_RUN_STOP;
+		dwc3_gadget_dctl_write_safe(dwc, reg);
 
 		/*
 		 * For DWC_usb31 controller 1.90a and later, the DCTL.CSFRST bit
@@ -345,8 +331,6 @@ int dwc3_core_soft_reset(struct dwc3 *dwc)
 				udelay(1);
 		} while (--retries);
 
-		phy_exit(dwc->usb3_generic_phy);
-		phy_exit(dwc->usb2_generic_phy);
 		pr_info("%s soft_reset retry %d\n", __func__, i + 1);
 	}
 
@@ -1030,9 +1014,21 @@ static int dwc3_core_init(struct dwc3 *dwc)
 		dwc->phys_ready = true;
 	}
 
+	usb_phy_init(dwc->usb2_phy);
+	usb_phy_init(dwc->usb3_phy);
+	ret = phy_init(dwc->usb2_generic_phy);
+	if (ret < 0)
+		goto err0a;
+
+	ret = phy_init(dwc->usb3_generic_phy);
+	if (ret < 0) {
+		phy_exit(dwc->usb2_generic_phy);
+		goto err0a;
+	}
+
 	ret = dwc3_core_soft_reset(dwc);
 	if (ret)
-		goto err0a;
+		goto err1;
 
 	/*
 	 * Write Linux Version Code to our GUID register so it's easy to figure
@@ -1784,13 +1780,16 @@ assert_reset:
 
 static int dwc3_suspend_common(struct dwc3 *dwc, pm_message_t msg)
 {
+	unsigned long flags;
 	u32 reg;
 
 	switch (dwc->current_dr_role) {
 	case DWC3_GCTL_PRTCAP_DEVICE:
 		if (pm_runtime_suspended(dwc->dev))
 			break;
+		spin_lock_irqsave(&dwc->lock, flags);
 		dwc3_gadget_suspend(dwc);
+		spin_unlock_irqrestore(&dwc->lock, flags);
 		synchronize_irq(dwc->irq_gadget);
 		dwc3_core_exit(dwc);
 		break;
@@ -1838,6 +1837,7 @@ static int dwc3_suspend_common(struct dwc3 *dwc, pm_message_t msg)
 
 static int dwc3_resume_common(struct dwc3 *dwc, pm_message_t msg)
 {
+	unsigned long	flags;
 	int		ret;
 	u32		reg;
 
@@ -1848,7 +1848,9 @@ static int dwc3_resume_common(struct dwc3 *dwc, pm_message_t msg)
 			return ret;
 
 		dwc3_set_prtcap(dwc, DWC3_GCTL_PRTCAP_DEVICE);
+		spin_lock_irqsave(&dwc->lock, flags);
 		dwc3_gadget_resume(dwc);
+		spin_unlock_irqrestore(&dwc->lock, flags);
 		break;
 	case DWC3_GCTL_PRTCAP_HOST:
 		if (!PMSG_IS_AUTO(msg) && !device_may_wakeup(dwc->dev)) {
