@@ -235,18 +235,20 @@ int dbg_snapshot_kick_watchdog(void)
 }
 EXPORT_SYMBOL(dbg_snapshot_kick_watchdog);
 
+#define dss_task_contributes_to_load(task)	\
+	((task->state & TASK_UNINTERRUPTIBLE) != 0 && \
+	 (task->flags & PF_FROZEN) == 0 && \
+	 (task->state & TASK_NOLOAD) == 0)
+
 static unsigned long dbg_snapshot_get_wchan(struct task_struct *p)
 {
 	unsigned long entry = 0;
-	struct stack_trace trace = {0,};
-
-	trace.max_entries = 1;
-	trace.entries = &entry;
+	unsigned int skip = 0;
 
 	if (p != current)
-		trace.skip = 1;	/* to skip __switch_to */
+		skip = 1; /* to skip __switch_to */
 
-	save_stack_trace_tsk(p, &trace);
+	stack_trace_save_tsk(p, &entry, 1, skip);
 
 	return entry;
 }
@@ -293,7 +295,7 @@ static void dbg_snapshot_dump_one_task_info(struct task_struct *tsk, bool is_mai
 		return;
 
 	if (tsk->state == TASK_RUNNING || tsk->state == TASK_WAKING ||
-			task_contributes_to_load(tsk))
+			dss_task_contributes_to_load(tsk))
 		sched_show_task(tsk);
 }
 
