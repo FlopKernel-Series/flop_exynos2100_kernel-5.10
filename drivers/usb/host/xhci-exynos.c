@@ -1133,8 +1133,12 @@ static int xhci_exynos_check_port(struct usb_device *dev, bool on)
 			bInterfaceClass	= udev->config->interface[0]
 					->cur_altsetting->desc.bInterfaceClass;
 			if (on) {
+#if defined(CONFIG_USB_HOST_SAMSUNG_FEATURE)
+				if (bInterfaceClass == USB_CLASS_AUDIO) {
+#else
 				if (bInterfaceClass == USB_CLASS_HID ||
 				    bInterfaceClass == USB_CLASS_AUDIO) {
+#endif	
 					udev->do_remote_wakeup =
 						(udev->config->desc.bmAttributes &
 							USB_CONFIG_ATT_WAKEUP) ? 1 : 0;
@@ -1575,6 +1579,7 @@ int xhci_exynos_wake_lock(struct xhci_hcd_exynos *xhci_exynos,
 
 	return 0;
 }
+
 static int xhci_exynos_probe(struct platform_device *pdev)
 {
 	struct device		*parent = pdev->dev.parent;
@@ -1602,11 +1607,18 @@ static int xhci_exynos_probe(struct platform_device *pdev)
 	pr_info("%s fix ep ring free!\n", __func__);
 #endif
 	main_wakelock = wakeup_source_register(&pdev->dev, dev_name(&pdev->dev));
-	__pm_stay_awake(main_wakelock);
+	if (main_wakelock)
+		__pm_stay_awake(main_wakelock);
+	else
+		pr_info("%s main_wakelock wakeup_source_register fail !\n", __func__);
+
 
 	/* Initialization shared wakelock for SS HCD */
 	shared_wakelock = wakeup_source_register(&pdev->dev, dev_name(&pdev->dev));
-	__pm_stay_awake(shared_wakelock);
+	if (shared_wakelock)
+		__pm_stay_awake(shared_wakelock);
+	else
+		pr_info("%s shared_wakelock wakeup_source_register fail !\n", __func__);
 
 	is_rewa_enabled = 0;
 
@@ -1711,9 +1723,6 @@ static int xhci_exynos_probe(struct platform_device *pdev)
 		xhci_exynos_portsc_power_off(xhci_exynos->usb3_portsc, 0, 2);
 		xhci_exynos->port_set_delayed = 0;
 	}
-
-	xhci_exynos->main_wakelock = main_wakelock;
-	xhci_exynos->shared_wakelock = shared_wakelock;
 
 	xhci_exynos_register_notify();
 
@@ -1853,17 +1862,16 @@ skip_uram:
 
 #endif
 
+	if (main_wakelock)
+		xhci_exynos->main_wakelock = main_wakelock;
+	if (shared_wakelock)
+		xhci_exynos->shared_wakelock = shared_wakelock;
+
 	hcd->tpl_support = of_usb_host_tpl_support(sysdev->of_node);
 	xhci->shared_hcd->tpl_support = hcd->tpl_support;
 	ret = usb_add_hcd(hcd, irq, IRQF_SHARED);
 	if (ret)
 		goto disable_usb_phy;
-
-	/* Set port_dev quirks for reduce port initialize time */
-	hdev = xhci->main_hcd->self.root_hub;
-	hub = usb_get_intfdata(hdev->actconfig->interface[0]);
-	port_dev = hub->ports[0];
-	port_dev->quirks |= USB_PORT_QUIRK_FAST_ENUM;
 
 	if (HCC_MAX_PSA(xhci->hcc_params) >= 4)
 		xhci->shared_hcd->can_do_streams = 1;
@@ -1871,6 +1879,12 @@ skip_uram:
 	ret = usb_add_hcd(xhci->shared_hcd, irq, IRQF_SHARED);
 	if (ret)
 		goto dealloc_usb2_hcd;
+
+	/* Set port_dev quirks for reduce port initialize time */
+	hdev = xhci->main_hcd->self.root_hub;
+	hub = usb_get_intfdata(hdev->actconfig->interface[0]);
+	port_dev = hub->ports[0];
+	port_dev->quirks |= USB_PORT_QUIRK_FAST_ENUM;
 
 	/* Set port_dev quirks for reduce port initialize time */
 	hdev = xhci->shared_hcd->self.root_hub;
@@ -1942,15 +1956,6 @@ disable_runtime:
 	pm_runtime_put_noidle(&pdev->dev);
 	pm_runtime_disable(&pdev->dev);
 
-	if (main_wakelock) {
-		wakeup_source_unregister(main_wakelock);
-		pr_err("%s: unregister main_wakelock", __func__);
-	}
-	if (shared_wakelock) {
-		wakeup_source_unregister(shared_wakelock);
-		pr_err("%s: unregister shared_wakelock", __func__);
-	}
-
 	return ret;
 }
 
@@ -1971,6 +1976,19 @@ static int xhci_exynos_remove(struct platform_device *dev)
 	int port, need_wait, timeout;
 
 	dev_info(&dev->dev, "XHCI PLAT REMOVE\n");
+
+#if defined(CONFIG_USB_HOST_SAMSUNG_FEATURE)
+	pr_info("%s\n", __func__);
+	/* In order to prevent kernel panic */
+	if (!pm_runtime_suspended(&xhci->shared_hcd->self.root_hub->dev)) {
+		pr_info("%s, shared_hcd pm_runtime_forbid\n", __func__);
+		pm_runtime_forbid(&xhci->shared_hcd->self.root_hub->dev);
+	}
+	if (!pm_runtime_suspended(&xhci->main_hcd->self.root_hub->dev)) {
+		pr_info("%s, main_hcd pm_runtime_forbid\n", __func__);
+		pm_runtime_forbid(&xhci->main_hcd->self.root_hub->dev);
+	}
+#endif
 
 	pm_runtime_get_sync(&dev->dev);
 	xhci->xhc_state |= XHCI_STATE_REMOVING;
@@ -2021,6 +2039,9 @@ static int xhci_exynos_remove(struct platform_device *dev)
 	}
 
 remove_hcd:
+#ifdef CONFIG_USB_DEBUG_DETAILED_LOG
+	dev_info(&dev->dev, "remove hcd (shared)\n");
+#endif
 	usb_remove_hcd(shared_hcd);
 	xhci->shared_hcd = NULL;
 	usb_phy_shutdown(hcd->usb_phy);
@@ -2036,6 +2057,9 @@ remove_hcd:
 
 	if (parent && xhci_exynos->phy_usb3)
 		xhci_exynos->phy_usb3 = NULL;
+#endif
+#ifdef CONFIG_USB_DEBUG_DETAILED_LOG
+	dev_info(&dev->dev, "remove hcd (main)\n");
 #endif
 	usb_remove_hcd(hcd);
 

@@ -82,6 +82,11 @@ config USB_DWC3_DUAL_ROLE
 
 endchoice
 
+config OTG_DEFAULT
+	bool "Host only mode"
+	help
+	 Select this when you need default typec selection
+
 comment "Platform Glue Driver Support"
 
 config USB_DWC3_OMAP

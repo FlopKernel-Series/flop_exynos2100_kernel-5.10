@@ -2,12 +2,12 @@
 /*
  *  drivers/usb/notify/usb_notify_sysfs.c
  *
- * Copyright (C) 2015-2020 Samsung, Inc.
+ * Copyright (C) 2015-2021 Samsung, Inc.
  * Author: Dongrak Shin <dongrak.shin@samsung.com>
  *
  */
 
- /* usb notify layer v3.5 */
+ /* usb notify layer v3.6 */
 
 #define pr_fmt(fmt) "usb_notify: " fmt
 
@@ -19,6 +19,7 @@
 #include <linux/fs.h>
 #include <linux/err.h>
 #include <linux/usb.h>
+#include <linux/usb/ch9.h>
 #include <linux/usb_notify.h>
 #include <linux/string.h>
 #include "usb_notify_sysfs.h"
@@ -79,6 +80,7 @@ usb_hw_param_print[USB_CCIC_HW_PARAM_MAX][MAX_HWPARAM_STRING] = {
 	{"CC_PRS"},
 	{"CC_DRS"},
 	{"C_ARP"},
+	{"CC_UMVS"},
 	{"H_SB"},
 	{"H_OAD"},
 	{"CC_VER"},
@@ -270,9 +272,17 @@ static ssize_t usb_data_enabled_store(
 
 	if (udev->set_disable) {
 		if (strcmp(usb_data_enabled, "0") == 0) {
+			if (!udev->usb_data_enabled) {
+				pr_err("%s already disabled", __func__);
+				goto error1;
+			}
 			param = NOTIFY_BLOCK_TYPE_ALL;
 			udev->usb_data_enabled = 0;
 		} else if (strcmp(usb_data_enabled, "1") == 0) {
+			if (udev->usb_data_enabled) {
+				pr_err("%s already enabled", __func__);
+				goto error1;
+			}
 			param = NOTIFY_BLOCK_TYPE_NONE;
 			udev->usb_data_enabled = 1;
 		} else {
@@ -316,9 +326,12 @@ static ssize_t otg_speed_show(struct device *dev,
 	struct usb_notify_dev *udev = (struct usb_notify_dev *)
 		dev_get_drvdata(dev);
 	struct otg_notify *n = udev->o_notify;
+	int dev_max_speed = 0;
 	char *speed;
 
-	switch (n->speed) {
+	dev_max_speed = get_con_dev_max_speed(n);
+
+	switch (dev_max_speed) {
 	case USB_SPEED_SUPER_PLUS:
 		speed = "SUPER PLUS";
 		break;
@@ -357,6 +370,78 @@ static ssize_t gadget_speed_show(struct device *dev,
 
 	pr_info("%s : read gadget speed %s\n", __func__, speed);
 	return snprintf(buf,  MAX_STRING_LEN, "%s\n", speed);
+}
+
+static const char *const max_speed_str[] = {
+	[USB_SPEED_UNKNOWN] = "UNKNOWN",
+	[USB_SPEED_LOW] = "low-speed",
+	[USB_SPEED_FULL] = "full-speed",
+	[USB_SPEED_HIGH] = "high-speed",
+	[USB_SPEED_WIRELESS] = "wireless-usb",
+	[USB_SPEED_SUPER] = "super-speed",
+	[USB_SPEED_SUPER_PLUS] = "super-speed+",
+};
+
+static ssize_t usb_maximum_speed_show(
+	struct device *dev, struct device_attribute *attr,
+		char *buf)
+{
+	struct usb_notify_dev *udev = (struct usb_notify_dev *)
+		dev_get_drvdata(dev);
+	int ret = 0;
+
+	ret = udev->control_usb_max_speed(udev, -1);
+
+	return sprintf(buf, "%s\n", max_speed_str[ret]);
+}
+
+static ssize_t usb_maximum_speed_store(
+		struct device *dev, struct device_attribute *attr,
+		const char *buf, size_t size)
+{
+	struct usb_notify_dev *udev = (struct usb_notify_dev *)
+		dev_get_drvdata(dev);
+	int max_speed_idx = USB_SPEED_UNKNOWN;
+	char *max_speed;
+	size_t ret = -ENOMEM, i, sret;
+
+	pr_info("%s\n", __func__);
+
+	if (size > MAX_USB_SPEED_STR_LEN) {
+		pr_err("%s size(%zu) is too long.\n", __func__, size);
+		goto error;
+	}
+
+	max_speed = kzalloc(size+1, GFP_KERNEL);
+	if (!max_speed)
+		goto error;
+
+	sret = sscanf(buf, "%s", max_speed);
+	if (sret != 1)
+		goto error1;
+
+	for (i = 0; i < ARRAY_SIZE(max_speed_str); i++) {
+		if (strncmp(max_speed, max_speed_str[i],
+				strlen(max_speed_str[i])) == 0) {
+			max_speed_idx = i;
+			break;
+		}
+	}
+
+	if (max_speed_idx == USB_SPEED_UNKNOWN) {
+		ret = -EINVAL;
+		goto error1;
+	} else {
+		sret = udev->control_usb_max_speed(udev, max_speed_idx);
+	}
+
+	pr_info("%s req=%s now=%s\n", __func__, max_speed,
+			max_speed_str[max_speed_idx]);
+	ret = size;
+error1:
+	kfree(max_speed);
+error:
+	return ret;
 }
 
 #if defined(CONFIG_USB_HW_PARAM)
@@ -672,7 +757,7 @@ void init_usb_whitelist_array_for_id(int *whitelist_array, int size)
 		whitelist_array[i] = 0;
 }
 
-int set_usb_whitelist_array(const char *buf, int *whitelist_array)
+int set_usb_allowlist_array(const char *buf, int *whitelist_array)
 {
 	int valid_class_count = 0;
 	char *ptr = NULL;
@@ -794,7 +879,6 @@ static ssize_t whitelist_for_mdm_store(
 
 	if (size < strlen(buf))
 		goto error;
-
 	disable = kzalloc(size+1, GFP_KERNEL);
 	if (!disable)
 		goto error;
@@ -829,18 +913,24 @@ static ssize_t whitelist_for_mdm_store(
 
 		pr_info("%s vpid allowlist update done!\n", __func__);
 	} else {
-#endif		
-		pr_info("%s buf=%s\n", __func__, disable);
+#endif
+		pr_info("allowlist_for_mdm_store interface buf=%s\n", disable);	
+
+		/* To active displayport, hub class must be enabled */
+		if (size > MAX_WHITELIST_STR_LEN) {
+			pr_err("allowlist_for_mdm_store size(%zu) is invalid.\n", size);
+			goto error1;
+		}
 
 		init_usb_whitelist_array(udev->whitelist_array_for_mdm);
-		/* To active displayport, hub class must be enabled */
+
 		if (!strncmp(buf, "ABL", 3)) {
 			udev->whitelist_array_for_mdm[U_CLASS_HUB] = 1;
 			mdm_disable = NOTIFY_MDM_TYPE_ON;
 		} else if (!strncmp(buf, "OFF", 3))
 			mdm_disable = NOTIFY_MDM_TYPE_OFF;
 		else {
-			valid_whilelist_count =	set_usb_whitelist_array
+			valid_whilelist_count = set_usb_allowlist_array
 				(buf, udev->whitelist_array_for_mdm);
 			if (valid_whilelist_count > 0) {
 				udev->whitelist_array_for_mdm[U_CLASS_HUB] = 1;
@@ -850,7 +940,7 @@ static ssize_t whitelist_for_mdm_store(
 		}
 
 		strncpy(udev->whitelist_str,
-			disable, sizeof(udev->whitelist_str)-1);
+		disable, sizeof(udev->whitelist_str)-1);
 
 		if (udev->set_mdm) {
 			udev->set_mdm(udev, mdm_disable);
@@ -1070,11 +1160,13 @@ static ssize_t usb_sl_store(
 error:
 	return ret;
 }
+
 static DEVICE_ATTR_RW(disable);
 static DEVICE_ATTR_RW(usb_data_enabled);
 static DEVICE_ATTR_RO(support);
 static DEVICE_ATTR_RO(otg_speed);
 static DEVICE_ATTR_RO(gadget_speed);
+static DEVICE_ATTR_RW(usb_maximum_speed);
 static DEVICE_ATTR_RW(whitelist_for_mdm);
 static DEVICE_ATTR_RO(cards);
 #if defined(CONFIG_USB_HW_PARAM)
@@ -1089,6 +1181,7 @@ static struct attribute *usb_notify_attrs[] = {
 	&dev_attr_support.attr,
 	&dev_attr_otg_speed.attr,
 	&dev_attr_gadget_speed.attr,
+	&dev_attr_usb_maximum_speed.attr,
 	&dev_attr_whitelist_for_mdm.attr,
 	&dev_attr_cards.attr,
 #if defined(CONFIG_USB_HW_PARAM)
@@ -1140,6 +1233,8 @@ int usb_notify_dev_register(struct usb_notify_dev *udev)
 	udev->usb_data_enabled = 1;
 	strncpy(udev->disable_state_cmd, "OFF",
 			sizeof(udev->disable_state_cmd)-1);
+	dev_set_drvdata(udev->dev, udev);
+
 	ret = sysfs_create_group(&udev->dev->kobj, &usb_notify_attr_grp);
 	if (ret < 0) {
 		device_destroy(usb_notify_data.usb_notify_class,
@@ -1147,7 +1242,6 @@ int usb_notify_dev_register(struct usb_notify_dev *udev)
 		return ret;
 	}
 
-	dev_set_drvdata(udev->dev, udev);
 	return 0;
 }
 EXPORT_SYMBOL_GPL(usb_notify_dev_register);
