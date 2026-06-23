@@ -21,7 +21,7 @@
 #include <linux/acpi.h>
 #include <linux/usb/of.h>
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO
-#include "../../../sound/usb/exynos_usb_audio.h"
+#include <linux/usb/exynos_usb_audio.h>
 #include <linux/types.h>
 #include "xhci-trace.h"
 #endif
