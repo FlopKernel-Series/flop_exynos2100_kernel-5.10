@@ -358,18 +358,18 @@ static int sec_enhanced_boot_stat_proc_open(struct inode *inode, struct file *fi
 	return single_open(file, sec_enhanced_boot_stat_proc_show, NULL);
 }
 
-static const struct file_operations sec_boot_stat_proc_fops = {
-	.open    = sec_boot_stat_proc_open,
-	.read    = seq_read,
-	.llseek  = seq_lseek,
-	.release = single_release,
+static const struct proc_ops sec_boot_stat_proc_fops = {
+	.proc_open	= sec_boot_stat_proc_open,
+	.proc_read	= seq_read,
+	.proc_lseek	= seq_lseek,
+	.proc_release	= single_release,
 };
 
-static const struct file_operations sec_enhanced_boot_stat_proc_fops = {
-	.open    = sec_enhanced_boot_stat_proc_open,
-	.read    = seq_read,
-	.llseek  = seq_lseek,
-	.release = single_release,
+static const struct proc_ops sec_enhanced_boot_stat_proc_fops = {
+	.proc_open	= sec_enhanced_boot_stat_proc_open,
+	.proc_read	= seq_read,
+	.proc_lseek	= seq_lseek,
+	.proc_release	= single_release,
 };
 
 static ssize_t store_boot_stat(struct device *dev, struct device_attribute *attr,
