@@ -49,11 +49,6 @@
 #include "../dp_logger/dp_self_test.h"
 #endif
 
-#if defined(CONFIG_UML)
-int phy_status = 1;
-#endif
-
-
 #define PIXELCLK_2160P30HZ 297000000 /* UHD 30hz */
 #define PIXELCLK_1080P60HZ 148500000 /* FHD 60Hz */
 #define PIXELCLK_1080P30HZ 74250000 /* FHD 30Hz */
@@ -2477,7 +2472,7 @@ int displayport_audio_config(u32 sst_id, struct displayport_audio_config_data *a
 	struct displayport_device *displayport = get_displayport_drvdata();
 	int ret = 0;
 
-	if (displayport->sst[sst_id]->state == DISPLAYPORT_STATE_OFF || !phy_status) {
+	if (displayport->sst[sst_id]->state == DISPLAYPORT_STATE_OFF) {
 		displayport_warn("power status is off timing\n");
 		return -EINVAL;
 	}
@@ -2919,7 +2914,7 @@ static int displayport_s_dv_timings(struct v4l2_subdev *sd,
 	int ret = 0;
 	char timingstr[32] = {0x0, };
 
-	if (displayport->sst[sst_id]->state == DISPLAYPORT_STATE_OFF || !phy_status) {
+	if (displayport->sst[sst_id]->state == DISPLAYPORT_STATE_OFF) {
 		displayport_warn("power status is off timing\n");
 		return 0;
 	}
@@ -2984,7 +2979,7 @@ static int displayport_enum_dv_timings(struct v4l2_subdev *sd,
 	struct displayport_device *displayport = container_of(sd, struct displayport_device, sd);
 	u32 sst_id = displayport->cur_sst_id;
 
-	if (displayport->sst[sst_id]->state == DISPLAYPORT_STATE_OFF || !phy_status) {
+	if (displayport->sst[sst_id]->state == DISPLAYPORT_STATE_OFF) {
 		displayport_warn("power status is off timing id(%d)\n", timings->index);
 		if (timings->index == 0) {
 			timings->timings = supported_videos[timings->index].dv_timings;
