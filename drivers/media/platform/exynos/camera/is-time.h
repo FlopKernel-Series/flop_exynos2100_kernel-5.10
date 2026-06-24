@@ -105,11 +105,8 @@ void monitor_init(struct is_time *time);
 #endif
 #ifdef INTERFACE_TIME
 void measure_init(struct is_interface_time *time, u32 cmd);
-void measure_time(struct is_interface_time *time,
-	u32 instance,
-	u32 group,
-	struct timeval *start,
-	struct timeval *end);
+void measure_time(struct is_interface_time *time, u32 instance,
+			u32 group, ktime_t start, ktime_t end);
 #endif
 #endif
 
@@ -136,11 +133,7 @@ void measure_time(struct is_interface_time *time,
 			monitor_time_queue(vctx, point);	\
 	} while (0)
 
-#define IS_TIME_GET(timeval)				\
-	do { struct timespec64 now;			\
-	 ktime_get_ts64(&now);				\
-	 timeval.tv_sec = now.tv_sec;			\
-	 timeval.tv_usec = now.tv_nsec / 1000;		\
-	} while (0)
+#define IS_KTIME_DELTA_NOW(s)	(ktime_sub(ktime_get(), s))
+#define IS_KTIME_US_DELTA_NOW(s)	(ktime_us_delta(ktime_get(), s))
 
 #endif

@@ -143,7 +143,7 @@ struct is_frame {
 
 #ifdef MEASURE_TIME
 	/* time measure externally */
-	struct timeval	*tzone;
+	struct timespec64	*tzone;
 	/* time measure internally */
 	struct is_monitor	mpoint[TMS_END];
 #endif

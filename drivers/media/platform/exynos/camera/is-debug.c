@@ -1076,7 +1076,7 @@ int is_debug_info_dump(struct seq_file *s, struct is_debug_event *debug_event)
 		int latest_critical = atomic_read(&is_debug_event.critical_log_tail);
 		bool normal_done = 0;
 		bool critical_done = 0;
-		struct timeval tv;
+		struct timespec64 tv;
 		struct is_debug_event_log *log_critical;
 		struct is_debug_event_log *log_normal;
 		struct is_debug_event_log *log_print;
@@ -1121,9 +1121,9 @@ int is_debug_info_dump(struct seq_file *s, struct is_debug_event *debug_event)
 			if (latest_critical == index_critical)
 				critical_done = 1;
 
-			tv = ktime_to_timeval(log_print->time);
+			tv = ktime_to_timespec64(log_print->time);
 			seq_printf(s, "[%d][%6ld.%06ld] num(%d) ", log_print->cpu,
-				tv.tv_sec, tv.tv_usec, log_print->log_num);
+				tv.tv_sec, tv.tv_nsec / 1000, log_print->log_num);
 			seq_printf(s, "%s\n", log_print->dbg_msg);
 
 			if (log_print->callfunc != NULL)

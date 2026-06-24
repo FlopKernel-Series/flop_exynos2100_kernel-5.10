@@ -198,7 +198,8 @@ static int exynos_is_module_pin_control(struct is_module_enum *module,
 				ret = regulator_enable(is_regulator->regulator);
 
 				if (pin_ctrls->actuator_i2c_delay > 0) {
-					module->act_available_time = is_get_timestamp_boot() + (pin_ctrls->actuator_i2c_delay * 1000);
+					module->act_available_time = ktime_add_us(ktime_get_boottime(),
+							pin_ctrls->actuator_i2c_delay);
 				}
 
 				if (ret) {

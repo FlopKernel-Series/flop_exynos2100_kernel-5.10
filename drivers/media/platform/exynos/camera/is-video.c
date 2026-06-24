@@ -1635,7 +1635,7 @@ int is_queue_buffer_queue(struct is_queue *queue,
 			frame->kvaddr_ext[i] = queue->buf_kva[index][pos_ext_p + i];
 #endif
 #ifdef MEASURE_TIME
-		frame->tzone = (struct timeval *)frame->shot_ext->timeZone;
+		frame->tzone = (struct timespec64 *)frame->shot_ext->timeZone;
 #endif
 #ifdef ENABLE_LOGICAL_VIDEO_NODE
 		if (queue->mode == CAMERA_NODE_LOGICAL) {

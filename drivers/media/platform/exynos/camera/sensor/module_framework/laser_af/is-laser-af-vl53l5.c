@@ -72,7 +72,7 @@ static int laser_af_vl53l5_set_active(struct v4l2_subdev *subdev, bool is_active
 				ret = vl53l5_ext_control(VL53L5_EXT_START, NULL, NULL);
 				info("[%s] on X\n", __func__);
 
-				laser_af_start_time = is_get_timestamp();
+				laser_af_start_time = ktime_get_ns();
 
 				mutex_unlock(laser_af->laser_lock);
 			}
@@ -117,7 +117,7 @@ static int laser_af_vl53l5_get_distance(struct v4l2_subdev *subdev, void *data, 
 
 	mutex_lock(laser_af->laser_lock);
 	if (laser_af_start_time > 0) {
-		current_time = is_get_timestamp();
+		current_time = ktime_get_ns();
 		if (current_time < laser_af_start_time + VL53L5_FIRST_DELAY) {
 			first_delay = (unsigned int)((laser_af_start_time + VL53L5_FIRST_DELAY - current_time) / 1000000L);
 			msleep(first_delay);

@@ -1066,7 +1066,7 @@ int is_sensor_peri_notify_vsync(struct v4l2_subdev *subdev, void *arg)
 		/* M2M case */
 		if (sensor_peri->sensor_interface.otf_flag_3aa == false) {
 			if (sensor_peri->actuator->valid_flag == 1)
-				IS_TIME_GET(sensor_peri->actuator->start_time);
+				sensor_peri->actuator->start_time = ktime_get();
 
 			ret = is_actuator_notify_m2m_actuator(subdev);
 			if (ret)
@@ -1126,7 +1126,6 @@ p_err:
 	return ret;
 }
 
-#define cal_dur_time(st, ed) ((ed.tv_sec - st.tv_sec) + (ed.tv_usec - st.tv_usec))
 int is_sensor_peri_notify_vblank(struct v4l2_subdev *subdev, void *arg)
 {
 	int ret = 0;
@@ -1155,9 +1154,7 @@ int is_sensor_peri_notify_vblank(struct v4l2_subdev *subdev, void *arg)
 			/* valid_time is calculated at once */
 			if (actuator->valid_flag == 1) {
 				actuator->valid_flag = 0;
-
-				IS_TIME_GET(sensor_peri->actuator->end_time);
-				actuator->valid_time = cal_dur_time(actuator->start_time, actuator->end_time);
+				actuator->valid_time = IS_KTIME_DELTA_NOW(actuator->start_time);
 			}
 		}
 

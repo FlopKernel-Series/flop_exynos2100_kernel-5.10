@@ -212,8 +212,8 @@ inline void csi_frame_start_inline(struct is_device_csi *csi)
 	hashkey_1 = (fcount + 1) % IS_TIMESTAMP_HASH_KEY;
 	hashkey_2 = (fcount + 2) % IS_TIMESTAMP_HASH_KEY;
 
-	timestamp = is_get_timestamp();
-	timestampboot = is_get_timestamp_boot();
+	timestamp = ktime_get_ns();
+	timestampboot = ktime_get_boottime_ns();
 	sensor->timestamp[hashkey] = timestamp;
 	sensor->timestamp[hashkey_1] = timestamp;
 	sensor->timestamp[hashkey_2] = timestamp;

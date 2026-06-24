@@ -187,10 +187,9 @@ struct is_actuator {
 	u32			max_position;
 
 	/* for M2M AF */
-	struct timeval		start_time;
-	struct timeval		end_time;
-	u32			valid_flag;
-	ulong			valid_time;
+	ktime_t		start_time;
+	u32		valid_flag;
+	ulong		valid_time;
 
 	/* softlanding */
 	bool			need_softlanding;

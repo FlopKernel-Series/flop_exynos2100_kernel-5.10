@@ -355,7 +355,7 @@ int sensor_ak737x_actuator_init(struct v4l2_subdev *subdev, u32 val)
 	if (ret)
 		err("vendor_product_id read is fail(%d)", ret);
 
-	current_time = is_get_timestamp_boot();
+	current_time = ktime_get_boottime_ns();
 
 	if (current_time < module->act_available_time) {
 		first_i2c_delay = (u32)((module->act_available_time - current_time) / 1000L);
