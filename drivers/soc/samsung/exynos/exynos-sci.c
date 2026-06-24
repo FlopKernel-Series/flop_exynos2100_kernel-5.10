@@ -977,7 +977,7 @@ static void exynos_sci_get_noti(struct work_struct *work)
 	struct devfreq *devfreq;
 	int ret;
 
-	devfreq = devfreq_get_devfreq_by_phandle(sci_data->dev, 0);
+	devfreq = devfreq_get_devfreq_by_phandle(sci_data->dev, "devfreq", 0);
 	if (IS_ERR(devfreq)) {
 		ret = -EPROBE_DEFER;
 		SCI_INFO("%s: failed to get phandle!!\n", __func__);
