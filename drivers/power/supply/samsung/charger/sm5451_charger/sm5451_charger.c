@@ -1536,15 +1536,11 @@ static int sm5451_create_debugfs_entries(struct sm5451_charger *sm5451)
 		return -ENOENT;
 	}
 
-	ent = debugfs_create_x32("address", S_IFREG | S_IWUSR | S_IRUGO,
-	sm5451->debug_root, &(sm5451->debug_address));
-	if (!ent) {
-		dev_err(sm5451->dev, "%s: can't create address\n", __func__);
-		return -ENOENT;
-	}
+	debugfs_create_x32("address", 0644,
+		sm5451->debug_root, &(sm5451->debug_address));
 
-	ent = debugfs_create_file("data", S_IFREG | S_IWUSR | S_IRUGO,
-	sm5451->debug_root, sm5451, &register_debug_ops);
+	ent = debugfs_create_file("data", 0644,
+		sm5451->debug_root, sm5451, &register_debug_ops);
 	if (!ent) {
 		dev_err(sm5451->dev, "%s: can't create data\n", __func__);
 		return -ENOENT;
