@@ -197,6 +197,7 @@ struct exynos_usbdrd_phy {
 	u32 reverse_phy_port;
 	spinlock_t lock;
 	u32 use_default_tune_val;
+	int in_shutdown;
 	int is_ldo_on;
 #if defined(CONFIG_OTG_CDP_SUPPORT)
 	int cdp_check;
