@@ -216,8 +216,8 @@ static int s2m_rtc_check_rtc_time(struct s2m_rtc_info *info)
 {
 	u8 data[NR_RTC_CNT_REGS];
 	struct rtc_time tm;
-	struct timeval sys_time;
-	unsigned long rtc_time;
+	struct timespec64 sys_time;
+	time64_t rtc_time;
 	int ret;
 
 	/* Read RTC TIME */
@@ -234,16 +234,15 @@ static int s2m_rtc_check_rtc_time(struct s2m_rtc_info *info)
 	}
 
 	/* Get system time */
-	//TODO : Not Include for GKI-R
-	//do_gettimeofday(&sys_time);
+	ktime_get_real_ts64(&sys_time);
 
 	/* Convert RTC TIME to seconds since 01-01-1970 00:00:00. */
 	s2m_data_to_tm(data, &tm);
-	rtc_tm_to_time(&tm, &rtc_time);
 
+	rtc_time = rtc_tm_to_time64(&tm);
 	if (abs(rtc_time - sys_time.tv_sec) > 2) {
 		/* Set RTC TIME */
-		rtc_time_to_tm(sys_time.tv_sec, &tm);
+		rtc_time64_to_tm(sys_time.tv_sec, &tm);
 		ret = s2m_tm_to_data(&tm, data);
 		if (ret < 0) {
 			dev_err(info->dev, "%s: fail to tm_to_data(%d)\n",
@@ -260,9 +259,8 @@ static int s2m_rtc_check_rtc_time(struct s2m_rtc_info *info)
 		}
 
 		ret = s2m_rtc_update(info, S2M_RTC_WRITE_TIME);
-
-		dev_warn(info->dev, "%s: adjust RTC TIME: sys_time: %lu, "
-				"rtc_time: %lu\n", __func__, sys_time.tv_sec,
+		dev_warn(info->dev, "%s: adjust RTC TIME: sys_time: %lld, "
+				"rtc_time: %lld\n", __func__, sys_time.tv_sec,
 				rtc_time);
 
 		dev_info(info->dev, "%s: %d-%02d-%02d %02d:%02d:%02d(0x%02hhx)%s\n",
