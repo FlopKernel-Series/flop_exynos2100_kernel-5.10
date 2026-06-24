@@ -2012,6 +2012,23 @@ int exynos_usbdrd_pipe3_disable(struct phy *phy)
 }
 EXPORT_SYMBOL_GPL(exynos_usbdrd_pipe3_disable);
 
+void exynos_usbdrd_shutdown_notice(int shutdown)
+{
+	struct exynos_usbdrd_phy *phy_drd;
+
+	pr_info("%s\n", __func__);
+
+	phy_drd = exynos_usbdrd_get_struct();
+
+	if (!phy_drd) {
+		pr_err("[%s] exynos_usbdrd_get_struct error\n", __func__);
+		return;
+	}
+
+	phy_drd->in_shutdown = shutdown;
+}
+EXPORT_SYMBOL_GPL(exynos_usbdrd_shutdown_notice);
+
 static struct phy *exynos_usbdrd_phy_xlate(struct device *dev,
 					struct of_phandle_args *args)
 {
