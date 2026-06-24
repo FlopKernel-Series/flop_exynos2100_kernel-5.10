@@ -634,14 +634,14 @@ int is_debug_probe(void)
 		probe_info("%s is created\n", DEBUG_FS_LOGFILE_NAME);
 
 	is_debug.event_dir = debugfs_create_dir(DEBUG_FS_EVENT_DIR_NAME, is_debug.root);
-	is_debug_event.logfilter = debugfs_create_u32(DEBUG_FS_EVENT_FILTER, 0644,
+	debugfs_create_u32(DEBUG_FS_EVENT_FILTER, 0644,
 		is_debug.event_dir,
 		&is_debug_event.log_filter);
 	is_debug_event.log = debugfs_create_file(DEBUG_FS_EVENT_LOGFILE, 0644,
 		is_debug.event_dir,
 		&is_debug_event,
 		&debug_event_fops);
-	is_debug_event.logenable = debugfs_create_u32(DEBUG_FS_EVENT_LOGEN, 0644,
+	debugfs_create_u32(DEBUG_FS_EVENT_LOGEN, 0644,
 		is_debug.event_dir,
 		&is_debug_event.log_enable);
 
