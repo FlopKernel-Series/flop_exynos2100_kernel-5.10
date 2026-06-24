@@ -13,11 +13,16 @@
  *
  */
 #include <linux/linkage.h>
+#include <linux/version.h>
 
 #define ESS_FLAG_IN	(1)
 #define ESS_FLAG_OUT	(3)
 
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0))
+SYM_FUNC_START(_uh_call2)
+#else
 ENTRY(_uh_call2)
+#endif
 #ifdef CONFIG_EXYNOS_SNAPSHOT_LOGGING_HVC_CALL
 	stp	x29, x30, [sp, #-64]!
 	mov	x29, sp
@@ -43,4 +48,8 @@ ENTRY(_uh_call2)
 	ldp	x29, x30, [sp], #64
 #endif
 	ret
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0))
+SYM_FUNC_END(_uh_call2)
+#else
 ENDPROC(_uh_call2)
+#endif
