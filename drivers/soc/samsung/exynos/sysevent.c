@@ -107,7 +107,7 @@ struct sysevent_tracking {
 };
 
 struct restart_log {
-	struct timeval time;
+	struct timespec64 time;
 	struct sysevent_device *dev;
 	struct list_head list;
 };
@@ -351,7 +351,7 @@ module_param(max_history_time, long, 0644);
 static void do_epoch_check(struct sysevent_device *dev)
 {
 	int n = 0;
-	struct timeval *time_first = NULL, *curr_time;
+	struct timespec64 *time_first = NULL, *curr_time;
 	struct timespec64 now;
 	struct restart_log *r_log, *temp;
 	static int max_restarts_check;
@@ -372,8 +372,7 @@ static void do_epoch_check(struct sysevent_device *dev)
 	r_log->dev = dev;
 
 	ktime_get_real_ts64(&now);
-	r_log->time.tv_sec = now.tv_sec;
-	r_log->time.tv_usec = now.tv_nsec / 1000;
+	r_log->time = now;
 
 	curr_time = &r_log->time;
 	INIT_LIST_HEAD(&r_log->list);
@@ -510,7 +509,7 @@ static int sysevent_shutdown(struct sysevent_device *dev, void *data)
 	const char *name = dev->desc->name;
 	char *timestamp = dev->desc->last_crash_timestamp;
 	int ret;
-	struct timespec ts_rtc;
+	struct timespec64 ts_rtc;
 	struct rtc_time tm;
 	unsigned long flags;
 
@@ -529,8 +528,8 @@ static int sysevent_shutdown(struct sysevent_device *dev, void *data)
 
 	spin_lock_irqsave(&dev->desc->sysevent_sysfs_lock, flags);
 	/* record crash time */
-	getnstimeofday(&ts_rtc);
-	rtc_time_to_tm(ts_rtc.tv_sec - (sys_tz.tz_minuteswest * 60), &tm);
+	ktime_get_real_ts64(&ts_rtc);
+	rtc_time64_to_tm(ts_rtc.tv_sec - (sys_tz.tz_minuteswest * 60), &tm);
 	snprintf(timestamp, MAX_CRASH_TIMESTAMP_LEN,
 			"%d-%02d-%02d_%02d-%02d-%02d",
 			tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
