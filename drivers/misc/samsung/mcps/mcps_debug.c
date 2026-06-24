@@ -335,12 +335,11 @@ static int mcps_proc_open(struct inode *inode, struct file *file)
 static struct proc_dir_entry *mcps_proc_dir;
 static struct proc_dir_entry *mcps_proc_log_file;
 
-static const struct file_operations mcps_proc_ops = {
-		.owner		  = THIS_MODULE,
-		.open		   = mcps_proc_open,
-		.read		   = seq_read,
-		.llseek		 = seq_lseek,
-		.release		= seq_release,
+static const struct proc_ops mcps_proc_ops = {
+		.proc_open	= mcps_proc_open,
+		.proc_read	= seq_read,
+		.proc_lseek	= seq_lseek,
+		.proc_release	= seq_release,
 };
 
 int init_mcps_debug_manager(void)
