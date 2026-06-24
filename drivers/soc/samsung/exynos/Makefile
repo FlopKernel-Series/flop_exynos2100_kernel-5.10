@@ -36,7 +36,7 @@ obj-$(CONFIG_CAL_IF)	+= cal-if/
 obj-$(CONFIG_USI_V2) += usi_v2.o
 
 # DEBUG
-obj-$(CONFIG_EXYNOS_DEBUG)	+= debug/
+obj-y				    	+= debug/
 
 # ACPM
 obj-$(CONFIG_EXYNOS_ACPM)	+= acpm/

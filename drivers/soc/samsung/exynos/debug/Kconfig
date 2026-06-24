@@ -1,13 +1,14 @@
-menuconfig EXYNOS_DEBUG
-	bool "Exynos Debug Features"
-	depends on ARCH_EXYNOS
-	default n
-
-if EXYNOS_DEBUG
 menuconfig DEBUG_SNAPSHOT
 	tristate "Debug SnapShot Support"
-	depends on EXYNOS_DEBUG
+	depends on ARM64
 	default n
+	help
+	  Debug snapshot supports SoC debugging easily. This feature supports
+	  to trace other module events such frequceny change and IPC.
+	  This supports to save GPR and PC when panic or exception and
+	  to enter ramdump mode when panic is occurred and other exception.
+	  This supports to reserve memory for h/w debug feature such as
+	  scan2dram, arraydump.
 
 config DEBUG_SNAPSHOT_FREQ_DOMAIN_NUM
 	int "Number of freq logging domain type"
@@ -41,7 +42,7 @@ config EXYNOS_DEBUG_TEST
 
 config EXYNOS_ADV_TRACER
 	tristate "Exynos Advanced Tracer"
-	depends on EXYNOS_DEBUG
+	depends on DEBUG_SNAPSHOT
 	default n
 
 config EXYNOS_ADV_TRACER_S2D
@@ -51,22 +52,22 @@ config EXYNOS_ADV_TRACER_S2D
 
 config EXYNOS_ITMON
 	tristate "Exynos IPs Traffic Monitor"
-	depends on EXYNOS_DEBUG
+	depends on DEBUG_SNAPSHOT
 	default n
 
 config EXYNOS_CORESIGHT
 	tristate "Enable Coresight of exynos"
-	depends on EXYNOS_DEBUG
+	depends on DEBUG_SNAPSHOT
 	default n
 
 config EXYNOS_ECC_HANDLER
 	tristate "Exynos support ECC handler"
-	depends on EXYNOS_DEBUG
+	depends on DEBUG_SNAPSHOT
 	default n
 
 config EXYNOS_EHLD
 	tristate "Exynos support Early Hardlockup Detector"
-	depends on EXYNOS_DEBUG
+	depends on DEBUG_SNAPSHOT
 	default n
 
 config EXYNOS_HARDLOCKUP_WATCHDOG
@@ -81,7 +82,5 @@ config EXYNOS_HARDLOCKUP_DEBUG
 
 config EXYNOS_SSLD
 	tristate "Exynos support S2R Scenario Lockup Detector"
-	depends on EXYNOS_DEBUG
+	depends on DEBUG_SNAPSHOT
 	default n
-
-endif
