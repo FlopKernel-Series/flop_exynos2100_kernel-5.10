@@ -1882,7 +1882,7 @@ static int gdc_register_m2m_device(struct gdc_dev *gdc, int dev_id)
 		goto err_dev_alloc;
 	}
 
-	ret = video_register_device(vfd, VFL_TYPE_GRABBER,
+	ret = video_register_device(vfd, VFL_TYPE_VIDEO,
 				EXYNOS_VIDEONODE_CAMERAPP(CAMERAPP_VIDEONODE_GDC));
 	if (ret) {
 		dev_err(gdc->dev, "failed to register video device\n");

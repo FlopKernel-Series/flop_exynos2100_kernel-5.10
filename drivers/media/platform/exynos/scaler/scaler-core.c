@@ -4254,7 +4254,7 @@ static int sc_register_m2m_device(struct sc_dev *sc, int dev_id)
 		goto err_dev_alloc;
 	}
 
-	ret = video_register_device(vfd, VFL_TYPE_GRABBER, 50 + dev_id);
+	ret = video_register_device(vfd, VFL_TYPE_VIDEO, 50 + dev_id);
 	if (ret) {
 		dev_err(sc->dev, "failed to register video device (video%d)\n",
 			50 + dev_id);

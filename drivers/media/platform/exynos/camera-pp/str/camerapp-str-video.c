@@ -639,7 +639,7 @@ int str_video_probe(void *data)
 	video_dev->ioctl_ops = &str_v4l2_ioctl_ops;
 	video_dev->release = video_device_release;
 
-	ret = video_register_device(video_dev, VFL_TYPE_GRABBER, video->video_id);
+	ret = video_register_device(video_dev, VFL_TYPE_VIDEO, video->video_id);
 	if (ret) {
 		dev_err(dev, "Failed to register video device. ret(%d)\n", ret);
 		goto err_v4l2_dev;

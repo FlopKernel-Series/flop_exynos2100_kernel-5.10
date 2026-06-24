@@ -2171,7 +2171,7 @@ int is_video_probe(struct is_video *video,
 	video_set_drvdata(&video->vd, video);
 
 	video_id = EXYNOS_VIDEONODE_FIMC_IS + video_number;
-	ret = video_register_device(&video->vd, VFL_TYPE_GRABBER, video_id);
+	ret = video_register_device(&video->vd, VFL_TYPE_VIDEO, video_id);
 	if (ret) {
 		err("[V%02d] Failed to register video device", video->id);
 		goto p_err;
