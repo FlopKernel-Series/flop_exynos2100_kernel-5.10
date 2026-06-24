@@ -69,7 +69,7 @@ int get_str_cur_rtc(char *buf, size_t size)
 {
 	int str_size;
 	struct rtc_time tm;
-	struct timespec ts_rtc;
+	struct timespec64 ts_rtc;
 	unsigned long local_time;
 
 	if ((!buf) || (size < MAX_RTC_STR_BUF)) {
@@ -77,9 +77,9 @@ int get_str_cur_rtc(char *buf, size_t size)
 		return -EINVAL;
 	}
 
-	getnstimeofday(&ts_rtc);
+	ktime_get_real_ts64(&ts_rtc);
 	local_time = (ts_rtc.tv_sec - (sys_tz.tz_minuteswest * 60));
-	rtc_time_to_tm(local_time, &tm);
+	rtc_time64_to_tm(local_time, &tm);
 	str_size = sprintf(buf, "%02d-%02d %02d:%02d:%02d", tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
 
 	return 0;

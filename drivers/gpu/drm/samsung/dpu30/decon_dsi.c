@@ -68,7 +68,7 @@ static irqreturn_t decon_irq_handler(int irq, void *dev_data)
 	static ktime_t frame_done_err_skip_timeout;
 	static int frame_done_err_cnt;
 #endif
-	struct timeval tv;
+	struct timespec64 tv;
 	static ktime_t timestamp1, timestamp2;
 
 	if (!decon || ((unsigned long)decon < PAGE_SIZE)) {
@@ -96,11 +96,12 @@ static irqreturn_t decon_irq_handler(int irq, void *dev_data)
 
 	if (irq_sts_reg & DPU_FRAME_START_INT_PEND) {
 		timestamp1 = ktime_get();
-		tv = ktime_to_timeval(timestamp1);
+		tv = ktime_to_timespec64(timestamp1);
 		/* VSYNC interrupt, accept it */
 		decon->frame_cnt++;
 		decon->frame_time = timestamp;
-		decon_dbg("[%6ld.%06ld] Decon FrameStart(%d)\n", tv.tv_sec, tv.tv_usec, decon->frame_cnt);
+		decon_dbg("[%6ld.%06ld] Decon FrameStart(%d)\n",
+				tv.tv_sec, (tv.tv_nsec / 1000), decon->frame_cnt);
 		wake_up_interruptible_all(&decon->wait_vstatus);
 		if (decon->state == DECON_STATE_TUI)
 			decon_info("%s:%d TUI Frame Start\n", __func__, __LINE__);
@@ -109,9 +110,9 @@ static irqreturn_t decon_irq_handler(int irq, void *dev_data)
 	if (irq_sts_reg & DPU_FRAME_DONE_INT_PEND) {
 		timestamp2 = ktime_get();
 		if (timestamp1) {
-			tv = ktime_to_timeval(timestamp2 - timestamp1);
+			tv = ktime_to_timespec64(timestamp2 - timestamp1);
 			decon_dbg("Decon FrameDone(%d), elapsed(%3ld.%03ldmsec)\n",
-					decon->frame_cnt, (tv.tv_usec / 1000U), (tv.tv_usec % 1000U));
+					decon->frame_cnt, (tv.tv_nsec / 1000000U), (tv.tv_nsec % 1000000U));
 		}
 		DPU_EVENT_LOG(DPU_EVT_DECON_FRAMEDONE, &decon->sd, ktime_set(0, 0));
 #if IS_ENABLED(CONFIG_MCD_PANEL)
@@ -372,7 +373,7 @@ static irqreturn_t decon_ext_irq_handler(int irq, void *dev_id)
 	struct decon_device *decon = dev_id;
 	struct decon_mode_info psr;
 	ktime_t timestamp = ktime_get();
-	struct timeval tv;
+	struct timespec64 tv;
 
 	decon_systrace(decon, 'C', "decon_te_signal", 1);
 	DPU_EVENT_LOG(DPU_EVT_TE_INTERRUPT, &decon->sd, timestamp);
@@ -406,13 +407,15 @@ static irqreturn_t decon_ext_irq_handler(int irq, void *dev_id)
 	decon->vsync.timestamp = timestamp;
 	wake_up_interruptible_all(&decon->vsync.wait);
 
-	tv = ktime_to_timeval(timestamp);
+	tv = ktime_to_timespec64(timestamp);
 #if IS_ENABLED(CONFIG_MCD_PANEL)
-	decon_dbg("[%6ld.%06ld] Decon TE(%llu) elapsed(%2lld.%03lldmsec)\n", tv.tv_sec, tv.tv_usec,
+	decon_dbg("[%6ld.%06ld] Decon TE(%llu) elapsed(%2lld.%03lldmsec)\n",
+			tv.tv_sec, (tv.tv_nsec / 1000),
 			decon->vsync.count, decon->vsync.period / 1000,
 			decon->vsync.period % 1000);
 #else
-	decon_dbg("[%6ld.%06ld] Decon TE(%d)\n", tv.tv_sec, tv.tv_usec, frame_vsync_cnt);
+	decon_dbg("[%6ld.%06ld] Decon TE(%d)\n",
+			tv.tv_sec, (tv.tv_nsec / 1000), frame_vsync_cnt);
 #endif
 
 	spin_unlock(&decon->slock);
@@ -584,6 +587,7 @@ static int decon_fsync_thread(void *data)
 {
 	struct decon_device *decon = data;
 	struct v4l2_event ev;
+	struct timespec64 ts;
 	ktime_t timestamp;
 	int num_dsi = (decon->dt.dsi_mode == DSI_MODE_DUAL_DSI) ? 2 : 1;
 	int i, ret;
@@ -595,7 +599,9 @@ static int decon_fsync_thread(void *data)
 				decon->fsync.active);
 		if (!ret) {
 			decon_systrace(decon, 'C', "decon_frame_active", 0);
-			ev.timestamp = ktime_to_timespec(decon->fsync.timestamp);
+			ts = ktime_to_timespec64(decon->fsync.timestamp);
+			ev.timestamp.tv_sec = ts.tv_sec;
+			ev.timestamp.tv_nsec = ts.tv_nsec;
 			ev.type = V4L2_EVENT_DECON_FRAME_DONE;
 			for (i = 0; i < num_dsi; i++) {
 				v4l2_subdev_call(decon->out_sd[i], core, ioctl,

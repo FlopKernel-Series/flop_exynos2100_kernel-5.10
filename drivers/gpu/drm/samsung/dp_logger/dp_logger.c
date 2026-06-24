@@ -38,11 +38,11 @@ static unsigned int log_count = PRINT_DATE_FREQ;
 void dp_logger_print_date_time(void)
 {
 	char tmp[64] = {0x0, };
-	struct timespec ts;
+	struct timespec64 ts;
 	struct tm tm;
 	unsigned long sec;
 
-	getnstimeofday(&ts);
+	ktime_get_real_ts64(&ts);
 	sec = ts.tv_sec - (sys_tz.tz_minuteswest * 60);
 	time64_to_tm(sec, 0, &tm);
 	snprintf(tmp, sizeof(tmp), "@%02d-%02d %02d:%02d:%02d.%03lu", tm.tm_mon + 1, tm.tm_mday,
