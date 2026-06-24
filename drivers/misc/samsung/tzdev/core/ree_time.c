@@ -36,7 +36,7 @@ static int tz_ree_time_kthread(void *data)
 	ssize_t len;
 	int req;
 	int ret;
-	struct timespec ts;
+	struct timespec64 ts;
 	struct tz_ree_time ree_time;
 
 	(void)data;
@@ -67,7 +67,7 @@ static int tz_ree_time_kthread(void *data)
 				break;
 			}
 
-			getnstimeofday(&ts);
+			ktime_get_real_ts64(&ts);
 			ree_time.sec = ts.tv_sec;
 			ree_time.nsec = ts.tv_nsec;
 			if ((len = tz_iwsock_write(ree_time_conn, &ree_time,
