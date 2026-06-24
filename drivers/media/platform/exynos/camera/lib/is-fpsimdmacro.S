@@ -10,7 +10,7 @@
  */
 
 #include <linux/linkage.h>
-
+#include <linux/version.h>
 #include <asm/assembler.h>
 
 .macro is_fpsimd_save state, tmpnr
@@ -77,20 +77,36 @@
  *
  * x0 - pointer to struct fpsimd_state
  */
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0))
+SYM_FUNC_START(is_fpsimd_save_state)
+#else
 ENTRY(is_fpsimd_save_state)
+#endif
 	is_fpsimd_save x0, 8
 	ret
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0))
+SYM_FUNC_END(is_fpsimd_save_state)
+#else
 ENDPROC(is_fpsimd_save_state)
+#endif
 
 /*
  * Load the FP registers.
  *
  * x0 - pointer to struct fpsimd_state
  */
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0))
+SYM_FUNC_START(is_fpsimd_load_state)
+#else
 ENTRY(is_fpsimd_load_state)
+#endif
 	is_fpsimd_restore x0, 8
 	ret
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0))
+SYM_FUNC_END(is_fpsimd_load_state)
+#else
 ENDPROC(is_fpsimd_load_state)
+#endif
 
 /*
  *     is_clean_dcache_area(kaddr, size)
@@ -103,7 +119,11 @@ ENDPROC(is_fpsimd_load_state)
  *     - kaddr   - kernel address
  *     - size    - size in question
  */
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0))
+SYM_FUNC_START(is_clean_dcache_area)
+#else
 ENTRY(is_clean_dcache_area)
+#endif
        mrs     x3, ctr_el0             // read CTR
        nop
        ubfx    x3, x3, #16, #4         // cache line size encoding
@@ -119,4 +139,8 @@ ENTRY(is_clean_dcache_area)
        b.lo    9998b
        dsb     sy
        ret
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0))
+SYM_FUNC_END(is_clean_dcache_area)
+#else
 ENDPROC(is_clean_dcache_area)
+#endif
