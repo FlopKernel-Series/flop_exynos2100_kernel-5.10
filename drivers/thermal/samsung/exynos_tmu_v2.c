@@ -878,14 +878,12 @@ static void exynos_pi_thermal(struct exynos_tmu_data *data)
 	struct exynos_pi_param *params = data->pi_param;
 	int ret = 0;
 	int switch_on_temp, control_temp, delay;
-	enum thermal_device_mode mode;
 
 	if (atomic_read(&data->in_suspend))
 		return;
 
-	if (data->tzd) {
-		data->tzd->ops->get_mode(data->tzd, &mode);
-		if (mode == THERMAL_DEVICE_DISABLED) {
+	if (tz) {
+		if (!thermal_zone_device_is_enabled(data->tzd)) {
 			params->switched_on = false;
 			mutex_lock(&data->lock);
 			goto polling;
@@ -1720,7 +1718,7 @@ static int exynos_tmu_probe(struct platform_device *pdev)
 		goto err_sensor;
 	}
 
-	data->tzd->ops->set_mode(data->tzd, THERMAL_DEVICE_DISABLED);
+	thermal_zone_device_disable(data->tzd);
 
 #if IS_ENABLED(CONFIG_ECT)
 	exynos_tmu_parse_ect(data);
@@ -1795,7 +1793,7 @@ static int exynos_tmu_probe(struct platform_device *pdev)
 	amb_tz_init(data);
 
 	if (!IS_ERR(data->tzd))
-		data->tzd->ops->set_mode(data->tzd, THERMAL_DEVICE_ENABLED);
+		thermal_zone_device_enable(data->tzd);
 
 	data->nb.notifier_call = exynos_tmu_pm_notify;
 	register_pm_notifier(&data->nb);
