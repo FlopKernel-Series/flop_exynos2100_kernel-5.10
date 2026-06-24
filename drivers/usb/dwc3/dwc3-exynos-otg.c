@@ -268,9 +268,6 @@ int exynos_usbdrd_inform_dp_use(int use, int lane_cnt)
 			__func__, use, lane_cnt);
 
 	if ((use == 1) && (lane_cnt == 4)) {
-#ifdef CONFIG_EXYNOS_USBDRD_PHY30
-		exynos_usbdrd_dp_use_notice(lane_cnt);
-#endif
 #if defined(CONFIG_USB_PORT_POWER_OPTIMIZATION)
 		ret = xhci_portsc_set(0);
 #endif
@@ -353,15 +350,11 @@ static void usb3_phy_control(struct dwc3_otg *dotg,
 
 	if (on) {
 		dwc3_core_susphy_set(dwc, 0);
-#ifdef CONFIG_EXYNOS_USBDRD_PHY30
 		exynos_usbdrd_pipe3_enable(dwc->usb3_generic_phy);
-#endif
 		dwc3_core_susphy_set(dwc, 1);
 	} else {
 		dwc3_core_susphy_set(dwc, 0);
-#ifdef CONFIG_EXYNOS_USBDRD_PHY30
 		exynos_usbdrd_pipe3_disable(dwc->usb3_generic_phy);
-#endif
 		dwc3_core_susphy_set(dwc, 1);
 	}
 }
@@ -445,10 +438,8 @@ void dwc3_otg_phy_tune(struct otg_fsm *fsm)
 
 	exynos_usbdrd_phy_tune(dwc->usb2_generic_phy,
 						dotg->otg.state);
-#ifdef CONFIG_EXYNOS_USBDRD_PHY30
 	exynos_usbdrd_phy_tune(dwc->usb3_generic_phy,
 						dotg->otg.state);
-#endif
 }
 EXPORT_SYMBOL_GPL(dwc3_otg_phy_tune);
 

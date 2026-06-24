@@ -1235,11 +1235,6 @@ int xhci_exynos_inform_dp_use(int use, int lane_cnt)
 			__func__, use, lane_cnt);
 
 	if ((use == 1) && (lane_cnt == 4)) {
-#ifdef CONFIG_EXYNOS_USBDRD_PHY30
-		exynos_usbdrd_dp_use_notice(lane_cnt);
-		if (g_xhci_exynos->usb3_phy_control == 0)
-			usb_power_notify_control(1, 1);
-#endif
 		ret = xhci_exynos_portsc_set(0);
 		udelay(1);
 	}
@@ -1917,12 +1912,7 @@ skip_uram:
 	pm_runtime_put_noidle(&pdev->dev);
 
 	device_set_wakeup_enable(&xhci->main_hcd->self.root_hub->dev, 1);
-
-#ifdef CONFIG_EXYNOS_USBDRD_PHY30
 	device_set_wakeup_enable(&xhci->shared_hcd->self.root_hub->dev, 1);
-#else
-	device_set_wakeup_enable(&xhci->shared_hcd->self.root_hub->dev, 0);
-#endif
 
 	/*
 	 * Prevent runtime pm from being on as default, users should enable
@@ -2114,10 +2104,8 @@ static int __maybe_unused xhci_exynos_suspend(struct device *dev)
 		ret = xhci_suspend(xhci, device_may_wakeup(dev));
 	} else {  /* Enable HS ReWA */
 		exynos_usbdrd_phy_vendor_set(xhci_exynos->phy_usb2, 1, 0);
-#ifdef CONFIG_EXYNOS_USBDRD_PHY30
 		/* Enable SS ReWA */
 		exynos_usbdrd_phy_vendor_set(xhci_exynos->phy_usb3, 1, 0);
-#endif
 		is_rewa_enabled = 1;
 	}
 	usb_dr_role_control(0);
@@ -2147,10 +2135,8 @@ static int __maybe_unused xhci_exynos_resume(struct device *dev)
 	}
 
 	if (is_rewa_enabled == 1) {
-#ifdef CONFIG_EXYNOS_USBDRD_PHY30
 		/* Disable SS ReWA */
 		exynos_usbdrd_phy_vendor_set(xhci_exynos->phy_usb3, 1, 1);
-#endif
 		/* Disablee HS ReWA */
 		exynos_usbdrd_phy_vendor_set(xhci_exynos->phy_usb2, 1, 1);
 		exynos_usbdrd_phy_vendor_set(xhci_exynos->phy_usb2, 0, 0);
