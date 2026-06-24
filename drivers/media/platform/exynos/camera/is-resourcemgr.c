@@ -972,7 +972,9 @@ static int is_mem_map_vm(struct is_resourcemgr *resourcemgr,
 		for (j = 0; j < npages_this_entry; j++)
 			*(tmp++) = page++;
 	}
-	if (map_vm_area(vm, prot, pages)) {
+
+	if (map_kernel_range((unsigned long)vm->addr,
+			get_vm_area_size(vm), prot, pages) < 0) {
 		probe_err("failed to mapping between virt and phys for binary");
 		vfree(pages);
 		CALL_VOID_BUFOP(pb, free, pb);
@@ -1018,7 +1020,8 @@ static int is_lib_mem_map(struct is_resourcemgr *resourcemgr)
 	for (i = 0; i < page_size; i++)
 		pages[i] = page++;
 
-	if (map_vm_area(&is_lib_vm, prot, pages)) {
+	if (map_kernel_range((unsigned long)is_lib_vm.addr,
+			get_vm_area_size(&is_lib_vm), prot, pages) < 0) {
 		probe_err("failed to mapping between virt and phys for binary");
 		kfree(pages);
 		return -ENOMEM;
@@ -1783,7 +1786,8 @@ int is_resourcemgr_probe(struct is_resourcemgr *resourcemgr,
 				return -ENOMEM;
 			}
 
-			vm = __get_vm_area(crmem_dt->size + PAGE_SIZE, 0, LIB_START, VMALLOC_END);
+			vm = __get_vm_area_caller(crmem_dt->size + PAGE_SIZE, 0,
+					LIB_START, VMALLOC_END, __builtin_return_address(0));
 
 			is_lib_vm.phys_addr = crmem_dt->base;
 			is_lib_vm.addr = vm->addr;
