@@ -20,6 +20,7 @@
 #include <linux/slab.h>
 #include <linux/mm.h>
 #include <linux/dma-mapping.h>
+#include <linux/dma-direct.h>
 #include <linux/export.h>
 #include <linux/pm_qos.h>
 #include <linux/dma-contiguous.h>
@@ -187,7 +188,6 @@ static long secmem_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	struct secmem_info *info = filp->private_data;
 
 	switch (cmd) {
-#if defined(CONFIG_ION) || defined(CONFIG_ION_EXYNOS)
 	case (uint32_t)SECMEM_IOC_GET_FD_PHYS_ADDR:
 	{
 		struct secfd_info fd_info;
@@ -212,6 +212,7 @@ static long secmem_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			return -ENOMEM;
 		}
 
+		attachment->dma_map_attrs |= DMA_ATTR_SKIP_CPU_SYNC;
 		sgt = dma_buf_map_attachment(attachment, DMA_TO_DEVICE);
 		if (!sgt) {
 			pr_err("smem ioctl error(%d)\n", __LINE__);
@@ -232,7 +233,6 @@ static long secmem_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			return -EFAULT;
 		break;
 	}
-#endif
 	case (uint32_t)SECMEM_IOC_GET_DRM_ONOFF:
 		smp_rmb();
 		if (copy_to_user((void __user *)arg, &drm_onoff, sizeof(bool)))
@@ -381,10 +381,15 @@ static int exynos_secmem_probe(struct platform_device *pdev)
 		/* cache flush */
 		dma_map_single(secmem_dev, (void *)info_ctx,
 			sizeof(struct addr_info_t) * MAX_DRM_MEM_INFO_NUM, DMA_TO_DEVICE);
+
 		smc_ret = exynos_smc(SMC_CM_SET_DRM_MEM_INFO,
 			virt_to_phys(info_ctx), idx, 0);
 		if (smc_ret)
 			pr_err("%s: exynos_smc ret %lu\n", pdev->name, smc_ret);
+
+		dma_unmap_single(secmem_dev,
+			phys_to_dma(secmem_dev, virt_to_phys(info_ctx)),
+			sizeof(struct addr_info_t) * MAX_DRM_MEM_INFO_NUM, DMA_TO_DEVICE);
 	}
 	kfree(info_ctx);
 

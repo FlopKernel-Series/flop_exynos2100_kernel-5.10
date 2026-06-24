@@ -22,12 +22,10 @@ struct secchunk_info {
 	size_t		size;
 };
 
-#if defined(CONFIG_ION)
 struct secfd_info {
 	int	fd;
 	unsigned long phys;
 };
-#endif
 
 struct secmem_crypto_driver_ftn {
 	int (*lock) (void);
@@ -55,9 +53,7 @@ int drm_gsc_enable_locked(bool enable);
 #define SECMEM_IOC_GET_DRM_ONOFF	_IOWR('S', 3, int)
 #define SECMEM_IOC_GET_CRYPTO_LOCK	_IOR('S', 4, int)
 #define SECMEM_IOC_RELEASE_CRYPTO_LOCK	_IOR('S', 5, int)
-#if defined(CONFIG_ION)
 #define SECMEM_IOC_GET_FD_PHYS_ADDR    _IOWR('S', 8, struct secfd_info)
-#endif
 #define SECMEM_IOC_GET_CHUNK_NUM	_IOWR('S', 9, int)
 #define SECMEM_IOC_SET_TZPC		_IOWR('S', 11, struct protect_info)
 #define SECMEM_IOC_SET_PROTECT		_IOWR('S', 12, int)
