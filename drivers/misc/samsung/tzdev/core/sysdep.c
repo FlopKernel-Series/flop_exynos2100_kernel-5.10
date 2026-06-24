@@ -40,7 +40,9 @@ long sysdep_get_user_pages(struct task_struct *task,
 		int write, int force, struct page **pages,
 		struct vm_area_struct **vmas)
 {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+	return get_user_pages_remote(mm, start, nr_pages, gup_flags(write, force), pages, vmas, NULL);
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0)
 	return get_user_pages_remote(task, mm, start, nr_pages, gup_flags(write, force), pages, vmas, NULL);
 #elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 9, 0)
 	return get_user_pages_remote(task, mm, start, nr_pages, gup_flags(write, force), pages, vmas);
@@ -85,7 +87,7 @@ int sysdep_vfs_getattr(struct file *filp, struct kstat *stat)
 	p.mnt = filp->f_path.mnt;
 	p.dentry = filp->f_path.dentry;
 
-	return vfs_getattr(&p, stat, STATX_SIZE, KSTAT_QUERY_FLAGS);
+	return vfs_getattr(&p, stat, STATX_SIZE, AT_STATX_SYNC_TYPE);
 #else
 	return vfs_getattr(&filp->f_path, stat);
 #endif
