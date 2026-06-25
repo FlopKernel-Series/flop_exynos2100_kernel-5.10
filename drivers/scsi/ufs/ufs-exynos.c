@@ -26,7 +26,10 @@
 #include <soc/samsung/exynos-pmu-if.h>
 #include <soc/samsung/exynos-cpupm.h>
 #include <linux/sec_class.h>
+
+#ifdef CONFIG_SEC_DEBUG
 #include <linux/sec_debug.h>
+#endif
 
 #if IS_ENABLED(CONFIG_SEC_ABC)
 #include <linux/sti/abc_common.h>

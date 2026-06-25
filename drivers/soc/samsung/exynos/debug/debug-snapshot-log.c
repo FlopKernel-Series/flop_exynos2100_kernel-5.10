@@ -21,7 +21,10 @@
 #include <linux/irqnr.h>
 #include <linux/irq.h>
 #include <linux/irqdesc.h>
+
+#ifdef CONFIG_SEC_DEBUG
 #include <linux/sec_debug.h>
+#endif
 
 #include <asm/stacktrace.h>
 #include <soc/samsung/debug-snapshot.h>

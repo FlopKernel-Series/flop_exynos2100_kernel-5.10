@@ -11,8 +11,12 @@
 
 #include <linux/kernel.h>
 #include <linux/input.h>
-#include <linux/sec_debug.h>
 #include <linux/module.h>
+
+#if IS_ENABLED(CONFIG_SEC_DEBUG)
+#include <linux/sec_debug.h>
+#endif
+
 #include "sec_key_notifier.h"
 
 /* Input sequence 9530 */
@@ -242,10 +246,7 @@ static int __init sec_crash_key_user_init(void)
 {
 	int ret = 0;
 
-	/* only work for debug level is low */
-	if (!secdbg_mode_enter_upload())
-		ret = sec_kn_register_notifier(&seccmn_user_crash_key_notifier);
-
+	ret = sec_kn_register_notifier(&seccmn_user_crash_key_notifier);
 	return ret;
 }
 

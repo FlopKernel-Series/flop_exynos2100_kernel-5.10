@@ -22,7 +22,10 @@
 #ifdef CONFIG_USB_HOST_NOTIFY
 #include <linux/usb_notify.h>
 #endif
+
+#if IS_ENABLED(CONFIG_SEC_DEBUG)
 #include <linux/sec_debug.h>
+#endif
 
 #if defined(CONFIG_SEC_KUNIT)
 #define __visible_for_testing

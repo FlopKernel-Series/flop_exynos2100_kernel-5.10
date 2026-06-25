@@ -59,7 +59,10 @@
 
 #include <linux/usb/typec/common/pdic_param.h>
 
+#if IS_ENABLED(CONFIG_SEC_DEBUG)
 #include <linux/sec_debug.h>
+#endif
+
 #if IS_ENABLED(CONFIG_ARCH_QCOM) && !defined(CONFIG_USB_ARCH_EXYNOS) && !defined(CONFIG_ARCH_EXYNOS)
 #include <linux/samsung/sec_param.h>
 #else

@@ -24,7 +24,10 @@
 #if defined(CONFIG_ARCH_QCOM) && !defined(CONFIG_ARCH_EXYNOS)
 #include <linux/samsung/sec_param.h>
 #endif
+
+#if IS_ENABLED(CONFIG_SEC_DEBUG)
 #include <linux/sec_debug.h>
+#endif
 
 #if IS_ENABLED(CONFIG_SEC_MPARAM) || (IS_MODULE(CONFIG_SEC_PARAM) && defined(CONFIG_ARCH_EXYNOS))
 extern unsigned int lpcharge;

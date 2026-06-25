@@ -34,7 +34,10 @@
 #include <sound/soc.h>
 #include <sound/samsung/sec_audio_debug.h>
 
+#ifdef CONFIG_SEC_DEBUG
 #include <linux/sec_debug.h>
+#endif
+
 #include <sound/samsung/abox.h>
 #include "abox/abox.h"
 #include "abox/abox_core.h"

@@ -26,7 +26,10 @@
 #include <linux/platform_device.h>
 #include <linux/device.h>
 #include <linux/stddef.h>
+
+#ifdef CONFIG_SEC_DEBUG
 #include <linux/sec_debug.h>
+#endif
 
 #include <asm/ftrace.h>
 #include <asm/ptrace.h>

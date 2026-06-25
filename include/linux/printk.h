@@ -626,6 +626,39 @@ static inline void print_hex_dump_devel(const char *prefix_str, int prefix_type,
 }
 #endif
 
+#ifdef CONFIG_SEC_DEBUG_AUTO_COMMENT
+#define pr_auto(index, fmt, ...) \
+	printk(KERN_AUTO index pr_fmt(fmt), ##__VA_ARGS__)
+#define pr_auto_disable(index) \
+	secdbg_comm_log_disable(index)
+#define pr_auto_once(index) \
+	secdbg_comm_log_once(index)
+#define ASL1	KERN_AUTO1
+#define ASL2	KERN_AUTO2
+#define ASL3	KERN_AUTO3
+#define ASL4	KERN_AUTO4
+#define ASL5	KERN_AUTO5
+#define ASL6	KERN_AUTO6
+#define ASL7	KERN_AUTO7
+#define ASL8	KERN_AUTO8
+#define ASL9	KERN_AUTO9
+#else
+/* TODO : retain the original log level */
+#define pr_auto(level, fmt, ...) \
+	printk(KERN_EMERG pr_fmt(fmt), ##__VA_ARGS__)
+#define pr_auto_disable(index) do { } while (0)
+#define pr_auto_once(index) do { } while (0)
+#define ASL1	0
+#define ASL2	0
+#define ASL3	0
+#define ASL4	0
+#define ASL5	0
+#define ASL6	0
+#define ASL7	0
+#define ASL8	0
+#define ASL9	0
+#endif /* SEC_DEBUG_AUTO_COMMENT */
+
 /**
  * print_hex_dump_bytes - shorthand form of print_hex_dump_debug() with default
  *                        params

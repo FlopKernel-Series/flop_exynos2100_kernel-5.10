@@ -1,7 +1,10 @@
 #include "pmucal_local.h"
 #include "pmucal_rae.h"
 #include <soc/samsung/debug-snapshot.h>
+
+#ifdef CONFIG_SEC_DEBUG
 #include <linux/sec_debug.h>
+#endif
 
 #ifndef PWRCAL_TARGET_LINUX
 struct pmucal_pd *pmucal_blkpwr_list[PMUCAL_NUM_PDS];
@@ -146,8 +149,10 @@ int pmucal_local_disable(unsigned int pd_id)
 	return 0;
 
 err_out:
+#ifdef CONFIG_SEC_DEBUG
 	pr_auto(ASL1, "%s occur error at power off!\n", pmucal_pd_list[pd_id].name);
 	secdbg_exin_set_epd(pmucal_pd_list[pd_id].name);
+#endif
 	dump_stack();
 	dbg_snapshot_expire_watchdog();
 

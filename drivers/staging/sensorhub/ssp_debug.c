@@ -14,10 +14,13 @@
  */
 #include "ssp.h"
 #include <linux/fs.h>
-#include <linux/sec_debug.h>
 #include <linux/iio/iio.h>
 #include <linux/iio/buffer.h>
 #include <linux/iio/buffer_impl.h>
+
+#ifdef CONFIG_SEC_DEBUG
+#include <linux/sec_debug.h>
+#endif
 
 #define SSP_DEBUG_TIMER_SEC		(5 * HZ)
 

@@ -16,7 +16,10 @@
 #include <soc/samsung/bts.h>
 #include <soc/samsung/cal-if.h>
 #include <linux/module.h>
+
+#ifdef CONFIG_SEC_DEBUG
 #include <linux/sec_debug.h>
+#endif
 
 struct exynos_pm_domain *exynos_pd_lookup_name(const char *domain_name)
 {
@@ -224,12 +227,16 @@ static int exynos_pd_power_off(struct generic_pm_domain *genpd)
 			ret = pd->pd_control(pd->cal_pdid, 0);
 			if (unlikely(ret)) {
 				pr_auto(ASL1, EXYNOS_PD_PREFIX "%s occur error at power off!\n", genpd->name);
+#if IS_ENABLED(CONFIG_SEC_DEBUG)
 				secdbg_exin_set_epd(genpd->name);
+#endif
 				goto acc_unlock;
 			}
 		} else {
 			pr_auto(ASL1, EXYNOS_PD_PREFIX "%s occur error at power off!\n", genpd->name);
+#if IS_ENABLED(CONFIG_SEC_DEBUG)
 			secdbg_exin_set_epd(genpd->name);
+#endif
 			goto acc_unlock;
 		}
 	}

@@ -12,8 +12,8 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/notifier.h>
-#include <linux/sec_debug.h>
 #include <linux/input.h>
+
 #include "sec_key_notifier.h"
 
 //static spinlock_t key_crash_lock;
@@ -73,12 +73,8 @@ static int __init sec_crash_key_init(void)
 {
 	int ret = 0;
 
-	/* only work when upload enabled*/
-	if (secdbg_mode_enter_upload()) {
-		ret = sec_kn_register_notifier(&seccmn_crash_key_notifier);
-		pr_info("%s: force upload key registered (%d)\n", __func__, ret);
-	}
-
+	ret = sec_kn_register_notifier(&seccmn_crash_key_notifier);
+	pr_info("%s: force upload key registered (%d)\n", __func__, ret);
 	return ret;
 }
 

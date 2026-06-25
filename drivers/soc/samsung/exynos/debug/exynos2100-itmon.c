@@ -21,7 +21,10 @@
 #include <linux/pm_domain.h>
 #include <soc/samsung/exynos-itmon.h>
 #include <soc/samsung/debug-snapshot.h>
+
+#ifdef CONFIG_SEC_DEBUG
 #include <linux/sec_debug.h>
+#endif
 
 /* #define MULTI_IRQ_SUPPORT_ITMON */
 
