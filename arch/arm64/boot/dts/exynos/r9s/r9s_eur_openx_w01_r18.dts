@@ -5905,11 +5905,13 @@
 	status = "okay";
 };
 
+/*
 &set15 {
 	esg {
 		step = <4 6 10>;
 	};
 };
+*/
 
 &pinctrl_2 {
 	tray_detect: tray_detect {
