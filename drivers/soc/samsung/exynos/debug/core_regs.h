@@ -15,6 +15,11 @@
 
 #define OSLOCK_MAGIC	(0xc5acce55)
 
+/* Only used by exynos-coresight */
+#define ARM_CPU_PART_MONGOOSE		0x001
+#define ARM_CPU_PART_MEERKAT		0x002
+#define ARM_CPU_PART_SAMSUNG_M5	0x004
+
 /* Defines are used by core-sight */
 #define CS_SJTAG_OFFSET	(0x8000)
 #define SJTAG_STATUS	(0x4)
