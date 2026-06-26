@@ -162,14 +162,14 @@ static int ion_bltin_event_show(struct seq_file *s, void *unused)
 
 	do {
 		struct ion_bltin_event *event = &bltin_event[EVENT_CLAMP_ID(i)];
-		struct timeval tv = ktime_to_timeval(event->begin);
-		long elapsed = ktime_us_delta(event->done, event->begin);
+		struct timespec64 tv = ktime_to_timespec64(event->begin);
+		s64 elapsed = ktime_us_delta(event->done, event->begin);
 
 		if (elapsed == 0)
 			continue;
 
-		seq_printf(s, "%06ld.%06ld ", tv.tv_sec, tv.tv_usec);
-		seq_printf(s, "%17s %18s %13zd %10ld",
+		seq_printf(s, "%06lld.%06ld ", tv.tv_sec, tv.tv_nsec / NSEC_PER_USEC);
+		seq_printf(s, "%17s %18s %13zd %10lld",
 			   bltin_event_name[event->type], event->heapname,
 			   event->size / SZ_1K, elapsed);
 
