@@ -12,10 +12,9 @@
 #include <linux/highmem.h>
 #include <linux/slab.h>
 #include <linux/ion.h>
-#include <linux/dma-mapping.h>
+#include <linux/dma-map-ops.h>
 #include <linux/scatterlist.h>
 #include <linux/seq_file.h>
-#include <linux/dma-noncoherent.h>
 #include <linux/iommu.h>
 #include <uapi/linux/dma-buf.h>
 
