@@ -103,7 +103,6 @@ static long stui_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 static int exynos_teegris_tui_probe(struct platform_device *pdev)
 {
 	dev_tui = &pdev->dev;
-	arch_setup_dma_ops(&pdev->dev, 0x0ULL, 1ULL << 36, NULL, false);
 	pdev->dev.dma_mask = &pdev->dev.coherent_dma_mask;
 	dma_set_mask(&pdev->dev, DMA_BIT_MASK(36));
 	pr_debug(TUIHW_LOG_TAG " TUI probe done.\n");

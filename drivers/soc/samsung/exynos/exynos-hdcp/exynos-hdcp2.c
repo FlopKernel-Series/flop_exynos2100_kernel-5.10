@@ -458,7 +458,6 @@ static int exynos_hdcp_probe(struct platform_device *pdev)
 
 	device_hdcp = &pdev->dev;
 
-	arch_setup_dma_ops(&pdev->dev, 0x0ULL, 1ULL << 36, NULL, false);
 	pdev->dev.dma_mask = &pdev->dev.coherent_dma_mask;
 	dma_set_mask(&pdev->dev, DMA_BIT_MASK(36));
 
