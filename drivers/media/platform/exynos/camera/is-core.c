@@ -1859,7 +1859,6 @@ MODULE_SOFTDEP("pre: cmupmucal clk_exynos exynos-pmu-if pinctrl-samsung-core phy
 builtin_platform_driver_probe(is_driver, is_probe);
 #endif
 
-
 MODULE_AUTHOR("Gilyeon im<kilyeon.im@samsung.com>");
 MODULE_DESCRIPTION("Exynos FIMC_IS2 driver");
 MODULE_LICENSE("GPL");

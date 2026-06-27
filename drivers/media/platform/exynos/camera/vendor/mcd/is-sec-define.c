@@ -59,6 +59,7 @@ char loaded_fw[IS_HEADER_VER_SIZE + 1] = {0, };
 char loaded_companion_fw[30] = {0, };
 
 #ifdef CONFIG_SEC_CAL_ENABLE
+#ifdef USE_KERNEL_VFS_READ_WRITE
 static char *eeprom_cal_dump_path[ROM_ID_MAX] = {
 	"dump/eeprom_rear_cal.bin",
 	"dump/eeprom_front_cal.bin",
@@ -80,6 +81,7 @@ static char *otprom_cal_dump_path[ROM_ID_MAX] = {
 	"dump/otprom_rear4_cal.bin",
 	"dump/otprom_front4_cal.bin",
 };
+#endif
 
 #ifdef IS_REAR_MAX_CAL_SIZE
 static char cal_buf_rom_data_rear[IS_REAR_MAX_CAL_SIZE];
@@ -210,6 +212,7 @@ bool is_sec_sec2lsi_check_cal_reload(void)
 bool is_sec_readcal_dump_post_sec2lsi(struct is_core *core, char *buf, int position)
 {
 	int ret = false;
+#ifdef USE_KERNEL_VFS_READ_WRITE
 	int rom_type = ROM_TYPE_NONE;
 	int cal_size = 0;
 	bool rom_valid = false;
@@ -294,6 +297,7 @@ key_err:
 
 	set_fs(old_fs);
 EXIT:
+#endif
 	return ret;
 }
 
@@ -2350,11 +2354,12 @@ int is_sec_check_status(struct is_core *core)
 #if defined(CONFIG_CAMERA_FROM) && defined(CAMERA_MODULE_DUALIZE)
 int is_sec_read_fw_from_sdcard(char *name, unsigned long *size)
 {
+	int ret = 0;
+#ifdef USE_KERNEL_VFS_READ_WRITE
 	struct file *fw_fp = NULL;
 	mm_segment_t old_fs;
 	loff_t pos = 0;
 	char data_path[100];
-	int ret = 0;
 	unsigned long fsize;
 
 	old_fs = get_fs();
@@ -2385,6 +2390,7 @@ fw_err:
 		filp_close(fw_fp, current->files);
 	set_fs(old_fs);
 
+#endif
 	return ret;
 }
 
@@ -2623,6 +2629,7 @@ exit:
 int is_sec_write_fw(struct is_core *core, struct device *dev)
 {
 	int ret = 0;
+#ifdef USE_KERNEL_VFS_READ_WRITE
 	struct file *key_fp = NULL;
 	struct file *comp_fw_fp = NULL;
 	struct file *setfile_fp = NULL;
@@ -2727,6 +2734,7 @@ key_err:
 	if (key_fp)
 		filp_close(key_fp, current->files);
 	set_fs(old_fs);
+#endif
 
 	return ret;
 }
@@ -3514,6 +3522,7 @@ int is_sec_core_voltage_select(struct device *dev, char *header_ver)
 int is_sec_check_bin_files(struct is_core *core)
 {
 	int ret = 0;
+#ifdef USE_KERNEL_VFS_READ_WRITE
 	char fw_path[100];
 	char dump_fw_path[100];
 	char dump_fw_version[IS_HEADER_VER_SIZE + 1] = {0, };
@@ -3807,6 +3816,7 @@ exit:
 	}
 
 	mutex_unlock(&specific->rom_lock);
+#endif
 	return 0;
 }
 #endif
