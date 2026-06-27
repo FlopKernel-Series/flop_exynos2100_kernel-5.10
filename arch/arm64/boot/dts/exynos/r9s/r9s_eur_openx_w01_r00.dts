@@ -5385,12 +5385,15 @@
 
 &udc {
 	status = "okay";
-	dr_mode = "otg";
+};
+
+&usbdrd_dwc3 {
+	status = "okay";
 	maximum-speed = "super-speed";
-	snps,quirk-frame-length-adjustment = <32>;
-	snps,u1u2_exitfail_quirk;
-	snps,ux_exit_in_px_quirk;
-	snps,elastic_buf_mode_quirk;
+	exynos,u1u2_exitfail_quirk;
+	exynos,ux_exit_in_px_quirk;
+	exynos,elastic_buf_mode_quirk;
+	snps,quirk-frame-length-adjustment = <0x20>;
 	snps,dis-u2-freeclk-exists-quirk;
 	usb_audio_offloading = <1>;
 	abox = <&abox>;
