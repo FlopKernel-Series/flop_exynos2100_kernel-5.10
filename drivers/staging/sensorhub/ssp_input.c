@@ -980,10 +980,9 @@ int initialize_input_dev(struct ssp_data *data)
 
 	/* Registering iio device - start */
 	// accelerometer sensor
-	data->accel_indio_dev = iio_device_alloc(0);
+	data->accel_indio_dev = iio_device_alloc(&data->spi->dev, 0);
 	if (data->accel_indio_dev) {
 		data->accel_indio_dev->name = "accelerometer_sensor";
-		data->accel_indio_dev->dev.parent = &data->spi->dev;
 		data->accel_indio_dev->info = &accel_info;
 		data->accel_indio_dev->channels = accel_channels;
 		data->accel_indio_dev->num_channels = ARRAY_SIZE(accel_channels);
@@ -993,10 +992,9 @@ int initialize_input_dev(struct ssp_data *data)
 		iRet = initialize_iio_buffer_and_device(data->accel_indio_dev);
 	}
 	// gyroscope sensor
-	data->gyro_indio_dev = iio_device_alloc(0);
+	data->gyro_indio_dev = iio_device_alloc(&data->spi->dev, 0);
 	if (data->gyro_indio_dev) {
 		data->gyro_indio_dev->name = "gyro_sensor";
-		data->gyro_indio_dev->dev.parent = &data->spi->dev;
 		data->gyro_indio_dev->info = &gyro_info;
 		data->gyro_indio_dev->channels = gyro_channels;
 		data->gyro_indio_dev->num_channels = ARRAY_SIZE(gyro_channels);
@@ -1006,10 +1004,9 @@ int initialize_input_dev(struct ssp_data *data)
 		iRet = initialize_iio_buffer_and_device(data->gyro_indio_dev);
 	}
 	// uncalibrate gyro sensor
-	data->uncal_gyro_indio_dev = iio_device_alloc(0);
+	data->uncal_gyro_indio_dev = iio_device_alloc(&data->spi->dev, 0);
 	if (data->uncal_gyro_indio_dev) {
 		data->uncal_gyro_indio_dev->name = "uncal_gyro_sensor";
-		data->uncal_gyro_indio_dev->dev.parent = &data->spi->dev;
 		data->uncal_gyro_indio_dev->info = &uncal_gyro_info;
 		data->uncal_gyro_indio_dev->channels = uncal_gyro_channels;
 		data->uncal_gyro_indio_dev->num_channels = ARRAY_SIZE(uncal_gyro_channels);
@@ -1019,10 +1016,9 @@ int initialize_input_dev(struct ssp_data *data)
 		iRet = initialize_iio_buffer_and_device(data->uncal_gyro_indio_dev);
 	}
 	// geomagnetic sensor
-	data->mag_indio_dev = iio_device_alloc(0);
+	data->mag_indio_dev = iio_device_alloc(&data->spi->dev, 0);
 	if (data->mag_indio_dev) {
 		data->mag_indio_dev->name = "geomagnetic_sensor";
-		data->mag_indio_dev->dev.parent = &data->spi->dev;
 		data->mag_indio_dev->info = &mag_info;
 		data->mag_indio_dev->channels = mag_channels;
 		data->mag_indio_dev->num_channels = ARRAY_SIZE(mag_channels);
@@ -1032,10 +1028,9 @@ int initialize_input_dev(struct ssp_data *data)
 		iRet = initialize_iio_buffer_and_device(data->mag_indio_dev);
 	}
 	// uncalibrate geomagnetic sensor
-	data->uncal_mag_indio_dev = iio_device_alloc(0);
+	data->uncal_mag_indio_dev = iio_device_alloc(&data->spi->dev, 0);
 	if (data->uncal_mag_indio_dev) {
 		data->uncal_mag_indio_dev->name = "uncal_geomagnetic_sensor";
-		data->uncal_mag_indio_dev->dev.parent = &data->spi->dev;
 		data->uncal_mag_indio_dev->info = &uncal_mag_info;
 		data->uncal_mag_indio_dev->channels = uncal_mag_channels;
 		data->uncal_mag_indio_dev->num_channels = ARRAY_SIZE(uncal_mag_channels);
@@ -1045,10 +1040,9 @@ int initialize_input_dev(struct ssp_data *data)
 		iRet = initialize_iio_buffer_and_device(data->uncal_mag_indio_dev);
 	}
 	// game rotation vector sensor
-	data->game_rot_indio_dev = iio_device_alloc(0);
+	data->game_rot_indio_dev = iio_device_alloc(&data->spi->dev, 0);
 	if (data->game_rot_indio_dev) {
 		data->game_rot_indio_dev->name = "game_rotation_vector";
-		data->game_rot_indio_dev->dev.parent = &data->spi->dev;
 		data->game_rot_indio_dev->info = &game_rot_info;
 		data->game_rot_indio_dev->channels = game_rot_channels;
 		data->game_rot_indio_dev->num_channels = ARRAY_SIZE(game_rot_channels);
@@ -1058,10 +1052,9 @@ int initialize_input_dev(struct ssp_data *data)
 		iRet = initialize_iio_buffer_and_device(data->game_rot_indio_dev);
 	}
 	// rotation vector sensor
-	data->rot_indio_dev = iio_device_alloc(0);
+	data->rot_indio_dev = iio_device_alloc(&data->spi->dev, 0);
 	if (data->rot_indio_dev) {
 		data->rot_indio_dev->name = "rotation_vector_sensor";
-		data->rot_indio_dev->dev.parent = &data->spi->dev;
 		data->rot_indio_dev->info = &rot_info;
 		data->rot_indio_dev->channels = rot_channels;
 		data->rot_indio_dev->num_channels = ARRAY_SIZE(rot_channels);
@@ -1071,10 +1064,9 @@ int initialize_input_dev(struct ssp_data *data)
 		iRet = initialize_iio_buffer_and_device(data->rot_indio_dev);
 	}
 	// step detector sensor
-	data->step_det_indio_dev = iio_device_alloc(0);
+	data->step_det_indio_dev = iio_device_alloc(&data->spi->dev, 0);
 	if (data->step_det_indio_dev) {
 		data->step_det_indio_dev->name = "step_det_sensor";
-		data->step_det_indio_dev->dev.parent = &data->spi->dev;
 		data->step_det_indio_dev->info = &step_det_info;
 		data->step_det_indio_dev->channels = step_det_channels;
 		data->step_det_indio_dev->num_channels = ARRAY_SIZE(step_det_channels);
@@ -1084,10 +1076,9 @@ int initialize_input_dev(struct ssp_data *data)
 		iRet = initialize_iio_buffer_and_device(data->step_det_indio_dev);
 	}
 	// pressure sensor
-	data->pressure_indio_dev = iio_device_alloc(0);
+	data->pressure_indio_dev = iio_device_alloc(&data->spi->dev, 0);
 	if (data->pressure_indio_dev) {
 		data->pressure_indio_dev->name = "pressure_sensor";
-		data->pressure_indio_dev->dev.parent = &data->spi->dev;
 		data->pressure_indio_dev->info = &pressure_info;
 		data->pressure_indio_dev->channels = pressure_channels;
 		data->pressure_indio_dev->num_channels = ARRAY_SIZE(pressure_channels);
@@ -1097,10 +1088,9 @@ int initialize_input_dev(struct ssp_data *data)
 		iRet = initialize_iio_buffer_and_device(data->pressure_indio_dev);
 	}
 	// tilt dectector sensor
-	data->tilt_indio_dev = iio_device_alloc(0);
+	data->tilt_indio_dev = iio_device_alloc(&data->spi->dev, 0);
 	if (data->tilt_indio_dev) {
 		data->tilt_indio_dev->name = "tilt_detector";
-		data->tilt_indio_dev->dev.parent = &data->spi->dev;
 		data->tilt_indio_dev->info = &tilt_info;
 		data->tilt_indio_dev->channels = tilt_channels;
 		data->tilt_indio_dev->num_channels = ARRAY_SIZE(tilt_channels);
@@ -1110,10 +1100,9 @@ int initialize_input_dev(struct ssp_data *data)
 		iRet = initialize_iio_buffer_and_device(data->tilt_indio_dev);
 	}
 	// pickup gesture sensor
-	data->pickup_indio_dev = iio_device_alloc(0);
+	data->pickup_indio_dev = iio_device_alloc(&data->spi->dev, 0);
 	if (data->pickup_indio_dev) {
 		data->pickup_indio_dev->name = "pickup_gesture";
-		data->pickup_indio_dev->dev.parent = &data->spi->dev;
 		data->pickup_indio_dev->info = &pickup_info;
 		data->pickup_indio_dev->channels = pickup_channels;
 		data->pickup_indio_dev->num_channels = ARRAY_SIZE(pickup_channels);

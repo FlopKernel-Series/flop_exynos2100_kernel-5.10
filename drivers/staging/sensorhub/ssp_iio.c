@@ -802,9 +802,8 @@ int initialize_input_dev(struct ssp_data *data)
 		if (index != -1 && info_table[i].report_data_len > 0) {
 			struct iio_dev *indio_dev = NULL;
 
-			indio_dev = iio_device_alloc(0);
+			indio_dev = iio_device_alloc(&data->spi->dev, 0);
 			indio_dev->name = info_table[i].name;
-			indio_dev->dev.parent = &data->spi->dev;
 			indio_dev->info = &ssp_iio_info;
 
 			if (index == META_SENSOR)
