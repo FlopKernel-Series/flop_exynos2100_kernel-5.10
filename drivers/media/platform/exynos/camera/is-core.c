@@ -1854,7 +1854,7 @@ void is_driver_exit(void)
 }
 module_init(is_driver_init);
 module_exit(is_driver_exit);
-MODULE_SOFTDEP("pre: cmupmucal clk_exynos exynos-pmu-if pinctrl-samsung-core phy-exynos-mipi samsung-iommu samsung-iommu-group");
+MODULE_SOFTDEP("pre: cmupmucal clk_exynos exynos-pmu-if pinctrl-samsung-core pcie-exynos-rc phy-exynos-mipi samsung-iommu samsung-iommu-group");
 #else
 builtin_platform_driver_probe(is_driver, is_probe);
 #endif
