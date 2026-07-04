@@ -228,6 +228,7 @@ static const struct iio_buffer_setup_ops ssp_iio_ring_setup_ops = {
 int ssp_iio_configure_ring(struct iio_dev *indio_dev, int bytes)
 {
 	struct iio_buffer *ring;
+	int scan_idx;
 
 	ring = iio_kfifo_allocate();
 	if (!ring)
@@ -236,6 +237,17 @@ int ssp_iio_configure_ring(struct iio_dev *indio_dev, int bytes)
 	/* setup ring buffer */
 	ring->bytes_per_datum = bytes;
 	ring->scan_timestamp = true;
+
+	scan_idx = (indio_dev->channels && indio_dev->num_channels > 0) ?
+			indio_dev->channels[0].scan_index : 0;
+
+	ring->scan_mask = bitmap_zalloc(scan_idx + 1, GFP_KERNEL);
+	if (!ring->scan_mask) {
+		iio_kfifo_free(ring);
+		return -ENOMEM;
+	}
+	set_bit(scan_idx, ring->scan_mask);
+
 	iio_device_attach_buffer(indio_dev, ring);
 
 	indio_dev->setup_ops = &ssp_iio_ring_setup_ops;
