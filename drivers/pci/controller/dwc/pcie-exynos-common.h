@@ -288,6 +288,8 @@ struct exynos_pcie {
 	u32 btl_target_addr;
 	u32 btl_offset;
 	u32 btl_size;
+
+	struct device dup_ep_dev;
 };
 
 #define PCIE_EXYNOS_OP_READ(base, type)					\

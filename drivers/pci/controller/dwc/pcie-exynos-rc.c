@@ -412,6 +412,16 @@ static int exynos_pcie_rc_rd_own_conf(struct pcie_port *pp, int where, int size,
 	int is_linked = 0;
 	int ret = 0;
 	u32 __maybe_unused reg_val;
+	unsigned long flags;
+
+	pr_info("[exynos-pcie] %s, is called\n", __func__);
+
+	if (pci->dev->power.runtime_status != RPM_ACTIVE) {
+		*val = 0xffffffff;
+		return PCIBIOS_DEVICE_NOT_FOUND;
+	}
+
+	spin_lock_irqsave(&exynos_pcie->reg_lock, flags);
 
 	if (exynos_pcie->state == STATE_LINK_UP ||
 			exynos_pcie->state == STATE_LINK_UP_TRY)
@@ -453,6 +463,8 @@ static int exynos_pcie_rc_rd_own_conf(struct pcie_port *pp, int where, int size,
 		hsi_tcxo_far_control(2, 0);
 	}
 
+	spin_unlock_irqrestore(&exynos_pcie->reg_lock, flags);
+
 	return ret;
 }
 
@@ -464,6 +476,14 @@ static int exynos_pcie_rc_wr_own_conf(struct pcie_port *pp, int where, int size,
 	int is_linked = 0;
 	int ret = 0;
 	u32 __maybe_unused reg_val;
+	unsigned long flags;
+
+	pr_info("[exynos-pcie] %s, is called\n", __func__);
+
+	if (pci->dev->power.runtime_status != RPM_ACTIVE)
+		return PCIBIOS_DEVICE_NOT_FOUND;
+
+	spin_lock_irqsave(&exynos_pcie->reg_lock, flags);
 
 	if (exynos_pcie->state == STATE_LINK_UP ||
 			exynos_pcie->state == STATE_LINK_UP_TRY)
@@ -505,6 +525,8 @@ static int exynos_pcie_rc_wr_own_conf(struct pcie_port *pp, int where, int size,
 		hsi_tcxo_far_control(2, 0);
 	}
 
+	spin_unlock_irqrestore(&exynos_pcie->reg_lock, flags);
+
 	return ret;
 }
 
@@ -524,20 +546,6 @@ static void exynos_pcie_rc_prog_viewport_cfg0(struct pcie_port *pp, u32 busdev)
 	exynos_pcie_rc_wr_own_conf(pp, PCIE_ATU_CR1_OUTBOUND0, 4, EXYNOS_PCIE_ATU_TYPE_CFG0);
 	exynos_pcie_rc_wr_own_conf(pp, PCIE_ATU_CR2_OUTBOUND0, 4, EXYNOS_PCIE_ATU_ENABLE);
 	exynos_pcie->atu_ok = 1;
-}
-
-static void exynos_pcie_rc_prog_viewport_cfg1(struct pcie_port *pp, u32 busdev)
-{
-	/* Program viewport 1 : OUTBOUND : CFG1 */
-	exynos_pcie_rc_wr_own_conf(pp, PCIE_ATU_CR1_OUTBOUND0, 4, EXYNOS_PCIE_ATU_TYPE_CFG1);
-	exynos_pcie_rc_wr_own_conf(pp, PCIE_ATU_LOWER_BASE_OUTBOUND0, 4, pp->cfg1_base);
-	exynos_pcie_rc_wr_own_conf(pp, PCIE_ATU_UPPER_BASE_OUTBOUND0, 4,
-					(pp->cfg1_base >> 32));
-	exynos_pcie_rc_wr_own_conf(pp, PCIE_ATU_LIMIT_OUTBOUND0, 4,
-					pp->cfg1_base + pp->cfg1_size - 1);
-	exynos_pcie_rc_wr_own_conf(pp, PCIE_ATU_LOWER_TARGET_OUTBOUND0, 4, busdev);
-	exynos_pcie_rc_wr_own_conf(pp, PCIE_ATU_UPPER_TARGET_OUTBOUND0, 4, 0);
-	exynos_pcie_rc_wr_own_conf(pp, PCIE_ATU_CR2_OUTBOUND0, 4, EXYNOS_PCIE_ATU_ENABLE);
 }
 
 static void exynos_pcie_rc_prog_viewport_mem_outbound(struct pcie_port *pp)
@@ -650,7 +658,7 @@ EXPORT_SYMBOL(exynos_pcie_rc_set_outbound_atu);
 static int exynos_pcie_rc_rd_other_conf(struct pcie_port *pp,
 		struct pci_bus *bus, u32 devfn, int where, int size, u32 *val)
 {
-	int ret, type;
+	int ret;
 	u32 busdev, cfg_size;
 	u64 cpu_addr;
 	void __iomem *va_cfg_base;
@@ -672,21 +680,14 @@ static int exynos_pcie_rc_rd_other_conf(struct pcie_port *pp,
 	}
 	busdev = EXYNOS_PCIE_ATU_BUS(bus->number) | EXYNOS_PCIE_ATU_DEV(PCI_SLOT(devfn)) |
 		 EXYNOS_PCIE_ATU_FUNC(PCI_FUNC(devfn));
-	if (bus->parent->number == pp->root_bus_nr) {
-		type = EXYNOS_PCIE_ATU_TYPE_CFG0;
-		cpu_addr = pp->cfg0_base;
-		cfg_size = pp->cfg0_size;
-		va_cfg_base = pp->va_cfg0_base;
-		/* setup ATU for cfg/mem outbound */
-		exynos_pcie_rc_prog_viewport_cfg0(pp, busdev);
-	} else {
-		type = EXYNOS_PCIE_ATU_TYPE_CFG1;
-		cpu_addr = pp->cfg1_base;
-		cfg_size = pp->cfg1_size;
-		va_cfg_base = pp->va_cfg1_base;
-		/* setup ATU for cfg/mem outbound */
-		exynos_pcie_rc_prog_viewport_cfg1(pp, busdev);
-	}
+
+	cpu_addr = pp->cfg0_base;
+	cfg_size = pp->cfg0_size;
+	va_cfg_base = pp->va_cfg0_base;
+
+	/* setup ATU for cfg/mem outbound */
+	exynos_pcie_rc_prog_viewport_cfg0(pp, busdev);
+
 	ret = dw_pcie_read(va_cfg_base + where, size, val);
 	if (is_linked == 0) {
 		/* set input clk path change to disable */
@@ -704,8 +705,7 @@ static int exynos_pcie_rc_rd_other_conf(struct pcie_port *pp,
 static int exynos_pcie_rc_wr_other_conf(struct pcie_port *pp,
 		struct pci_bus *bus, u32 devfn, int where, int size, u32 val)
 {
-
-	int ret, type;
+	int ret;
 	u32 busdev, cfg_size;
 	u64 cpu_addr;
 	void __iomem *va_cfg_base;
@@ -728,21 +728,12 @@ static int exynos_pcie_rc_wr_other_conf(struct pcie_port *pp,
 	busdev = EXYNOS_PCIE_ATU_BUS(bus->number) | EXYNOS_PCIE_ATU_DEV(PCI_SLOT(devfn)) |
 		 EXYNOS_PCIE_ATU_FUNC(PCI_FUNC(devfn));
 
-	if (bus->parent->number == pp->root_bus_nr) {
-		type = EXYNOS_PCIE_ATU_TYPE_CFG0;
-		cpu_addr = pp->cfg0_base;
-		cfg_size = pp->cfg0_size;
-		va_cfg_base = pp->va_cfg0_base;
-		/* setup ATU for cfg/mem outbound */
-		exynos_pcie_rc_prog_viewport_cfg0(pp, busdev);
-	} else {
-		type = EXYNOS_PCIE_ATU_TYPE_CFG1;
-		cpu_addr = pp->cfg1_base;
-		cfg_size = pp->cfg1_size;
-		va_cfg_base = pp->va_cfg1_base;
-		/* setup ATU for cfg/mem outbound */
-		exynos_pcie_rc_prog_viewport_cfg1(pp, busdev);
-	}
+	cpu_addr = pp->cfg0_base;
+	cfg_size = pp->cfg0_size;
+	va_cfg_base = pp->va_cfg0_base;
+
+	/* setup ATU for cfg/mem outbound */
+	exynos_pcie_rc_prog_viewport_cfg0(pp, busdev);
 
 	ret = dw_pcie_write(va_cfg_base + where, size, val);
 	if (is_linked == 0) {
@@ -757,6 +748,71 @@ static int exynos_pcie_rc_wr_other_conf(struct pcie_port *pp,
 
 	return ret;
 }
+
+static int exynos_pcie_rc_rd_other_conf_new(struct pci_bus *bus,
+		unsigned int devfn,
+		int where, int size, u32 *val)
+{
+	struct pcie_port *pp = bus->sysdata;
+	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
+	struct exynos_pcie *exynos_pcie = to_exynos_pcie(pci);
+	int ret = 0;
+
+	if (exynos_pcie->state == STATE_LINK_UP)
+		ret = exynos_pcie_rc_rd_other_conf(pp, bus, devfn, where, size, val);
+	return ret;
+}
+
+static int exynos_pcie_rc_wr_other_conf_new(struct pci_bus *bus,
+		unsigned int devfn,
+		int where, int size, u32 val)
+{
+	struct pcie_port *pp = bus->sysdata;
+	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
+	struct exynos_pcie *exynos_pcie = to_exynos_pcie(pci);
+	int ret = 0;
+
+	if (exynos_pcie->state == STATE_LINK_UP)
+		ret = exynos_pcie_rc_wr_other_conf(pp, bus, devfn, where, size, val);
+	return ret;
+}
+
+static struct pci_ops exynos_pcie_rc_child_ops = {
+	.read = exynos_pcie_rc_rd_other_conf_new,
+	.write = exynos_pcie_rc_wr_other_conf_new
+};
+
+static int exynos_pcie_rc_rd_own_conf_new(struct pci_bus *bus,
+		unsigned int devfn,
+		int where, int size, u32 *val)
+{
+	struct pcie_port *pp = bus->sysdata;
+
+	if (PCI_SLOT(devfn) > 0) {
+		*val = ~0;
+		return PCIBIOS_DEVICE_NOT_FOUND;
+	}
+
+	return exynos_pcie_rc_rd_own_conf(pp, where, size, val);
+}
+
+static int exynos_pcie_rc_wr_own_conf_new(struct pci_bus *bus,
+		unsigned int devfn,
+		int where, int size, u32 val)
+{
+	struct pcie_port *pp = bus->sysdata;
+
+	if (PCI_SLOT(devfn) > 0)
+		return PCIBIOS_DEVICE_NOT_FOUND;
+
+	return exynos_pcie_rc_wr_own_conf(pp, where, size, val);
+}
+
+static struct pci_ops exynos_pcie_rc_root_ops = {
+	.map_bus = dw_pcie_own_conf_map_bus,
+	.read = exynos_pcie_rc_rd_own_conf_new,
+	.write = exynos_pcie_rc_wr_own_conf_new
+};
 
 u32 exynos_pcie_rc_read_dbi(struct dw_pcie *pci, void __iomem *base,
 				u32 reg, size_t size)
@@ -793,7 +849,7 @@ static int exynos_pcie_rc_link_up(struct dw_pcie *pci)
 static const struct dw_pcie_ops dw_pcie_ops = {
 	.read_dbi = exynos_pcie_rc_read_dbi,
 	.write_dbi = exynos_pcie_rc_write_dbi,
-        .link_up = exynos_pcie_rc_link_up,
+	.link_up = exynos_pcie_rc_link_up,
 };
 
 static void exynos_pcie_rc_set_iocc(struct pcie_port *pp, int enable)
@@ -1702,50 +1758,18 @@ static void exynos_pcie_setup_rc(struct pcie_port *pp)
 
 static int exynos_pcie_rc_init(struct pcie_port *pp)
 {
+	/* Set default bus ops */
+	pp->bridge->ops = &exynos_pcie_rc_root_ops;
+	pp->bridge->child_ops = &exynos_pcie_rc_child_ops;
+
 	/* Setup RC to avoid initialization faile in PCIe stack */
 	dw_pcie_setup_rc(pp);
 	return 0;
 }
 
 static struct dw_pcie_host_ops exynos_pcie_rc_ops = {
-	.rd_own_conf = exynos_pcie_rc_rd_own_conf,
-	.wr_own_conf = exynos_pcie_rc_wr_own_conf,
-	.rd_other_conf = exynos_pcie_rc_rd_other_conf,
-	.wr_other_conf = exynos_pcie_rc_wr_other_conf,
 	.host_init = exynos_pcie_rc_init,
 };
-
-irqreturn_t exynos_rc_handle_msi_irq(struct pcie_port *pp)
-{
-	int i, pos, irq;
-	unsigned long val;
-	u32 status, num_ctrls;
-	irqreturn_t ret = IRQ_NONE;
-
-	num_ctrls = pp->num_vectors / MAX_MSI_IRQS_PER_CTRL;
-
-	for (i = 0; i < num_ctrls; i++) {
-		exynos_pcie_rc_rd_own_conf(pp, PCIE_MSI_INTR0_STATUS +
-				(i * MSI_REG_CTRL_BLOCK_SIZE),
-				4, &status);
-		if (!status)
-			continue;
-
-		ret = IRQ_HANDLED;
-		val = status;
-		pos = 0;
-		while ((pos = find_next_bit(&val, MAX_MSI_IRQS_PER_CTRL,
-						pos)) != MAX_MSI_IRQS_PER_CTRL) {
-			irq = irq_find_mapping(pp->irq_domain,
-					(i * MAX_MSI_IRQS_PER_CTRL) +
-					pos);
-			generic_handle_irq(irq);
-			pos++;
-		}
-	}
-
-	return ret;
-}
 
 static irqreturn_t exynos_pcie_rc_irq_handler(int irq, void *arg)
 {
@@ -1791,7 +1815,7 @@ static irqreturn_t exynos_pcie_rc_irq_handler(int irq, void *arg)
 
 #if IS_ENABLED(CONFIG_PCI_MSI)
 	if (val_irq2 & IRQ_MSI_RISING_ASSERT && exynos_pcie->use_msi) {
-		exynos_rc_handle_msi_irq(pp);
+		dw_handle_msi_irq(pp);
 
 		/* Mask & Clear MSI to pend MSI interrupt.
 		 * After clearing IRQ_PULSE, MSI interrupt can be ignored if
@@ -3100,7 +3124,6 @@ static int exynos_pcie_rc_add_port(struct platform_device *pdev,
 		return ret;
 	}
 
-	pp->root_bus_nr = 0;
 	pp->ops = &exynos_pcie_rc_ops;
 
 	exynos_pcie_setup_rc(pp);
@@ -3239,6 +3262,7 @@ static int exynos_pcie_rc_probe(struct platform_device *pdev)
 	pci->ops = &dw_pcie_ops;
 
 	pp = &pci->pp;
+	pp->ops = &exynos_pcie_rc_ops;
 
 	exynos_pcie->ch_num = ch_num;
 	exynos_pcie->l1ss_enable = 1;

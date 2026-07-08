@@ -230,16 +230,28 @@ unmap_finish:
 }
 #endif /* CONFIG_EXYNOS_PCIE_GEN2_S2MPU */
 
-static void *exynos_pcie_dma_direct_alloc(struct device *dev, size_t size,
+static void exynos_pcie_mem_copy_epdev(struct exynos_pcie *exynos_pcie)
+{
+	struct device *epdev = &exynos_pcie->ep_pci_dev->dev;
+
+	pr_info("[%s] COPY ep_dev to PCIe memory struct\n", __func__);
+	memcpy(&exynos_pcie->dup_ep_dev, epdev,
+			sizeof(exynos_pcie->dup_ep_dev));
+	exynos_pcie->dup_ep_dev.dma_ops = NULL;
+
+	return;
+}
+
+static void *exynos_pcie_dma_alloc_attrs(struct device *dev, size_t size,
 		dma_addr_t *dma_handle, gfp_t flags,
 		unsigned long attrs)
 {
 	void *coherent_ptr;
 	struct pci_dev *epdev = to_pci_dev_from_dev(dev);
+	struct exynos_pcie *exynos_pcie;
 	int ch_num = 0;
 	int ret = 0;
 
-	//dev_info(dev, "[%s] size: 0x%x\n", __func__, (unsigned int)size);
 	if (dev == NULL) {
 		pr_err("EP device is NULL!!!\n");
 		return NULL;
@@ -247,7 +259,9 @@ static void *exynos_pcie_dma_direct_alloc(struct device *dev, size_t size,
 		ch_num = pci_domain_nr(epdev->bus);
 	}
 
-	coherent_ptr = dma_direct_alloc(dev, size, dma_handle, flags, attrs);
+	exynos_pcie = &g_pcie[ch_num];
+	coherent_ptr = dma_alloc_attrs(&exynos_pcie->dup_ep_dev, size,
+			dma_handle, flags, attrs);
 
 #if IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_IOMMU)
 	if (coherent_ptr != NULL) {
@@ -255,7 +269,8 @@ static void *exynos_pcie_dma_direct_alloc(struct device *dev, size_t size,
 				DMA_BIDIRECTIONAL);
 		if (ret != 0) {
 			pr_err("DMA alloc - Can't map PCIe SysMMU table!!!\n");
-			dma_direct_free(dev, size, coherent_ptr, *dma_handle, attrs);
+			dma_free_attrs(&exynos_pcie->dup_ep_dev, size,
+					coherent_ptr, *dma_handle, attrs);
 			return NULL;
 		}
 	}
@@ -267,39 +282,36 @@ static void *exynos_pcie_dma_direct_alloc(struct device *dev, size_t size,
 				size, ATTR_RW);
 		if (ret) {
 			pr_err("[harx] ATTR_RW setting fail\n");
-			dma_direct_free(dev, size, coherent_ptr, *dma_handle, attrs);
+			dma_free_attrs(&exynos_pcie->dup_ep_dev, size,
+					coherent_ptr, *dma_handle, attrs);
 			return NULL;
 		}
 	}
 #endif /* CONFIG_EXYNOS_PCIE_GEN2_S2MPU */
 	return coherent_ptr;
-
 }
 
-static void exynos_pcie_dma_direct_free(struct device *dev, size_t size,
+static void exynos_pcie_dma_free_attrs(struct device *dev, size_t size,
 		void *vaddr, dma_addr_t dma_handle,
 		unsigned long attrs)
 {
-#if IS_ENABLED(CONFIG_PCI_DOMAINS_GENERIC)
 	struct pci_dev *epdev = to_pci_dev_from_dev(dev);
-#endif /* CONFIG_PCI_DOMAINS_GENERIC */
-#if IS_ENABLED(CONFIG_PCI_DOMAINS_GENERIC) || IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_IOMMU)
+	struct exynos_pcie *exynos_pcie;
 	int ch_num = 0;
-#endif /* CONFIG_PCI_DOMAINS_GENERIC || CONFIG_EXYNOS_PCIE_GEN2_IOMMU */
-
 #if IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_S2MPU)
 	int ret = 0;
-#endif /* CONFIG_EXYNOS_PCIE_GEN2_S2MPU */
+#endif
+
 	if (dev == NULL) {
 		pr_err("EP device is NULL!!!\n");
 		return;
 	} else {
-#if IS_ENABLED(CONFIG_PCI_DOMAINS_GENERIC)
 		ch_num = pci_domain_nr(epdev->bus);
-#endif /* CONFIG_PCI_DOMAINS_GENERIC */
 	}
 
-	dma_direct_free(dev, size, vaddr, dma_handle, attrs);
+	exynos_pcie = &g_pcie[ch_num];
+	dma_free_attrs(&exynos_pcie->dup_ep_dev, size,
+			vaddr, dma_handle, attrs);
 
 #if IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_IOMMU)
 	pcie_iommu_unmap(ch_num, dma_handle, size);
@@ -308,80 +320,71 @@ static void exynos_pcie_dma_direct_free(struct device *dev, size_t size,
 #if IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_S2MPU)
 	ret = exynos_pcie_unset_dev_stage2_ap("PCIE_GEN2", dma_handle,
 			size, ATTR_NO_ACCESS);
-	if (ret) {
+	if (ret)
 		pr_err("[harx] ATTR_NO_ACCESS setting fail\n");
-	}
 #endif /* CONFIG_EXYNOS_PCIE_GEN2_S2MPU */
 }
 
-static dma_addr_t exynos_pcie_dma_direct_map_page(struct device *dev,
+static dma_addr_t exynos_pcie_dma_map_page_attrs(struct device *dev,
 		struct page *page, unsigned long offset,
 		size_t size, enum dma_data_direction dir,
 		unsigned long attrs)
 {
 	dma_addr_t dev_addr;
-#if IS_ENABLED(CONFIG_PCI_DOMAINS_GENERIC) || IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_IOMMU)
-	int ch_num = 0;
-#endif /* CONFIG_PCI_DOMAINS_GENERIC || CONFIG_EXYNOS_PCIE_GEN2_IOMMU */
-#if IS_ENABLED(CONFIG_PCI_DOMAINS_GENERIC)
 	struct pci_dev *epdev = to_pci_dev_from_dev(dev);
-#endif /* CONFIG_PCI_DOMAINS_GENERIC */
+	struct exynos_pcie *exynos_pcie;
+	int ch_num = 0;
 	int ret = 0;
-	//dev_info(dev, "[%s] size: 0x%x\n", __func__,(unsigned int)size);
+
 	if (dev == NULL) {
 		pr_err("EP device is NULL!!!\n");
 		return -EINVAL;
 	} else {
-#if IS_ENABLED(CONFIG_PCI_DOMAINS_GENERIC)
 		ch_num = pci_domain_nr(epdev->bus);
-#endif /* CONFIG_PCI_DOMAINS_GENERIC */
 	}
 
-	dev_addr = dma_direct_map_page(dev, page, offset, size, dir, attrs);
+	exynos_pcie = &g_pcie[ch_num];
+	dev_addr = dma_map_page_attrs(&exynos_pcie->dup_ep_dev,
+			page, offset, size, dir, attrs);
 
 #if IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_IOMMU)
 	ret = pcie_iommu_map(ch_num, dev_addr, dev_addr, size, dir);
 	if (ret != 0) {
 		pr_err("DMA map - Can't map PCIe SysMMU table!!!\n");
-
 		return 0;
 	}
 #endif /* CONFIG_EXYNOS_PCIE_GEN2_IOMMU */
 
 #if IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_S2MPU)
-	ret = exynos_pcie_set_dev_stage2_ap("PCIE_GEN2", dev_addr,
-			size, ATTR_RW);
-	if (ret) {
+	ret = exynos_pcie_set_dev_stage2_ap("PCIE_GEN2", dev_addr, size, ATTR_RW);
+	if (ret)
 		pr_err("[harx] ATTR_RW setting fail\n");
-	}
 #endif /* CONFIG_EXYNOS_PCIE_GEN2_S2MPU */
 	return dev_addr;
 }
 
-static void exynos_pcie_dma_direct_unmap_page(struct device *dev,
+static void exynos_pcie_dma_unmap_page_attrs(struct device *dev,
 		dma_addr_t dev_addr,
 		size_t size, enum dma_data_direction dir,
 		unsigned long attrs)
 {
-#if IS_ENABLED(CONFIG_PCI_DOMAINS_GENERIC) || IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_IOMMU)
-	int ch_num = 0;
-#endif /* CONFIG_PCI_DOMAINS_GENERIC || CONFIG_EXYNOS_PCIE_GEN2_IOMMU */
-#if IS_ENABLED(CONFIG_PCI_DOMAINS_GENERIC)
 	struct pci_dev *epdev = to_pci_dev_from_dev(dev);
-#endif /* CONFIG_PCI_DOMAINS_GENERIC */
+	struct exynos_pcie *exynos_pcie;
+	int ch_num = 0;
 #if IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_S2MPU)
 	int ret = 0;
-#endif /* CONFIG_EXYNOS_PCIE_GEN2_S2MPU */
+#endif
+
 	if (dev == NULL) {
 		pr_err("EP device is NULL!!!\n");
 		return;
 	} else {
-#if IS_ENABLED(CONFIG_PCI_DOMAINS_GENERIC)
 		ch_num = pci_domain_nr(epdev->bus);
-#endif /* CONFIG_PCI_DOMAINS_GENERIC */
 	}
 
-	dma_direct_unmap_page(dev, dev_addr, size, dir, attrs);
+	exynos_pcie = &g_pcie[ch_num];
+	dma_unmap_page_attrs(&exynos_pcie->dup_ep_dev,
+			dev_addr, size, dir, attrs);
 
 #if IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_IOMMU)
 	pcie_iommu_unmap(ch_num, dev_addr, size);
@@ -390,9 +393,8 @@ static void exynos_pcie_dma_direct_unmap_page(struct device *dev,
 #if IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_S2MPU)
 	ret = exynos_pcie_unset_dev_stage2_ap("PCIE_GEN2", dev_addr,
 			size, ATTR_NO_ACCESS);
-	if (ret) {
+	if (ret)
 		pr_err("[harx] ATTR_NO_ACCESS setting fail\n");
-	}
 #endif /* CONFIG_EXYNOS_PCIE_GEN2_S2MPU */
 	return;
 }
@@ -407,20 +409,10 @@ EXPORT_SYMBOL(get_atomic_pool_info);
 #endif /* CONFIG_EXYNOS_PCIE_GEN2_IOMMU */
 
 struct dma_map_ops exynos_pcie_gen2_dma_ops = {
-	.alloc = exynos_pcie_dma_direct_alloc,
-	.free = exynos_pcie_dma_direct_free,
-	.mmap = dma_common_mmap,
-	.get_sgtable = dma_common_get_sgtable,
-	.map_page = exynos_pcie_dma_direct_map_page,
-	.unmap_page = exynos_pcie_dma_direct_unmap_page,
-	.map_sg = dma_direct_map_sg,
-	.unmap_sg = dma_direct_unmap_sg,
-	.map_resource = dma_direct_map_resource,
-	.sync_single_for_cpu = dma_direct_sync_single_for_cpu,
-	.sync_single_for_device = dma_direct_sync_single_for_device,
-	.sync_sg_for_cpu = dma_direct_sync_sg_for_cpu,
-	.sync_sg_for_device = dma_direct_sync_sg_for_device,
-	.get_required_mask = dma_direct_get_required_mask,
+	.alloc = exynos_pcie_dma_alloc_attrs,
+	.free = exynos_pcie_dma_free_attrs,
+	.map_page = exynos_pcie_dma_map_page_attrs,
+	.unmap_page = exynos_pcie_dma_unmap_page_attrs,
 };
 EXPORT_SYMBOL(exynos_pcie_gen2_dma_ops);
 #endif /* CONFIG_EXYNOS_PCIE_GEN2_IOMMU || CONFIG_EXYNOS_PCIE_GEN2_S2MPU */
@@ -1299,22 +1291,6 @@ static void exynos_pcie_prog_viewport_cfg0(struct pcie_port *pp, u32 busdev)
 	exynos_pcie->atu_ok = 1;
 }
 
-static void exynos_pcie_prog_viewport_cfg1(struct pcie_port *pp, u32 busdev)
-{
-	/* Program viewport 1 : OUTBOUND : CFG1 */
-	exynos_pcie_wr_own_conf(pp, PCIE_ATU_VIEWPORT, 4,
-			    EXYNOS_PCIE_ATU_REGION_OUTBOUND | EXYNOS_PCIE_ATU_REGION_INDEX1);
-	exynos_pcie_wr_own_conf(pp, PCIE_ATU_CR1, 4, EXYNOS_PCIE_ATU_TYPE_CFG1);
-	exynos_pcie_wr_own_conf(pp, PCIE_ATU_LOWER_BASE, 4, pp->cfg1_base);
-	exynos_pcie_wr_own_conf(pp, PCIE_ATU_UPPER_BASE, 4,
-					(pp->cfg1_base >> 32));
-	exynos_pcie_wr_own_conf(pp, PCIE_ATU_LIMIT, 4,
-					pp->cfg1_base + pp->cfg1_size - 1);
-	exynos_pcie_wr_own_conf(pp, PCIE_ATU_LOWER_TARGET, 4, busdev);
-	exynos_pcie_wr_own_conf(pp, PCIE_ATU_UPPER_TARGET, 4, 0);
-	exynos_pcie_wr_own_conf(pp, PCIE_ATU_CR2, 4, EXYNOS_PCIE_ATU_ENABLE);
-}
-
 #if IS_ENABLED(CONFIG_SOC_EXYNOS8895)
 /*
  * The below code is only for 8895 to solve memory shortage problem
@@ -2041,7 +2017,7 @@ static int exynos_pcie_wr_own_conf(struct pcie_port *pp, int where, int size,
 static int exynos_pcie_rd_other_conf(struct pcie_port *pp,
 		struct pci_bus *bus, u32 devfn, int where, int size, u32 *val)
 {
-	int ret, type;
+	int ret;
 	u32 busdev, cfg_size;
 	u64 cpu_addr;
 	void __iomem *va_cfg_base;
@@ -2065,23 +2041,16 @@ static int exynos_pcie_rd_other_conf(struct pcie_port *pp,
 				PCIE_WIFI0_PCIE_PHY_CONTROL);
 		udelay(100);
 	}
-	busdev = EXYNOS_PCIE_ATU_BUS(bus->number) | EXYNOS_PCIE_ATU_DEV(PCI_SLOT(devfn)) |
-		 EXYNOS_PCIE_ATU_FUNC(PCI_FUNC(devfn));
-	if (bus->parent->number == pp->root_bus_nr) {
-		type = EXYNOS_PCIE_ATU_TYPE_CFG0;
-		cpu_addr = pp->cfg0_base;
-		cfg_size = pp->cfg0_size;
-		va_cfg_base = pp->va_cfg0_base;
-		/* setup ATU for cfg/mem outbound */
-		exynos_pcie_prog_viewport_cfg0(pp, busdev);
-	} else {
-		type = EXYNOS_PCIE_ATU_TYPE_CFG1;
-		cpu_addr = pp->cfg1_base;
-		cfg_size = pp->cfg1_size;
-		va_cfg_base = pp->va_cfg1_base;
-		/* setup ATU for cfg/mem outbound */
-		exynos_pcie_prog_viewport_cfg1(pp, busdev);
-	}
+	busdev = EXYNOS_PCIE_ATU_BUS(bus->number) |
+			EXYNOS_PCIE_ATU_DEV(PCI_SLOT(devfn)) |
+			EXYNOS_PCIE_ATU_FUNC(PCI_FUNC(devfn));
+
+	cpu_addr = pp->cfg0_base;
+	cfg_size = pp->cfg0_size;
+	va_cfg_base = pp->va_cfg0_base;
+
+	/* setup ATU for cfg/mem outbound */
+	exynos_pcie_prog_viewport_cfg0(pp, busdev);
 	ret = dw_pcie_read(va_cfg_base + where, size, val);
 	if (is_linked == 0) {
 		if (exynos_pcie->state != STATE_PHY_OPT_OFF) {
@@ -2104,8 +2073,7 @@ static int exynos_pcie_rd_other_conf(struct pcie_port *pp,
 static int exynos_pcie_wr_other_conf(struct pcie_port *pp,
 		struct pci_bus *bus, u32 devfn, int where, int size, u32 val)
 {
-
-	int ret, type;
+	int ret;
 	u32 busdev, cfg_size;
 	u64 cpu_addr;
 	void __iomem *va_cfg_base;
@@ -2129,24 +2097,16 @@ static int exynos_pcie_wr_other_conf(struct pcie_port *pp,
 				PCIE_WIFI0_PCIE_PHY_CONTROL);
 		udelay(100);
 	}
-	busdev = EXYNOS_PCIE_ATU_BUS(bus->number) | EXYNOS_PCIE_ATU_DEV(PCI_SLOT(devfn)) |
-		 EXYNOS_PCIE_ATU_FUNC(PCI_FUNC(devfn));
+	busdev = EXYNOS_PCIE_ATU_BUS(bus->number) |
+			EXYNOS_PCIE_ATU_DEV(PCI_SLOT(devfn)) |
+			EXYNOS_PCIE_ATU_FUNC(PCI_FUNC(devfn));
 
-	if (bus->parent->number == pp->root_bus_nr) {
-		type = EXYNOS_PCIE_ATU_TYPE_CFG0;
-		cpu_addr = pp->cfg0_base;
-		cfg_size = pp->cfg0_size;
-		va_cfg_base = pp->va_cfg0_base;
-		/* setup ATU for cfg/mem outbound */
-		exynos_pcie_prog_viewport_cfg0(pp, busdev);
-	} else {
-		type = EXYNOS_PCIE_ATU_TYPE_CFG1;
-		cpu_addr = pp->cfg1_base;
-		cfg_size = pp->cfg1_size;
-		va_cfg_base = pp->va_cfg1_base;
-		/* setup ATU for cfg/mem outbound */
-		exynos_pcie_prog_viewport_cfg1(pp, busdev);
-	}
+	cpu_addr = pp->cfg0_base;
+	cfg_size = pp->cfg0_size;
+	va_cfg_base = pp->va_cfg0_base;
+
+	/* setup ATU for cfg/mem outbound */
+	exynos_pcie_prog_viewport_cfg0(pp, busdev);
 
 	ret = dw_pcie_write(va_cfg_base + where, size, val);
 	if (is_linked == 0) {
@@ -2182,18 +2142,83 @@ static int exynos_pcie_link_up(struct dw_pcie *pci)
 	return 0;
 }
 
+static int exynos_pcie_host_rd_other_conf_new(struct pci_bus *bus,
+	unsigned int devfn,
+	int where, int size, u32 *val)
+{
+	struct pcie_port *pp = bus->sysdata;
+	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
+	struct exynos_pcie *exynos_pcie = to_exynos_pcie(pci);
+	int ret = 0;
+
+	if (exynos_pcie->state == STATE_LINK_UP)
+		ret = exynos_pcie_rd_other_conf(pp, bus, devfn, where, size, val);
+	return ret;
+}
+
+static int exynos_pcie_host_wr_host_other_conf_new(struct pci_bus *bus,
+	unsigned int devfn,
+	int where, int size, u32 val)
+{
+	struct pcie_port *pp = bus->sysdata;
+	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
+	struct exynos_pcie *exynos_pcie = to_exynos_pcie(pci);
+	int ret = 0;
+
+	if (exynos_pcie->state == STATE_LINK_UP)
+		ret = exynos_pcie_wr_other_conf(pp, bus, devfn, where, size, val);
+	return ret;
+}
+
+static struct pci_ops exynos_pcie_host_child_ops = {
+	.read = exynos_pcie_host_rd_other_conf_new,
+	.write = exynos_pcie_host_wr_host_other_conf_new
+};
+
+static int exynos_pcie_host_rd_own_conf_new(struct pci_bus *bus,
+		unsigned int devfn,
+		int where, int size, u32 *val)
+{
+	struct pcie_port *pp = bus->sysdata;
+
+	if (PCI_SLOT(devfn) > 0) {
+		*val = ~0;
+		return PCIBIOS_DEVICE_NOT_FOUND;
+	}
+
+	return exynos_pcie_rd_own_conf(pp, where, size, val);
+}
+
+static int exynos_pcie_host_wr_own_conf_new(struct pci_bus *bus,
+		unsigned int devfn,
+		int where, int size, u32 val)
+{
+	struct pcie_port *pp = bus->sysdata;
+
+	if (PCI_SLOT(devfn) > 0)
+		return PCIBIOS_DEVICE_NOT_FOUND;
+
+	return exynos_pcie_wr_own_conf(pp, where, size, val);
+}
+
+static struct pci_ops exynos_pcie_host_root_ops = {
+	.map_bus = dw_pcie_own_conf_map_bus,
+	.read = exynos_pcie_host_rd_own_conf_new,
+	.write = exynos_pcie_host_wr_own_conf_new
+};
+
 static int exynos_pcie_host_init(struct pcie_port *pp)
 {
+	/* Set default bus ops */
+	pp->bridge->ops = &exynos_pcie_host_root_ops;
+	pp->bridge->child_ops = &exynos_pcie_host_child_ops;
+
 	/* Setup RC to avoid initialization faile in PCIe stack */
 	dw_pcie_setup_rc(pp);
 	return 0;
 }
 
 static struct dw_pcie_host_ops exynos_pcie_host_ops = {
-	.rd_own_conf = exynos_pcie_rd_own_conf,
-	.wr_own_conf = exynos_pcie_wr_own_conf,
-	.rd_other_conf = exynos_pcie_rd_other_conf,
-	.wr_other_conf = exynos_pcie_wr_other_conf,
 	.host_init = exynos_pcie_host_init,
 };
 
@@ -2229,18 +2254,7 @@ static int add_pcie_port(struct pcie_port *pp,
 		return ret;
 	}
 
-	pp->root_bus_nr = 0;
 	pp->ops = &exynos_pcie_host_ops;
-
-#if IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_S2MPU) //please check to insert s2mpu_lock init(pcie probe)
-	spin_lock_init(&s2mpu_lock);
-#endif
-
-	spin_lock_init(&exynos_pcie->pcie_l1_exit_lock);
-	spin_lock_init(&exynos_pcie->reg_lock);
-	exynos_pcie_setup_rc(pp);
-	spin_lock_init(&exynos_pcie->conf_lock);
-	ret = dw_pcie_host_init(pp);
 
 	exynos_pcie_rd_own_conf(pp, PCI_VENDOR_ID, 4, &val);
 	vendor_id = val & ID_MASK;
@@ -2249,11 +2263,13 @@ static int add_pcie_port(struct pcie_port *pp,
 			device_id, NULL);
 	if (!exynos_pcie->pci_dev) {
 		dev_err(pci->dev, "Failed to get pci device\n");
+	} else {
+		dev_info(pci->dev, "(%s): ep_pci_device: vendor/device id = 0x%x\n",
+			__func__, val);
+		exynos_pcie->pci_dev->dma_mask = DMA_BIT_MASK(36);
+		exynos_pcie->pci_dev->dev.coherent_dma_mask = DMA_BIT_MASK(36);
+		dma_set_seg_boundary(&(exynos_pcie->pci_dev->dev), DMA_BIT_MASK(36));
 	}
-
-	exynos_pcie->pci_dev->dma_mask = DMA_BIT_MASK(36);
-	exynos_pcie->pci_dev->dev.coherent_dma_mask = DMA_BIT_MASK(36);
-	dma_set_seg_boundary(&(exynos_pcie->pci_dev->dev), DMA_BIT_MASK(36));
 
 #if IS_ENABLED(CONFIG_PCI_MSI)
 	if (exynos_pcie->use_msi) {
@@ -2515,7 +2531,7 @@ static int exynos_pcie_parse_dt(struct device_node *np, struct pcie_port *pp)
 static const struct dw_pcie_ops dw_pcie_ops = {
 	.read_dbi = exynos_pcie_read_dbi,
 	.write_dbi = exynos_pcie_write_dbi,
-        .link_up = exynos_pcie_link_up,
+	.link_up = exynos_pcie_link_up,
 };
 
 static void exynos_pcie_ops_init(struct pcie_port *pp)
@@ -2584,7 +2600,6 @@ static int exynos_pcie_make_reg_tb(struct device *dev, struct exynos_pcie *exyno
 static int exynos_pcie_probe(struct platform_device *pdev)
 {
 	struct exynos_pcie *exynos_pcie;
-	struct device *dev = &pdev->dev;
 	struct dw_pcie *pci;
 	struct pcie_port *pp;
 	struct device_node *np = pdev->dev.of_node;
@@ -2603,16 +2618,19 @@ static int exynos_pcie_probe(struct platform_device *pdev)
 		return -EINVAL;
 	}
 
-	pci = devm_kzalloc(dev, sizeof(*pci), GFP_KERNEL);
-	if (!pci)
+	pci = devm_kzalloc(&pdev->dev, sizeof(*pci), GFP_KERNEL);
+	if (!pci) {
+		dev_err(&pdev->dev, "dw_pcie allocation is failed\n");
 		return -ENOMEM;
+	}
 
 	exynos_pcie = &g_pcie[ch_num];
 
 	exynos_pcie->pci = pci;
-	pci->dev = dev;
+	pci->dev = &pdev->dev;
 	pci->ops = &dw_pcie_ops;
 	pp = &pci->pp;
+	pp->ops = &exynos_pcie_host_ops;
 
 	exynos_pcie->ch_num = ch_num;
 	exynos_pcie->l1ss_enable = 1;
@@ -2748,6 +2766,16 @@ static int exynos_pcie_probe(struct platform_device *pdev)
 	ret = add_pcie_port(pp, pdev);
 	if (ret)
 		goto probe_fail;
+
+#if IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_S2MPU)
+	spin_lock_init(&s2mpu_lock);
+#endif
+
+	spin_lock_init(&exynos_pcie->pcie_l1_exit_lock);
+	spin_lock_init(&exynos_pcie->reg_lock);
+	exynos_pcie_setup_rc(pp);
+	spin_lock_init(&exynos_pcie->conf_lock);
+	ret = dw_pcie_host_init(pp);
 
 	/* TCXO_FAR on */
 	hsi_tcxo_far_control(1, 1);
@@ -3238,9 +3266,27 @@ int exynos_pcie_poweron(int ch_num)
 		spin_unlock_irqrestore(&exynos_pcie->reg_lock, flags);
 
 		if (!exynos_pcie->probe_ok) {
+			if (!exynos_pcie->pci_dev) {
+				u32 val, vendor_id, device_id;
+
+				exynos_pcie_rd_own_conf(pp, PCI_VENDOR_ID, 4, &val);
+				vendor_id = val & ID_MASK;
+				device_id = (val >> 16) & ID_MASK;
+				exynos_pcie->pci_dev = pci_get_device(vendor_id, device_id, NULL);
+
+				if (!exynos_pcie->pci_dev) {
+					dev_err(pci->dev, "%s: pci_dev still NULL, cannot rescan bus\n", __func__);
+					goto poweron_fail;
+				}
+
+				exynos_pcie->pci_dev->dma_mask = DMA_BIT_MASK(36);
+				exynos_pcie->pci_dev->dev.coherent_dma_mask = DMA_BIT_MASK(36);
+				dma_set_seg_boundary(&(exynos_pcie->pci_dev->dev), DMA_BIT_MASK(36));
+			}
 			pci_rescan_bus(exynos_pcie->pci_dev->bus);
 
 			exynos_pcie->ep_pci_dev = exynos_pcie_get_pci_dev(&pci->pp);
+			exynos_pcie_mem_copy_epdev(exynos_pcie);
 
 			exynos_pcie->ep_pci_dev->dma_mask = DMA_BIT_MASK(36);
 			exynos_pcie->ep_pci_dev->dev.coherent_dma_mask = DMA_BIT_MASK(36);
@@ -3248,7 +3294,6 @@ int exynos_pcie_poweron(int ch_num)
 
 #if IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_IOMMU) || IS_ENABLED(CONFIG_EXYNOS_PCIE_GEN2_S2MPU)
 			/* This function is only for BCM WIFI devices */
-
 			set_dma_ops(&exynos_pcie->ep_pci_dev->dev, &exynos_pcie_gen2_dma_ops);
 			dev_dbg(pci->dev, "DMA operations are changed to support SysMMU or S2MPU\n");
 #endif
