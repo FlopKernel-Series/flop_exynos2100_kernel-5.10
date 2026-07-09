@@ -759,40 +759,25 @@ ssize_t bbd_urgent_patch_read(struct file *user_filp,
 {
 	ssize_t rd_size = 0;
 	size_t offset = user_filp->f_pos;
+	unsigned char *bbd_patch = NULL;
+	int patch_size = get_patch(&bbd_patch);
 
-	const struct firmware *fw_entry;
-	int ret = request_firmware_update(URGENT_FIRMWARE_PATH, &fw_entry);
+	pr_info("[SSPBBD] %s : using embedded patch, size=%d, offset=%zu, req_size=%zu",
+		__func__, patch_size, offset, size);
 
-	/* 02. read binary from urgent.patch
-	 * 02-1. checking size of urgent.patch except for digest and signature
-	 */
-	if (ret < 0) {
-		pr_info("%s : fail to read urgent firmware file %d", __func__, ret);
-		return ret;
-	} else {
-		int urgent_patch_size = ret;
-
-		if (offset >= urgent_patch_size) {	// signal EOF 
-			pr_err("%s : signal EOF", __func__);
-			*ppos = 0;
-			return 0;
-		}
-		rd_size = urgent_patch_size < size ? urgent_patch_size : size;
-
-		if (offset + rd_size > urgent_patch_size)
-			rd_size = urgent_patch_size - offset;
-
-		/* 02-3. read requested size of urget_patch */
-		pr_info("%s : download in progress (%d/%d)", __func__,
-				offset  + rd_size, urgent_patch_size);
-
-		if(copy_to_user(buf, (void *)(fw_entry->data + offset), rd_size)) {
-			pr_info("%s : copy to user from urgent_buffer", __func__);
-			rd_size = -EFAULT;
-		} else {
-			*ppos = user_filp->f_pos + rd_size;
-		}
+	if (offset >= patch_size) {
+		*ppos = 0;
+		return 0;
 	}
+
+	rd_size = patch_size < size ? patch_size : size;
+	if (offset + rd_size > patch_size)
+		rd_size = patch_size - offset;
+
+	if (copy_to_user(buf, bbd_patch + offset, rd_size))
+		rd_size = -EFAULT;
+	else
+		*ppos = user_filp->f_pos + rd_size;
 
 	return rd_size;
 }
