@@ -493,13 +493,12 @@ static ssize_t aboxhalflog_file_write(struct file *file,
 	return size;
 }
 
-static const struct file_operations aboxhalflog_fops = {
-	.open = aboxhalflog_file_open,
-	.release = aboxhalflog_file_release,
-	.read = aboxhalflog_file_read,
-	.write = aboxhalflog_file_write,
-	.llseek = generic_file_llseek,
-	.owner = THIS_MODULE,
+static const struct proc_ops aboxhalflog_fops = {
+	.proc_open = aboxhalflog_file_open,
+	.proc_release = aboxhalflog_file_release,
+	.proc_read = aboxhalflog_file_read,
+	.proc_write = aboxhalflog_file_write,
+	.proc_lseek = generic_file_llseek,
 };
 
 static int sec_audio_debug_probe(struct platform_device *pdev)
