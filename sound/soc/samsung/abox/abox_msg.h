@@ -14,6 +14,7 @@
 #ifdef __KERNEL__
 #include <linux/types.h>
 #include <linux/string.h>
+#include <asm/barrier.h>
 #include <sound/samsung/abox_ipc.h>
 #else
 #include <stdint.h>
