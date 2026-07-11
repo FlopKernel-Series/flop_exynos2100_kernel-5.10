@@ -191,13 +191,12 @@ static unsigned int vts_log_file_poll(struct file *file, poll_table *wait)
 	return POLLIN | POLLRDNORM;
 }
 
-static const struct file_operations vts_log_fops = {
-	.open = vts_log_file_open,
-	.release = vts_log_file_close,
-	.read = vts_log_file_read,
-	.poll = vts_log_file_poll,
-	.llseek = generic_file_llseek,
-	.owner = THIS_MODULE,
+static const struct proc_ops vts_log_fops = {
+	.proc_open = vts_log_file_open,
+	.proc_release = vts_log_file_close,
+	.proc_read = vts_log_file_read,
+	.proc_poll = vts_log_file_poll,
+	.proc_lseek = generic_file_llseek,
 };
 
 static void vts_log_memcpy(struct device *dev,

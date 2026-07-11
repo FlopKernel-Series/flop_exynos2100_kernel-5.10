@@ -46,7 +46,7 @@ void vts_proc_remove_file(struct proc_dir_entry *pde)
 
 struct proc_dir_entry *vts_proc_create_file(const char *name, umode_t mode,
 		struct proc_dir_entry *parent,
-		const struct file_operations *fops, void *data, size_t size)
+		const struct proc_ops *fops, void *data, size_t size)
 {
 	struct proc_dir_entry *pde;
 
