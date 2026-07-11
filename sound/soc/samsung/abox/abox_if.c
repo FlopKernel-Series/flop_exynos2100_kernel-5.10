@@ -288,7 +288,8 @@ static int abox_dsif_hw_params(struct snd_pcm_substream *substream,
 	return 0;
 }
 
-static int abox_dsif_digital_mute(struct snd_soc_dai *dai, int mute)
+static int abox_dsif_digital_mute(struct snd_soc_dai *dai,
+	int mute, int stream)
 {
 	struct device *dev = dai->dev;
 	struct abox_if_data *data = snd_soc_dai_get_drvdata(dai);
@@ -552,7 +553,7 @@ static const struct snd_soc_dai_ops abox_dsif_dai_ops = {
 	.shutdown	= abox_if_shutdown,
 	.hw_params	= abox_dsif_hw_params,
 	.hw_free	= abox_if_hw_free,
-	.digital_mute	= abox_dsif_digital_mute,
+	.mute_stream	= abox_dsif_digital_mute,
 };
 
 static struct snd_soc_dai_driver abox_dsif_dai_drv = {
