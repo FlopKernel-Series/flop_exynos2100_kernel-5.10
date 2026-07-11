@@ -1390,10 +1390,8 @@ static int abox_tplg_bin_load(struct device *dev,
 		if (offset < 0)
 			break;
 
-		changeable = abox_tplg_get_bool_at(priv, ABOX_BIN_CHANGEABLE,
-				i);
-		if (changeable < 0)
-			break;
+		changeable = abox_tplg_get_bool_at(priv,
+				ABOX_BIN_CHANGEABLE, i);
 
 		ret = abox_add_extra_firmware(dev, data, idx, name, area,
 				offset, changeable);
