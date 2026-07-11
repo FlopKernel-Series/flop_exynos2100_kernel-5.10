@@ -321,7 +321,7 @@ static int abox_dma_hw_params(struct snd_pcm_substream *substream,
 	struct snd_pcm_hw_params *params)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(rtd->cpu_dai);
 	struct snd_soc_component *cmpnt = data->cmpnt;
 	struct device *dev = data->dev;
@@ -424,7 +424,7 @@ static int abox_dma_hw_params(struct snd_pcm_substream *substream,
 
 static int abox_dma_hw_free(struct snd_pcm_substream *substream)
 {
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(rtd->cpu_dai);
 	struct device *dev = data->dev;
 
@@ -440,7 +440,7 @@ static int abox_dma_hw_free(struct snd_pcm_substream *substream)
 
 static int abox_dma_prepare(struct snd_pcm_substream *substream)
 {
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(rtd->cpu_dai);
 	struct device *dev = data->dev;
 
@@ -456,7 +456,7 @@ static int abox_dma_prepare(struct snd_pcm_substream *substream)
 
 static int abox_dma_trigger(struct snd_pcm_substream *substream, int cmd)
 {
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(rtd->cpu_dai);
 	struct snd_soc_component *cmpnt = data->cmpnt;
 	struct device *dev = data->dev;
@@ -568,7 +568,7 @@ static size_t abox_dma_read_pointer(struct abox_dma_data *data)
 static snd_pcm_uframes_t abox_dma_pointer(struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(rtd->cpu_dai);
 	struct device *dev = data->dev;
 	size_t pointer;
@@ -585,7 +585,7 @@ static snd_pcm_uframes_t abox_dma_pointer(struct snd_pcm_substream *substream)
 
 static int abox_dma_open(struct snd_pcm_substream *substream)
 {
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(rtd->cpu_dai);
 	struct device *dev = data->dev;
 	struct abox_data *abox_data = data->abox_data;
@@ -603,7 +603,7 @@ static int abox_dma_open(struct snd_pcm_substream *substream)
 
 static int abox_dma_close(struct snd_pcm_substream *substream)
 {
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(rtd->cpu_dai);
 	struct device *dev = data->dev;
 
@@ -618,7 +618,7 @@ static int abox_dma_mmap(struct snd_pcm_substream *substream,
 		struct vm_area_struct *vma)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(rtd->cpu_dai);
 	struct device *dev = data->dev;
 
@@ -1104,7 +1104,7 @@ struct snd_soc_dai *abox_dma_get_dai(struct device *dev, enum abox_dma_dai type)
 
 int abox_dma_can_close(struct snd_pcm_substream *substream)
 {
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	int rdir = substream->stream == SNDRV_PCM_STREAM_PLAYBACK ?
 			SNDRV_PCM_STREAM_CAPTURE : SNDRV_PCM_STREAM_PLAYBACK;
 
@@ -1125,7 +1125,7 @@ int abox_dma_can_close(struct snd_pcm_substream *substream)
 
 int abox_dma_can_free(struct snd_pcm_substream *substream)
 {
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	int rdir = substream->stream == SNDRV_PCM_STREAM_PLAYBACK ?
 			SNDRV_PCM_STREAM_CAPTURE : SNDRV_PCM_STREAM_PLAYBACK;
 
@@ -1144,7 +1144,7 @@ int abox_dma_can_free(struct snd_pcm_substream *substream)
 
 int abox_dma_can_stop(struct snd_pcm_substream *substream)
 {
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	int rdir = substream->stream == SNDRV_PCM_STREAM_PLAYBACK ?
 			SNDRV_PCM_STREAM_CAPTURE : SNDRV_PCM_STREAM_PLAYBACK;
 
@@ -1160,7 +1160,7 @@ int abox_dma_can_stop(struct snd_pcm_substream *substream)
 
 int abox_dma_can_start(struct snd_pcm_substream *substream)
 {
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	int rdir = substream->stream == SNDRV_PCM_STREAM_PLAYBACK ?
 			SNDRV_PCM_STREAM_CAPTURE : SNDRV_PCM_STREAM_PLAYBACK;
 

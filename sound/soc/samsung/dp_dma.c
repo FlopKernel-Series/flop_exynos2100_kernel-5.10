@@ -305,7 +305,7 @@ static int dma_hw_params(struct snd_pcm_substream *substream,
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct runtime_data *prtd = runtime->private_data;
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct snd_dma_buffer *buf = &substream->dma_buffer;
 	unsigned long totbytes = params_buffer_bytes(params);
 	int burst_len;
@@ -488,7 +488,7 @@ static int dma_prepare(struct snd_pcm_substream *substream)
 static int dma_trigger(struct snd_pcm_substream *substream, int cmd)
 {
 	struct runtime_data *prtd = substream->runtime->private_data;
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct dp_audio_pdata *pdata = dev_get_drvdata(dp_dma_devs[rtd->cpu_dai->id]);
 	int ret = 0;
 
