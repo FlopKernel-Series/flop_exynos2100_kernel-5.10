@@ -96,7 +96,7 @@ static int abox_ion_hwdep_ioctl_compat(struct snd_hwdep *hw, struct file *file,
 int abox_ion_new_hwdep(struct snd_soc_pcm_runtime *runtime,
 		struct abox_ion_buf *buf, struct snd_hwdep **hwdep)
 {
-	struct device *dev = runtime->cpu_dai->dev;
+	struct device *dev = asoc_rtd_to_cpu(runtime, 0)->dev;
 	char *id;
 	int device = runtime->pcm->device;
 	int ret;

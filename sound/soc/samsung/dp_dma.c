@@ -311,7 +311,7 @@ static int dma_hw_params(struct snd_pcm_substream *substream,
 	int burst_len;
 	struct samsung_dma_req req;
 	struct samsung_dma_config config;
-	struct dp_audio_pdata *pdata = dev_get_drvdata(dp_dma_devs[rtd->cpu_dai->id]);
+	struct dp_audio_pdata *pdata = dev_get_drvdata(dp_dma_devs[asoc_rtd_to_cpu(rtd, 0)->id]);
 
 	pr_debug("Entered %s\n", __func__);
 #ifdef CONFIG_USE_DP_EXTCON_AUDIO
@@ -339,10 +339,10 @@ static int dma_hw_params(struct snd_pcm_substream *substream,
 		config.fifo = pdata->fifo_addr;
 
 		prtd->params->ch = prtd->params->ops->request(prtd->params->channel,
-				&req, dp_dma_devs[rtd->cpu_dai->id], "tx");
+				&req, dp_dma_devs[asoc_rtd_to_cpu(rtd, 0)->id], "tx");
 
 		pr_info("dma_request: ch %d, req %p, dev %p, ch_name [%s]\n",
-			prtd->params->channel, &req, dp_dma_devs[rtd->cpu_dai->id],
+			prtd->params->channel, &req, dp_dma_devs[asoc_rtd_to_cpu(rtd, 0)->id],
 			prtd->params->ch_name);
 		prtd->params->ops->config(prtd->params->ch, &config);
 	}
@@ -414,10 +414,10 @@ static int dma_hw_params(struct snd_pcm_substream *substream,
 		prtd->dp_config.audio_packed_mode = PACKED_MODE2;
 
 	buf->dev.type = SNDRV_DMA_TYPE_DEV;
-	buf->dev.dev = dp_dma_devs[rtd->cpu_dai->id];
+	buf->dev.dev = dp_dma_devs[asoc_rtd_to_cpu(rtd, 0)->id];
 	buf->private_data = NULL;
-	buf->addr = (dma_addr_t)((unsigned long)dp_ado_rmem->base + (SZ_1M * rtd->cpu_dai->id));
-	buf->area = (unsigned char *)((unsigned long)dp_ado_reserved_mem + (SZ_1M * rtd->cpu_dai->id));
+	buf->addr = (dma_addr_t)((unsigned long)dp_ado_rmem->base + (SZ_1M * asoc_rtd_to_cpu(rtd, 0)->id));
+	buf->area = (unsigned char *)((unsigned long)dp_ado_reserved_mem + (SZ_1M * asoc_rtd_to_cpu(rtd, 0)->id));
 
 	snd_pcm_set_runtime_buffer(substream, buf);
 
@@ -489,7 +489,7 @@ static int dma_trigger(struct snd_pcm_substream *substream, int cmd)
 {
 	struct runtime_data *prtd = substream->runtime->private_data;
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
-	struct dp_audio_pdata *pdata = dev_get_drvdata(dp_dma_devs[rtd->cpu_dai->id]);
+	struct dp_audio_pdata *pdata = dev_get_drvdata(dp_dma_devs[asoc_rtd_to_cpu(rtd, 0)->id]);
 	int ret = 0;
 
 	pr_info("[DP Audio] Entered %s ++\n", __func__);

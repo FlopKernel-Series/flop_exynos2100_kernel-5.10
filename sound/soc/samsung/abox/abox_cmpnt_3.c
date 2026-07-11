@@ -2159,8 +2159,8 @@ static struct snd_soc_dai *find_dai(struct snd_soc_card *card, enum abox_dai id)
 	struct snd_soc_pcm_runtime *rtd;
 
 	list_for_each_entry(rtd, &card->rtd_list, list) {
-		if (rtd->cpu_dai->id == id)
-			return rtd->cpu_dai;
+		if (asoc_rtd_to_cpu(rtd, 0)->id == id)
+			return asoc_rtd_to_cpu(rtd, 0);
 	}
 
 	return NULL;
@@ -2520,8 +2520,8 @@ static int rdma_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
 {
 	struct snd_pcm_hw_params _params = *params;
 
-	rdma_hw_params_fixup(rtd->cpu_dai, &_params);
-	return abox_dma_hw_params_fixup(rtd->cpu_dai->dev, params);
+	rdma_hw_params_fixup(asoc_rtd_to_cpu(rtd, 0), &_params);
+	return abox_dma_hw_params_fixup(asoc_rtd_to_cpu(rtd, 0)->dev, params);
 }
 
 static int wdma_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
@@ -2529,8 +2529,8 @@ static int wdma_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
 {
 	struct snd_pcm_hw_params _params = *params;
 
-	wdma_hw_params_fixup(rtd->cpu_dai, &_params);
-	return abox_dma_hw_params_fixup(rtd->cpu_dai->dev, params);
+	wdma_hw_params_fixup(asoc_rtd_to_cpu(rtd, 0), &_params);
+	return abox_dma_hw_params_fixup(asoc_rtd_to_cpu(rtd, 0)->dev, params);
 }
 
 unsigned int abox_cmpnt_sif_get_dst_format(struct abox_data *data,
@@ -5776,7 +5776,7 @@ int abox_cmpnt_update_cnt_val(struct device *adev)
 int abox_cmpnt_hw_params_fixup_helper(struct snd_soc_pcm_runtime *rtd,
 		struct snd_pcm_hw_params *params)
 {
-	struct snd_soc_dai *dai = rtd->cpu_dai;
+	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
 	struct device *dev = dai->dev;
 	int ret;
 

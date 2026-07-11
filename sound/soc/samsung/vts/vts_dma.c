@@ -58,7 +58,7 @@ static struct vts_platform_data *vts_get_drvdata(
 	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
-	struct snd_soc_dai *dai = rtd->cpu_dai;
+	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
 	struct snd_soc_dai_driver *dai_drv = dai->driver;
 	struct vts_data *data =
 		dev_get_drvdata(dai->dev);
@@ -72,7 +72,7 @@ static int vts_platform_hw_params(struct snd_pcm_substream *substream,
 	struct snd_pcm_hw_params *params)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
-	struct snd_soc_dai *dai = rtd->cpu_dai;
+	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
 	struct device *dev = dai->dev;
 	struct vts_platform_data *data = vts_get_drvdata(substream);
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -104,7 +104,7 @@ static int vts_platform_hw_params(struct snd_pcm_substream *substream,
 static int vts_platform_hw_free(struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
-	struct snd_soc_dai *dai = rtd->cpu_dai;
+	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
 	struct device *dev = dai->dev;
 
 	vts_dev_dbg(dev, "%s\n", __func__);
@@ -115,7 +115,7 @@ static int vts_platform_hw_free(struct snd_pcm_substream *substream)
 static int vts_platform_prepare(struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
-	struct snd_soc_dai *dai = rtd->cpu_dai;
+	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
 	struct device *dev = dai->dev;
 
 	vts_dev_info(dev, "%s\n", __func__);
@@ -165,7 +165,7 @@ static void vts_platform_mif_control(struct device *dev, struct vts_data *vts_da
 static int vts_platform_trigger(struct snd_pcm_substream *substream, int cmd)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
-	struct snd_soc_dai *dai = rtd->cpu_dai;
+	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
 	struct device *dev = dai->dev;
 	struct vts_platform_data *data = vts_get_drvdata(substream);
 	u32 values[3] = {0, 0, 0};
@@ -221,7 +221,7 @@ static snd_pcm_uframes_t vts_platform_pointer(
 	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
-	struct snd_soc_dai *dai = rtd->cpu_dai;
+	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
 	struct device *dev = dai->dev;
 	struct vts_platform_data *data = vts_get_drvdata(substream);
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -234,7 +234,7 @@ static snd_pcm_uframes_t vts_platform_pointer(
 static int vts_platform_open(struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
-	struct snd_soc_dai *dai = rtd->cpu_dai;
+	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
 	struct device *dev = dai->dev;
 	struct vts_platform_data *data = vts_get_drvdata(substream);
 	int result = 0;
@@ -282,7 +282,7 @@ static int vts_platform_open(struct snd_pcm_substream *substream)
 static int vts_platform_close(struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
-	struct snd_soc_dai *dai = rtd->cpu_dai;
+	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
 	struct device *dev = dai->dev;
 	struct vts_platform_data *data = vts_get_drvdata(substream);
 	int result = 0;
@@ -319,7 +319,7 @@ static int vts_platform_mmap(struct snd_pcm_substream *substream,
 		struct vm_area_struct *vma)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
-	struct snd_soc_dai *dai = rtd->cpu_dai;
+	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
 	struct device *dev = dai->dev;
 	struct snd_pcm_runtime *runtime = substream->runtime;
 
@@ -360,7 +360,7 @@ static struct snd_pcm_ops vts_platform_ops = {
 
 static int vts_platform_new(struct snd_soc_pcm_runtime *runtime)
 {
-	struct snd_soc_dai *dai = runtime->cpu_dai;
+	struct snd_soc_dai *dai = asoc_rtd_to_cpu(runtime, 0);
 	struct snd_soc_dai_driver *dai_drv = dai->driver;
 	struct device *dev = dai->dev;
 

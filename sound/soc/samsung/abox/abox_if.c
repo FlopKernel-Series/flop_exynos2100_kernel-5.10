@@ -1197,7 +1197,7 @@ int abox_if_hw_params_fixup(struct snd_soc_dai *dai,
 int abox_if_hw_params_fixup_helper(struct snd_soc_pcm_runtime *rtd,
 		struct snd_pcm_hw_params *params)
 {
-	struct snd_soc_dai *dai = rtd->cpu_dai;
+	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
 
 	return abox_if_hw_params_fixup(dai, params);
 }
