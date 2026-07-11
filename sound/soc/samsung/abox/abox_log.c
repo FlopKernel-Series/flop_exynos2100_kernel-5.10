@@ -277,13 +277,12 @@ static unsigned int abox_log_file_poll(struct file *file, poll_table *wait)
 	return POLLIN | POLLRDNORM;
 }
 
-static const struct file_operations abox_log_fops = {
-	.open = abox_log_file_open,
-	.release = abox_log_file_release,
-	.read = abox_log_file_read,
-	.poll = abox_log_file_poll,
-	.llseek = generic_file_llseek,
-	.owner = THIS_MODULE,
+static const struct proc_ops abox_log_fops = {
+	.proc_open = abox_log_file_open,
+	.proc_release = abox_log_file_release,
+	.proc_read = abox_log_file_read,
+	.proc_poll = abox_log_file_poll,
+	.proc_lseek = generic_file_llseek,
 };
 
 static LIST_HEAD(abox_log_register_head);

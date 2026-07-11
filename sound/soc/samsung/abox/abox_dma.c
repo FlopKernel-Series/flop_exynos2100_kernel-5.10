@@ -1561,13 +1561,12 @@ static unsigned int abox_dma_dump_file_poll(struct file *file, poll_table *wait)
 	return POLLIN | POLLRDNORM;
 }
 
-static const struct file_operations abox_dma_dump_fops = {
-	.llseek = generic_file_llseek,
-	.read = abox_dma_dump_file_read,
-	.poll = abox_dma_dump_file_poll,
-	.open = abox_dma_dump_file_open,
-	.release = abox_dma_dump_file_release,
-	.owner = THIS_MODULE,
+static const struct proc_ops abox_dma_dump_fops = {
+	.proc_lseek = generic_file_llseek,
+	.proc_read = abox_dma_dump_file_read,
+	.proc_poll = abox_dma_dump_file_poll,
+	.proc_open = abox_dma_dump_file_open,
+	.proc_release = abox_dma_dump_file_release,
 };
 
 static int abox_dma_dump_pcm_new(struct snd_soc_component *component,

@@ -38,7 +38,7 @@ extern void abox_dump_transfer(int id, const char *buf, size_t bytes);
  * @return	file entry pointer
  */
 extern struct proc_dir_entry *abox_dump_register_file(const char *name,
-		void *data, const struct file_operations *fops);
+		void *data, const struct proc_ops *fops);
 
 /**
  * Destroy registered dump file

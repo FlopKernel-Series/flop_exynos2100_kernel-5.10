@@ -416,14 +416,14 @@ static ssize_t abox_dump_auto_stop_write(struct file *file,
 	return abox_dump_auto_write(file, data, count, ppos, false);
 }
 
-static const struct file_operations abox_dump_auto_start_fops = {
-	.read = abox_dump_auto_start_read,
-	.write = abox_dump_auto_start_write,
+static const struct proc_ops abox_dump_auto_start_fops = {
+	.proc_read = abox_dump_auto_start_read,
+	.proc_write = abox_dump_auto_start_write,
 };
 
-static const struct file_operations abox_dump_auto_stop_fops = {
-	.read = abox_dump_auto_stop_read,
-	.write = abox_dump_auto_stop_write,
+static const struct proc_ops abox_dump_auto_stop_fops = {
+	.proc_read = abox_dump_auto_stop_read,
+	.proc_write = abox_dump_auto_stop_write,
 };
 
 static void abox_dump_auto_dump_work_func(struct work_struct *work)
@@ -541,13 +541,12 @@ static unsigned int abox_dump_file_poll(struct file *file, poll_table *wait)
 	return POLLIN | POLLRDNORM;
 }
 
-static const struct file_operations abox_dump_fops = {
-	.llseek = generic_file_llseek,
-	.read = abox_dump_file_read,
-	.poll = abox_dump_file_poll,
-	.open = abox_dump_file_open,
-	.release = abox_dump_file_release,
-	.owner = THIS_MODULE,
+static const struct proc_ops abox_dump_fops = {
+	.proc_lseek = generic_file_llseek,
+	.proc_read = abox_dump_file_read,
+	.proc_poll = abox_dump_file_poll,
+	.proc_open = abox_dump_file_open,
+	.proc_release = abox_dump_file_release,
 };
 
 static struct snd_pcm_hardware abox_dump_hardware = {
@@ -815,7 +814,7 @@ static struct snd_soc_card abox_dump_card = {
 };
 
 struct proc_dir_entry *abox_dump_register_file(const char *name, void *data,
-		const struct file_operations *fops)
+		const struct proc_ops *fops)
 {
 	return abox_proc_create_file(name, 0664, dir_dump, fops, data, 0);
 }

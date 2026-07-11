@@ -492,10 +492,10 @@ static ssize_t abox_qos_read_file(struct file *file, char __user *user_buf,
 	return ret;
 }
 
-static const struct file_operations abox_qos_fops = {
-	.open = simple_open,
-	.read = abox_qos_read_file,
-	.llseek = default_llseek,
+static const struct proc_ops abox_qos_fops = {
+	.proc_open = simple_open,
+	.proc_read = abox_qos_read_file,
+	.proc_lseek = default_llseek,
 };
 
 void abox_qos_init(struct device *adev)

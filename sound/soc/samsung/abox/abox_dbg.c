@@ -193,10 +193,10 @@ static ssize_t abox_dbg_read_valid(struct file *file, char __user *user_buf,
 	return simple_read_from_buffer(user_buf, count, ppos, buf_val, 2);
 }
 
-static const struct file_operations abox_dbg_fops_valid = {
-	.open = simple_open,
-	.read = abox_dbg_read_valid,
-	.llseek = default_llseek,
+static const struct proc_ops abox_dbg_fops_valid = {
+	.proc_open = simple_open,
+	.proc_read = abox_dbg_read_valid,
+	.proc_lseek = default_llseek,
 };
 
 static ssize_t abox_dbg_read_clear(struct file *file, char __user *user_buf,
@@ -220,11 +220,11 @@ static ssize_t abox_dbg_write_clear(struct file *file,
 	return 0;
 }
 
-static const struct file_operations abox_dbg_fops_clear = {
-	.open = simple_open,
-	.read = abox_dbg_read_clear,
-	.write = abox_dbg_write_clear,
-	.llseek = no_llseek,
+static const struct proc_ops abox_dbg_fops_clear = {
+	.proc_open = simple_open,
+	.proc_read = abox_dbg_read_clear,
+	.proc_write = abox_dbg_write_clear,
+	.proc_lseek = no_llseek,
 };
 
 static void dump_gpr_from_addr_full(struct device *dev, unsigned int *addr,
@@ -937,7 +937,7 @@ struct abox_dbg_file_info {
 	struct proc_dir_entry *file;
 	struct abox_data *abox_data;
 	const char *name;
-	const struct file_operations *fops;
+	const struct proc_ops *fops;
 	void __iomem *io_base;
 	void *base;
 	void *buf;
@@ -1059,39 +1059,39 @@ static int abox_dbg_file_release(struct inode *inode, struct file *file)
 	return 0;
 }
 
-static const struct file_operations abox_dbg_file_fops_sram = {
-	.read =		abox_dbg_file_read,
-	.open =		abox_dbg_file_open_sram,
-	.release =	abox_dbg_file_release,
-	.llseek =	default_llseek,
+static const struct proc_ops abox_dbg_file_fops_sram = {
+	.proc_read =	abox_dbg_file_read,
+	.proc_open =	abox_dbg_file_open_sram,
+	.proc_release =	abox_dbg_file_release,
+	.proc_lseek =	default_llseek,
 };
 
-static const struct file_operations abox_dbg_file_fops_dram = {
-	.read =		abox_dbg_file_read,
-	.open =		abox_dbg_file_open_dram,
-	.release =	abox_dbg_file_release,
-	.llseek =	default_llseek,
+static const struct proc_ops abox_dbg_file_fops_dram = {
+	.proc_read =	abox_dbg_file_read,
+	.proc_open =	abox_dbg_file_open_dram,
+	.proc_release =	abox_dbg_file_release,
+	.proc_lseek =	default_llseek,
 };
 
-static const struct file_operations abox_dbg_file_fops_sfr = {
-	.read =		abox_dbg_file_read,
-	.open =		abox_dbg_file_open_sfr,
-	.release =	abox_dbg_file_release,
-	.llseek =	default_llseek,
+static const struct proc_ops abox_dbg_file_fops_sfr = {
+	.proc_read =	abox_dbg_file_read,
+	.proc_open =	abox_dbg_file_open_sfr,
+	.proc_release =	abox_dbg_file_release,
+	.proc_lseek =	default_llseek,
 };
 
-static const struct file_operations abox_dbg_file_fops_gpr = {
-	.read =		abox_dbg_file_read,
-	.open =		abox_dbg_file_open_gpr,
-	.release =	abox_dbg_file_release,
-	.llseek =	default_llseek,
+static const struct proc_ops abox_dbg_file_fops_gpr = {
+	.proc_read =	abox_dbg_file_read,
+	.proc_open =	abox_dbg_file_open_gpr,
+	.proc_release =	abox_dbg_file_release,
+	.proc_lseek =	default_llseek,
 };
 
-static const struct file_operations abox_dbg_file_fops_gicd = {
-	.read =		abox_dbg_file_read,
-	.open =		abox_dbg_file_open_gicd,
-	.release =	abox_dbg_file_release,
-	.llseek =	default_llseek,
+static const struct proc_ops abox_dbg_file_fops_gicd = {
+	.proc_read =	abox_dbg_file_read,
+	.proc_open =	abox_dbg_file_open_gicd,
+	.proc_release =	abox_dbg_file_release,
+	.proc_lseek =	default_llseek,
 };
 
 static struct abox_dbg_file_info sram_info = {
