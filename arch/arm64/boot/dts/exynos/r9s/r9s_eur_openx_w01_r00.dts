@@ -5401,9 +5401,6 @@
 	xhci_use_uram_for_audio = <1>;
 	samsung,no-extra-delay;
 	samsung,force-gen1;
-	vdd085_usb-supply = <&l10_reg>;
-	vdd18_usb-supply = <&l12_reg>;
-	vdd33_usb-supply = <&s_l6_reg>;
 };
 
 &usbdrd_phy0 {
@@ -5413,6 +5410,9 @@
 	phy,gpio_phy_port = <&gpm17 0x00 0x00>;
 	hs_tune_param = <&usb_hs_tune>;
 	ss_tune_param = <&usb_ss_tune>;
+};
+
+&sub_pd_hsi0 {
 	vdd085_usb-supply = <&l10_reg>;
 	vdd18_usb-supply = <&l12_reg>;
 	vdd33_usb-supply = <&s_l6_reg>;
