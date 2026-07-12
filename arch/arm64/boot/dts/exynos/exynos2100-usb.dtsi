@@ -14,6 +14,12 @@
 		compatible = "exynos-usb-audio-offloading";
 	};
 
+	sub_pd_hsi0: sub-pd-hsi0 {
+		compatible = "exynos-pd-hsi0";
+		power-domains = <&pd_hsi0>;
+		status = "okay";
+	};
+
 	udc: usb@10E00000 {
 		compatible = "samsung,exynos-dwusb";
 		clocks = <&clock GATE_USB31DRD_QCH_SLV_LINK>,
