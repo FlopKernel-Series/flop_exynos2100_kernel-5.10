@@ -1471,11 +1471,21 @@ static int read_codec(struct device_node *np, struct device *dev,
 static void unbound_register_card_work_func(struct work_struct *work)
 {
 	struct snd_soc_card *card = &unbound_prince;
-	int ret;
+	int retry = 10, ret;
 
-	ret = devm_snd_soc_register_card(card->dev, card);
-	if (ret)
-		dev_err(card->dev, "sound card register failed: %d\n", ret);
+	do {
+		ret = devm_snd_soc_register_card(card->dev, card);
+		if (!ret)
+			return;
+		if (ret < 0 && ret != -EPROBE_DEFER) {
+			dev_err(card->dev, "sound card register fail: %d\n", ret);
+			return;
+		}
+		fsleep(1 * USEC_PER_SEC);
+		dev_info(card->dev, "retry sound card register\n");
+	} while (--retry > 0);
+
+	dev_err(card->dev, "sound card register failed: %d\n", ret);
 }
 DECLARE_WORK(unbound_register_card_work, unbound_register_card_work_func);
 
