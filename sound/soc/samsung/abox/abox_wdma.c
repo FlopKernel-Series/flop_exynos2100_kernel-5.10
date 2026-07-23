@@ -163,7 +163,8 @@ static int abox_wdma_backend(struct snd_pcm_substream *substream)
 	return (asoc_rtd_to_cpu(rtd, 0)->id >= ABOX_WDMA0_BE);
 }
 
-static int abox_wdma_hw_params(struct snd_pcm_substream *substream,
+static int abox_wdma_hw_params(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream,
 	struct snd_pcm_hw_params *params)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -288,7 +289,8 @@ static int abox_wdma_hw_params(struct snd_pcm_substream *substream,
 	return 0;
 }
 
-static int abox_wdma_hw_free(struct snd_pcm_substream *substream)
+static int abox_wdma_hw_free(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
@@ -317,7 +319,8 @@ static int abox_wdma_hw_free(struct snd_pcm_substream *substream)
 	return 0;
 }
 
-static int abox_wdma_prepare(struct snd_pcm_substream *substream)
+static int abox_wdma_prepare(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -366,7 +369,8 @@ static int abox_wdma_trigger_ipc(struct abox_dma_data *data, bool atomic,
 	return abox_wdma_request_ipc(data, &msg, atomic, 0);
 }
 
-static int abox_wdma_trigger(struct snd_pcm_substream *substream, int cmd)
+static int abox_wdma_trigger(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream, int cmd)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -400,7 +404,8 @@ static int abox_wdma_trigger(struct snd_pcm_substream *substream, int cmd)
 	return ret;
 }
 
-static snd_pcm_uframes_t abox_wdma_pointer(struct snd_pcm_substream *substream)
+static snd_pcm_uframes_t abox_wdma_pointer(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
@@ -452,7 +457,8 @@ static snd_pcm_uframes_t abox_wdma_pointer(struct snd_pcm_substream *substream)
 	return bytes_to_frames(runtime, pointer);
 }
 
-static int abox_wdma_open(struct snd_pcm_substream *substream)
+static int abox_wdma_open(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -506,7 +512,8 @@ static int abox_wdma_open(struct snd_pcm_substream *substream)
 	return ret;
 }
 
-static int abox_wdma_close(struct snd_pcm_substream *substream)
+static int abox_wdma_close(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -548,7 +555,8 @@ static int abox_wdma_close(struct snd_pcm_substream *substream)
 	return ret;
 }
 
-static int abox_wdma_mmap(struct snd_pcm_substream *substream,
+static int abox_wdma_mmap(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream,
 		struct vm_area_struct *vma)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -574,8 +582,10 @@ static int abox_wdma_mmap(struct snd_pcm_substream *substream,
 				runtime->dma_bytes);
 }
 
-static int abox_wdma_copy_user(struct snd_pcm_substream *substream, int channel,
-		unsigned long pos, void __user *buf, unsigned long bytes)
+static int abox_wdma_copy_user(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream,
+	int channel, unsigned long pos,
+	void __user *buf, unsigned long bytes)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
@@ -607,18 +617,6 @@ static int abox_wdma_copy_user(struct snd_pcm_substream *substream, int channel,
 
 	return abox_wdma_request_ipc(data, &msg, 1, 0);
 }
-
-static struct snd_pcm_ops abox_wdma_ops = {
-	.open		= abox_wdma_open,
-	.close		= abox_wdma_close,
-	.hw_params	= abox_wdma_hw_params,
-	.hw_free	= abox_wdma_hw_free,
-	.prepare	= abox_wdma_prepare,
-	.trigger	= abox_wdma_trigger,
-	.pointer	= abox_wdma_pointer,
-	.copy_user	= abox_wdma_copy_user,
-	.mmap		= abox_wdma_mmap,
-};
 
 static int abox_wdma_fio_ioctl(struct snd_hwdep *hw, struct file *file,
 		unsigned int cmd, unsigned long _arg);
@@ -657,7 +655,8 @@ static int abox_pcm_add_hwdep_dev(struct snd_soc_pcm_runtime *runtime,
 	return 0;
 }
 
-static int abox_wdma_pcm_new(struct snd_soc_pcm_runtime *runtime)
+static int abox_wdma_pcm_new(struct snd_soc_component *component,
+	struct snd_soc_pcm_runtime *runtime)
 {
 	struct snd_soc_dai *dai = asoc_rtd_to_cpu(runtime, 0);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(dai);
@@ -711,7 +710,8 @@ static int abox_wdma_pcm_new(struct snd_soc_pcm_runtime *runtime)
 	return ret;
 }
 
-static void abox_wdma_pcm_free(struct snd_pcm *pcm)
+static void abox_wdma_pcm_free(struct snd_soc_component *component,
+	struct snd_pcm *pcm)
 {
 	struct snd_soc_pcm_runtime *runtime = pcm->private_data;
 	struct snd_soc_dai *dai = asoc_rtd_to_cpu(runtime, 0);
@@ -898,9 +898,17 @@ static const struct snd_soc_component_driver abox_wdma = {
 	.remove		= abox_wdma_remove,
 	.read		= abox_wdma_read,
 	.write		= abox_wdma_write,
-	.pcm_new	= abox_wdma_pcm_new,
-	.pcm_free	= abox_wdma_pcm_free,
-	.ops		= &abox_wdma_ops,
+	.pcm_construct	= abox_wdma_pcm_new,
+	.pcm_destruct	= abox_wdma_pcm_free,
+	.open		= abox_wdma_open,
+	.close		= abox_wdma_close,
+	.hw_params	= abox_wdma_hw_params,
+	.hw_free	= abox_wdma_hw_free,
+	.prepare	= abox_wdma_prepare,
+	.trigger	= abox_wdma_trigger,
+	.pointer	= abox_wdma_pointer,
+	.copy_user	= abox_wdma_copy_user,
+	.mmap		= abox_wdma_mmap,
 };
 
 static int abox_wdma_mute_stream(struct snd_soc_dai *dai, int mute, int stream)

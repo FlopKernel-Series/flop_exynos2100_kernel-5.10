@@ -514,19 +514,15 @@ int vts_s_lif_soc_vol_set_get(struct vts_s_lif_data *data,
 	struct snd_soc_component *cmpnt = data->cmpnt;
 	unsigned int ctrl;
 	unsigned int volumes;
-	int ret = 0;
 
-	ret = snd_soc_component_read(cmpnt, VTS_S_VOL_SET(id), &ctrl);
-	if (ret < 0)
-		slif_err(dev, "failed:%d\n", ret);
-
+	ctrl = snd_soc_component_read(cmpnt, VTS_S_VOL_SET(id));
 	volumes = (ctrl & VTS_S_VOL_SET_MASK);
 
 	slif_dbg(dev, "(0x%08x, %u)\n", id, volumes);
 
 	*val = volumes;
 
-	return ret;
+	return 0;
 }
 
 int vts_s_lif_soc_vol_set_put(struct vts_s_lif_data *data,
@@ -555,19 +551,15 @@ int vts_s_lif_soc_vol_change_get(struct vts_s_lif_data *data,
 	struct snd_soc_component *cmpnt = data->cmpnt;
 	unsigned int ctrl;
 	unsigned int volumes;
-	int ret = 0;
 
-	ret = snd_soc_component_read(cmpnt, VTS_S_VOL_CHANGE(id), &ctrl);
-	if (ret < 0)
-		slif_err(dev, "failed:%d\n", ret);
-
+	ctrl = snd_soc_component_read(cmpnt, VTS_S_VOL_CHANGE(id));
 	volumes = (ctrl & VTS_S_VOL_CHANGE_MASK);
 
 	slif_dbg(dev, "(0x%08x, %u)\n", id, volumes);
 
 	*val = volumes;
 
-	return ret;
+	return 0;
 }
 
 int vts_s_lif_soc_vol_change_put(struct vts_s_lif_data *data,
@@ -601,17 +593,13 @@ int vts_s_lif_soc_channel_map_get(struct vts_s_lif_data *data,
 	unsigned int ctrl;
 	unsigned int channel_map;
 	unsigned int channel_map_mask;
-	int ret = 0;
 
 	if (id > 7) {
 		slif_err(dev, "id(%d) is not valid\n", id);
 		return -EINVAL;
 	}
 
-	ret = snd_soc_component_read(cmpnt, VTS_S_CHANNEL_MAP_BASE, &ctrl);
-	if (ret < 0)
-		slif_err(dev, "failed:%d\n", ret);
-
+	ctrl = snd_soc_component_read(cmpnt, VTS_S_CHANNEL_MAP_BASE);
 	channel_map_mask = VTS_S_CHANNEL_MAP_MASK(id);
 	channel_map = ((ctrl & channel_map_mask) >>
 			(VTS_S_CHANNEL_MAP_ITV * id));
@@ -622,24 +610,20 @@ int vts_s_lif_soc_channel_map_get(struct vts_s_lif_data *data,
 	*val = channel_map;
 	data->channel_map = ctrl;
 
-	return ret;
+	return 0;
 #elif (VTS_S_SOC_VERSION(1, 1, 2) >= CONFIG_SND_SOC_SAMSUNG_VTS_S_LIF_VERSION)
 	struct device *dev = data->dev;
 	struct snd_soc_component *cmpnt = data->cmpnt;
 	unsigned int ctrl;
 	unsigned int channel_map;
 	unsigned int channel_map_mask;
-	int ret = 0;
 
 	if (id > 7) {
 		slif_err(dev, "id(%d) is not valid\n", id);
 		return -EINVAL;
 	}
 
-	ret = snd_soc_component_read(cmpnt, VTS_S_CHANNEL_MAP_BASE, &ctrl);
-	if (ret < 0)
-		slif_err(dev, "failed:%d\n", ret);
-
+	ctrl = snd_soc_component_read(cmpnt, VTS_S_CHANNEL_MAP_BASE);
 	channel_map_mask = VTS_S_CHANNEL_MAP_MASK(id);
 	channel_map = ((ctrl & channel_map_mask) >>
 			(VTS_S_CHANNEL_MAP_ITV * id));
@@ -650,7 +634,7 @@ int vts_s_lif_soc_channel_map_get(struct vts_s_lif_data *data,
 	*val = channel_map;
 	data->channel_map = ctrl;
 
-	return ret;
+	return 0;
 #endif
 }
 
@@ -677,7 +661,7 @@ int vts_s_lif_soc_channel_map_put(struct vts_s_lif_data *data,
 	if (ret < 0)
 		slif_err(dev, "failed: %d\n", ret);
 
-	snd_soc_component_read(cmpnt, VTS_S_CHANNEL_MAP_BASE, &data->channel_map);
+	data->channel_map = snd_soc_component_read(cmpnt, VTS_S_CHANNEL_MAP_BASE);
 	slif_info(dev, "(0x%08x, 0x%x)\n", id, data->channel_map);
 
 	return ret;
@@ -698,7 +682,7 @@ int vts_s_lif_soc_channel_map_put(struct vts_s_lif_data *data,
 	if (ret < 0)
 		slif_err(dev, "failed:%d\n", ret);
 
-	snd_soc_component_read(cmpnt, VTS_S_CHANNEL_MAP_BASE, &data->channel_map);
+	data->channel_map = snd_soc_component_read(cmpnt, VTS_S_CHANNEL_MAP_BASE);
 	slif_info(dev, "(0x%08x, 0x%x)\n", id, data->channel_map);
 
 	return ret;
@@ -925,9 +909,7 @@ static int vts_s_lif_soc_set_fmt_master(struct vts_s_lif_data *data,
 	if (fmt < 0)
 		return -EINVAL;
 
-	ret = snd_soc_component_read(cmpnt, VTS_S_CONFIG_MASTER_BASE, &ctrl);
-	if (ret < 0)
-		slif_err(dev, "failed:%d\n", ret);
+	ctrl = snd_soc_component_read(cmpnt, VTS_S_CONFIG_MASTER_BASE);
 
 #if (VTS_S_SOC_VERSION(1, 0, 0) == CONFIG_SND_SOC_SAMSUNG_VTS_S_LIF_VERSION)
 #elif (VTS_S_SOC_VERSION(1, 1, 1) == CONFIG_SND_SOC_SAMSUNG_VTS_S_LIF_VERSION)
@@ -991,9 +973,7 @@ static int vts_s_lif_soc_set_fmt_slave(struct vts_s_lif_data *data,
 	if (fmt < 0)
 		return -EINVAL;
 
-	ret = snd_soc_component_read(cmpnt, VTS_S_CONFIG_SLAVE_BASE, &ctrl);
-	if (ret < 0)
-		slif_err(dev, "failed:%d\n", ret);
+	ctrl = snd_soc_component_read(cmpnt, VTS_S_CONFIG_SLAVE_BASE);
 
 #if (VTS_S_SOC_VERSION(1, 0, 0) == CONFIG_SND_SOC_SAMSUNG_VTS_S_LIF_VERSION)
 #elif (VTS_S_SOC_VERSION(1, 1, 1) == CONFIG_SND_SOC_SAMSUNG_VTS_S_LIF_VERSION)
@@ -1100,14 +1080,8 @@ int vts_s_lif_soc_hw_params(struct snd_pcm_substream *substream,
 		return -EINVAL;
 	}
 
-	ret = snd_soc_component_read(cmpnt, VTS_S_CONFIG_MASTER_BASE, &ctrl0);
-	if (ret < 0)
-		slif_err(dev, "Failed to access CONFIG_MASTER sfr:%d\n",
-				ret);
-	ret = snd_soc_component_read(cmpnt, VTS_S_CONFIG_SLAVE_BASE, &ctrl1);
-	if (ret < 0)
-		slif_err(dev, "Failed to access CONFIG_SLAVE sfr:%d\n",
-				ret);
+	ctrl0 = snd_soc_component_read(cmpnt, VTS_S_CONFIG_MASTER_BASE);
+	ctrl1 = snd_soc_component_read(cmpnt, VTS_S_CONFIG_SLAVE_BASE);
 
 #if (VTS_S_SOC_VERSION(1, 0, 0) == CONFIG_SND_SOC_SAMSUNG_VTS_S_LIF_VERSION)
 	switch (params_format(hw_params)) {
@@ -1488,9 +1462,7 @@ int vts_s_lif_soc_dma_en(int enable,
 		}
 	}
 
-	ret = snd_soc_component_read(cmpnt, VTS_S_CONFIG_DONE_BASE, &ctrl);
-	if (ret < 0)
-		slif_err(dev, "failed:%d\n", ret);
+	ctrl = snd_soc_component_read(cmpnt, VTS_S_CONFIG_DONE_BASE);
 	slif_info(dev, "ctrl(0x%08x)\n", ctrl);
 
 	/* PAD configuration */
@@ -1564,9 +1536,7 @@ int vts_s_lif_soc_dma_en(int enable,
 		}
 	}
 
-	ret = snd_soc_component_read(cmpnt, VTS_S_CTRL_BASE, &ctrl);
-	if (ret < 0)
-		slif_err(dev, "failed:%d\n", ret);
+	ctrl = snd_soc_component_read(cmpnt, VTS_S_CTRL_BASE);
 	slif_info(dev, "ctrl(0x%08x)\n", ctrl);
 #ifdef VTS_S_LIF_REG_LOW_DUMP
 	vts_s_lif_check_reg(0);

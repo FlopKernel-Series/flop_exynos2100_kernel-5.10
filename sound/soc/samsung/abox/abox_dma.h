@@ -193,7 +193,6 @@ struct abox_dma_of_data {
 	const struct snd_soc_component_driver *cmpnt_drv;
 };
 
-extern const struct snd_pcm_ops abox_dma_ops;
 extern const struct snd_soc_component_driver abox_dma;
 extern const struct soc_enum abox_dma_func_enum;
 

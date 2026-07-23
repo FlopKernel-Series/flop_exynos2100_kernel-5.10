@@ -68,7 +68,8 @@ static struct vts_platform_data *vts_get_drvdata(
 	return platform_data;
 }
 
-static int vts_platform_hw_params(struct snd_pcm_substream *substream,
+static int vts_platform_hw_params(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream,
 	struct snd_pcm_hw_params *params)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
@@ -101,7 +102,8 @@ static int vts_platform_hw_params(struct snd_pcm_substream *substream,
 	return 0;
 }
 
-static int vts_platform_hw_free(struct snd_pcm_substream *substream)
+static int vts_platform_hw_free(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
@@ -112,7 +114,8 @@ static int vts_platform_hw_free(struct snd_pcm_substream *substream)
 	return 0;
 }
 
-static int vts_platform_prepare(struct snd_pcm_substream *substream)
+static int vts_platform_prepare(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
@@ -162,7 +165,8 @@ static void vts_platform_mif_control(struct device *dev, struct vts_data *vts_da
 	vts_dev_info(dev, "%s MIF STATUS OUT : 0x%x cnt : %d\n", __func__, mif_status, mif_on_cnt);
 }
 
-static int vts_platform_trigger(struct snd_pcm_substream *substream, int cmd)
+static int vts_platform_trigger(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream, int cmd)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
@@ -218,6 +222,7 @@ static int vts_platform_trigger(struct snd_pcm_substream *substream, int cmd)
 }
 
 static snd_pcm_uframes_t vts_platform_pointer(
+	struct snd_soc_component *component,
 	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
@@ -231,7 +236,8 @@ static snd_pcm_uframes_t vts_platform_pointer(
 	return bytes_to_frames(runtime, data->pointer);
 }
 
-static int vts_platform_open(struct snd_pcm_substream *substream)
+static int vts_platform_open(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
@@ -279,7 +285,8 @@ static int vts_platform_open(struct snd_pcm_substream *substream)
 	return result;
 }
 
-static int vts_platform_close(struct snd_pcm_substream *substream)
+static int vts_platform_close(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct snd_soc_dai *dai = asoc_rtd_to_cpu(rtd, 0);
@@ -315,7 +322,8 @@ static int vts_platform_close(struct snd_pcm_substream *substream)
 	return result;
 }
 
-static int vts_platform_mmap(struct snd_pcm_substream *substream,
+static int vts_platform_mmap(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream,
 		struct vm_area_struct *vma)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
@@ -331,7 +339,8 @@ static int vts_platform_mmap(struct snd_pcm_substream *substream,
 			runtime->dma_bytes);
 }
 
-static int vts_platform_copy_user(struct snd_pcm_substream *substream,
+static int vts_platform_copy_user(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream,
 	int channel, unsigned long pos, void __user *buf, unsigned long bytes)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -345,20 +354,8 @@ static int vts_platform_copy_user(struct snd_pcm_substream *substream,
 	return 0;
 }
 
-static struct snd_pcm_ops vts_platform_ops = {
-	.open		= vts_platform_open,
-	.close		= vts_platform_close,
-	.ioctl		= snd_pcm_lib_ioctl,
-	.hw_params	= vts_platform_hw_params,
-	.hw_free	= vts_platform_hw_free,
-	.prepare	= vts_platform_prepare,
-	.trigger	= vts_platform_trigger,
-	.pointer	= vts_platform_pointer,
-	.copy_user	= vts_platform_copy_user,
-	.mmap		= vts_platform_mmap,
-};
-
-static int vts_platform_new(struct snd_soc_pcm_runtime *runtime)
+static int vts_platform_new(struct snd_soc_component *component,
+	struct snd_soc_pcm_runtime *runtime)
 {
 	struct snd_soc_dai *dai = asoc_rtd_to_cpu(runtime, 0);
 	struct snd_soc_dai_driver *dai_drv = dai->driver;
@@ -378,14 +375,35 @@ static int vts_platform_new(struct snd_soc_pcm_runtime *runtime)
 	return 0;
 }
 
-static void vts_platform_free(struct snd_pcm *pcm)
+static int vts_dma_ioctl(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream,
+	unsigned int cmd, void *arg)
+{
+	int ret = 0;
+
+	ret = snd_pcm_lib_ioctl(substream, cmd, arg);
+
+	return ret;
+}
+
+static void vts_platform_free(struct snd_soc_component *component,
+	struct snd_pcm *pcm)
 {
 }
 
 static const struct snd_soc_component_driver vts_dma = {
-	.ops		= &vts_platform_ops,
-	.pcm_new	= vts_platform_new,
-	.pcm_free	= vts_platform_free,
+	.open		= vts_platform_open,
+	.close		= vts_platform_close,
+	.ioctl		= vts_dma_ioctl,
+	.hw_params	= vts_platform_hw_params,
+	.hw_free	= vts_platform_hw_free,
+	.prepare	= vts_platform_prepare,
+	.trigger	= vts_platform_trigger,
+	.pointer	= vts_platform_pointer,
+	.copy_user	= vts_platform_copy_user,
+	.mmap		= vts_platform_mmap,
+	.pcm_construct	= vts_platform_new,
+	.pcm_destruct	= vts_platform_free,
 };
 
 static struct snd_soc_dai_driver vts_dma_dai_drv = {

@@ -300,7 +300,8 @@ static void audio_buffdone(void *data)
 	}
 }
 
-static int dma_hw_params(struct snd_pcm_substream *substream,
+static int dma_hw_params(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream,
 	struct snd_pcm_hw_params *params)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -441,7 +442,8 @@ static int dma_hw_params(struct snd_pcm_substream *substream,
 	return 0;
 }
 
-static int dma_hw_free(struct snd_pcm_substream *substream)
+static int dma_hw_free(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct runtime_data *prtd = substream->runtime->private_data;
 
@@ -460,7 +462,8 @@ static int dma_hw_free(struct snd_pcm_substream *substream)
 	return 0;
 }
 
-static int dma_prepare(struct snd_pcm_substream *substream)
+static int dma_prepare(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct runtime_data *prtd = substream->runtime->private_data;
 	int ret = 0;
@@ -485,7 +488,8 @@ static int dma_prepare(struct snd_pcm_substream *substream)
 	return ret;
 }
 
-static int dma_trigger(struct snd_pcm_substream *substream, int cmd)
+static int dma_trigger(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream, int cmd)
 {
 	struct runtime_data *prtd = substream->runtime->private_data;
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
@@ -544,7 +548,8 @@ static int dma_trigger(struct snd_pcm_substream *substream, int cmd)
 	return ret;
 }
 
-static snd_pcm_uframes_t dma_pointer(struct snd_pcm_substream *substream)
+static snd_pcm_uframes_t dma_pointer(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct runtime_data *prtd = runtime->private_data;
@@ -570,7 +575,8 @@ static snd_pcm_uframes_t dma_pointer(struct snd_pcm_substream *substream)
 	return bytes_to_frames(substream->runtime, res);
 }
 
-static int dma_open(struct snd_pcm_substream *substream)
+static int dma_open(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct runtime_data *prtd;
@@ -597,7 +603,8 @@ static int dma_open(struct snd_pcm_substream *substream)
 	return 0;
 }
 
-static int dma_close(struct snd_pcm_substream *substream)
+static int dma_close(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct runtime_data *prtd = runtime->private_data;
@@ -667,7 +674,8 @@ static int dma_close(struct snd_pcm_substream *substream)
 	return 0;
 }
 
-static int dma_mmap(struct snd_pcm_substream *substream,
+static int dma_mmap(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream,
 	struct vm_area_struct *vma)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -688,18 +696,6 @@ static int dma_mmap(struct snd_pcm_substream *substream,
 				     runtime->dma_area, dma_pa,
 				     runtime->dma_bytes);
 }
-
-static struct snd_pcm_ops pcm_dma_ops = {
-	.open		= dma_open,
-	.close		= dma_close,
-	.ioctl		= snd_pcm_lib_ioctl,
-	.hw_params	= dma_hw_params,
-	.hw_free	= dma_hw_free,
-	.prepare	= dma_prepare,
-	.trigger	= dma_trigger,
-	.pointer	= dma_pointer,
-	.mmap		= dma_mmap,
-};
 
 /*
 static int preallocate_dma_buffer(struct snd_pcm *pcm, int stream)
@@ -724,7 +720,8 @@ static int preallocate_dma_buffer(struct snd_pcm *pcm, int stream)
 */
 
 
-static void dma_free_dma_buffers(struct snd_pcm *pcm)
+static void dma_free_dma_buffers(struct snd_soc_component *component,
+	struct snd_pcm *pcm)
 {
 	struct snd_pcm_substream *substream;
 	struct snd_dma_buffer *buf;
@@ -757,7 +754,8 @@ static u64 dma_mask = DMA_BIT_MASK(32);
 static u64 dma_mask = DMA_BIT_MASK(36);
 #endif
 
-static int dma_new(struct snd_soc_pcm_runtime *rtd)
+static int dma_new(struct snd_soc_component *component,
+	struct snd_soc_pcm_runtime *rtd)
 {
 	struct snd_card *card = rtd->card->snd_card;
 	int ret = 0;
@@ -831,13 +829,31 @@ static const struct snd_kcontrol_new dp_ado_controls[] = {
 			dp_ado_hw_params_get, dp_ado_hw_params_put),
 };
 
+static int dma_ioctl(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream,
+	unsigned int cmd, void *arg)
+{
+	int ret = 0;
+
+	ret = snd_pcm_lib_ioctl(substream, cmd, arg);
+
+	return ret;
+}
 
 static struct snd_soc_component_driver dp_dma_cmpnt_drv = {
 	.controls		= dp_ado_controls,
 	.num_controls		= ARRAY_SIZE(dp_ado_controls),
-	.ops			= &pcm_dma_ops,
-	.pcm_new		= dma_new,
-	.pcm_free		= dma_free_dma_buffers,
+	.open		= dma_open,
+	.close		= dma_close,
+	.ioctl		= dma_ioctl,
+	.hw_params	= dma_hw_params,
+	.hw_free	= dma_hw_free,
+	.prepare	= dma_prepare,
+	.trigger	= dma_trigger,
+	.pointer	= dma_pointer,
+	.mmap		= dma_mmap,
+	.pcm_construct		= dma_new,
+	.pcm_destruct		= dma_free_dma_buffers,
 };
 
 static struct snd_soc_dai_driver dp_dma_dai_drv = {

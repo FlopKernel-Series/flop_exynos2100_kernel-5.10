@@ -56,7 +56,6 @@ static int abox_ctl_get(struct snd_kcontrol *kcontrol,
 	struct device *dev = cmpnt->dev;
 	struct abox_ctl_eq_switch *params = (void *)kcontrol->private_value;
 	int i;
-	int ret = 0;
 
 	abox_dbg(dev, "%s: %s\n", __func__, kcontrol->id.name);
 
@@ -66,18 +65,15 @@ static int abox_ctl_get(struct snd_kcontrol *kcontrol,
 
 		reg = (unsigned int)(params->base + PARAM_OFFSET +
 				(i * sizeof(u32)));
-		ret = snd_soc_component_read(cmpnt, reg, &val);
-		if (ret < 0) {
-			abox_err(dev, "reading fail at 0x%08X\n", reg);
-			break;
-		}
+
+		val = snd_soc_component_read(cmpnt, reg);
 		ucontrol->value.integer.value[i] = val;
 		abox_dbg(dev, "%s[%d] = %u\n", kcontrol->id.name, i, val);
 	}
 	pm_runtime_mark_last_busy(dev);
 	pm_runtime_put_autosuspend(dev);
 
-	return ret;
+	return 0;
 }
 
 static int abox_ctl_put(struct snd_kcontrol *kcontrol,

@@ -672,7 +672,8 @@ static int abox_rdma_compr_set_hw_params(struct snd_compr_stream *stream)
 	return 0;
 }
 
-static int abox_rdma_compr_open(struct snd_compr_stream *stream)
+static int abox_rdma_compr_open(struct snd_soc_component *component,
+	struct snd_compr_stream *stream)
 {
 	struct snd_soc_pcm_runtime *rtd = stream->private_data;
 	struct abox_dma_data *dma_data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -708,7 +709,8 @@ static int abox_rdma_compr_open(struct snd_compr_stream *stream)
 	return 0;
 }
 
-static int abox_rdma_compr_free(struct snd_compr_stream *stream)
+static int abox_rdma_compr_free(struct snd_soc_component *component,
+	struct snd_compr_stream *stream)
 {
 	struct snd_soc_pcm_runtime *rtd = stream->private_data;
 	struct abox_dma_data *dma_data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -766,12 +768,14 @@ static int abox_rdma_compr_free(struct snd_compr_stream *stream)
 	return ret;
 }
 
-static int abox_rdma_compr_set_params(struct snd_compr_stream *stream,
-			    struct snd_compr_params *params)
+static int abox_rdma_compr_set_params(struct snd_soc_component *component,
+	struct snd_compr_stream *stream,
+	struct snd_compr_params *params)
 {
 	struct snd_compr_runtime *runtime = stream->runtime;
 	struct snd_soc_pcm_runtime *rtd = stream->private_data;
-	struct abox_dma_data *dma_data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
+	struct abox_dma_data *dma_data =
+			snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
 	struct device *dev = dma_data->dev;
 	struct abox_compr_data *data = &dma_data->compr_data;
 	int ret = 0;
@@ -822,8 +826,9 @@ static int abox_rdma_compr_set_params(struct snd_compr_stream *stream,
 	return 0;
 }
 
-static int abox_rdma_compr_set_metadata(struct snd_compr_stream *stream,
-			      struct snd_compr_metadata *metadata)
+static int abox_rdma_compr_set_metadata(struct snd_soc_component *component,
+		struct snd_compr_stream *stream,
+		struct snd_compr_metadata *metadata)
 {
 	struct snd_soc_pcm_runtime *rtd = stream->private_data;
 	struct abox_dma_data *dma_data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -841,7 +846,8 @@ static int abox_rdma_compr_set_metadata(struct snd_compr_stream *stream,
 	return 0;
 }
 
-static int abox_rdma_compr_trigger(struct snd_compr_stream *stream, int cmd)
+static int abox_rdma_compr_trigger(struct snd_soc_component *component,
+		struct snd_compr_stream *stream, int cmd)
 {
 	struct snd_soc_pcm_runtime *rtd = stream->private_data;
 	struct abox_dma_data *dma_data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -940,8 +946,9 @@ static int abox_rdma_compr_trigger(struct snd_compr_stream *stream, int cmd)
 	return 0;
 }
 
-static int abox_rdma_compr_pointer(struct snd_compr_stream *stream,
-			 struct snd_compr_tstamp *tstamp)
+static int abox_rdma_compr_pointer(struct snd_soc_component *component,
+		struct snd_compr_stream *stream,
+		struct snd_compr_tstamp *tstamp)
 {
 	struct snd_soc_pcm_runtime *rtd = stream->private_data;
 	struct abox_dma_data *dma_data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -975,7 +982,8 @@ static int abox_rdma_compr_pointer(struct snd_compr_stream *stream,
 	return 0;
 }
 
-static int abox_rdma_compr_mmap(struct snd_compr_stream *stream,
+static int abox_rdma_compr_mmap(struct snd_soc_component *component,
+		struct snd_compr_stream *stream,
 		struct vm_area_struct *vma)
 {
 	struct snd_soc_pcm_runtime *rtd = stream->private_data;
@@ -991,7 +999,8 @@ static int abox_rdma_compr_mmap(struct snd_compr_stream *stream,
 			runtime->buffer_size);
 }
 
-static int abox_rdma_compr_ack(struct snd_compr_stream *stream, size_t bytes)
+static int abox_rdma_compr_ack(struct snd_soc_component *component,
+	struct snd_compr_stream *stream, size_t bytes)
 {
 	struct snd_soc_pcm_runtime *rtd = stream->private_data;
 	struct abox_dma_data *dma_data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -1010,8 +1019,9 @@ static int abox_rdma_compr_ack(struct snd_compr_stream *stream, size_t bytes)
 }
 
 #ifdef COMPR_USE_COPY
-static int abox_compr_write_data(struct snd_compr_stream *stream,
-	       const char __user *buf, size_t count)
+static int abox_compr_write_data(struct snd_soc_component *component,
+		struct snd_compr_stream *stream,
+		const char __user *buf, size_t count)
 {
 	void *dstn;
 	size_t copy;
@@ -1036,12 +1046,13 @@ static int abox_compr_write_data(struct snd_compr_stream *stream,
 		if (copy_from_user(runtime->buffer, buf + copy, count - copy))
 			return -EFAULT;
 	}
-	abox_rdma_compr_ack(stream, count);
+	abox_rdma_compr_ack(component, stream, count);
 
 	return count;
 }
 
-static int abox_rdma_compr_copy(struct snd_compr_stream *stream,
+static int abox_rdma_compr_copy(struct snd_soc_component *component,
+		struct snd_compr_stream *stream,
 		char __user *buf, size_t count)
 {
 	struct snd_soc_pcm_runtime *rtd = stream->private_data;
@@ -1050,11 +1061,12 @@ static int abox_rdma_compr_copy(struct snd_compr_stream *stream,
 
 	abox_dbg(dev, "%s\n", __func__);
 
-	return abox_compr_write_data(stream, buf, count);
+	return abox_compr_write_data(component, stream, buf, count);
 }
 #endif
 
-static int abox_rdma_compr_get_caps(struct snd_compr_stream *stream,
+static int abox_rdma_compr_get_caps(struct snd_soc_component *component,
+		struct snd_compr_stream *stream,
 		struct snd_compr_caps *caps)
 {
 	struct snd_soc_pcm_runtime *rtd = stream->private_data;
@@ -1068,7 +1080,8 @@ static int abox_rdma_compr_get_caps(struct snd_compr_stream *stream,
 	return 0;
 }
 
-static int abox_rdma_compr_get_codec_caps(struct snd_compr_stream *stream,
+static int abox_rdma_compr_get_codec_caps(struct snd_soc_component *component,
+		struct snd_compr_stream *stream,
 		struct snd_compr_codec_caps *codec)
 {
 	struct snd_soc_pcm_runtime *rtd = stream->private_data;
@@ -1080,7 +1093,7 @@ static int abox_rdma_compr_get_codec_caps(struct snd_compr_stream *stream,
 	return 0;
 }
 
-static struct snd_compr_ops abox_rdma_compr_ops = {
+static struct snd_compress_ops abox_rdma_compr_ops = {
 	.open		= abox_rdma_compr_open,
 	.free		= abox_rdma_compr_free,
 	.set_params	= abox_rdma_compr_set_params,
@@ -1387,7 +1400,8 @@ static int abox_rdma_backend(struct snd_pcm_substream *substream)
 	return (asoc_rtd_to_cpu(rtd, 0)->id >= ABOX_RDMA0_BE);
 }
 
-static int abox_rdma_hw_params(struct snd_pcm_substream *substream,
+static int abox_rdma_hw_params(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream,
 	struct snd_pcm_hw_params *params)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -1528,7 +1542,8 @@ static int abox_rdma_hw_params(struct snd_pcm_substream *substream,
 	return 0;
 }
 
-static int abox_rdma_hw_free(struct snd_pcm_substream *substream)
+static int abox_rdma_hw_free(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
@@ -1560,7 +1575,8 @@ static int abox_rdma_hw_free(struct snd_pcm_substream *substream)
 	return 0;
 }
 
-static int abox_rdma_prepare(struct snd_pcm_substream *substream)
+static int abox_rdma_prepare(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -1613,7 +1629,8 @@ static int abox_rdma_trigger_ipc(struct abox_dma_data *data, bool atomic,
 	return abox_rdma_request_ipc(data, &msg, atomic, 0);
 }
 
-static int abox_rdma_trigger(struct snd_pcm_substream *substream, int cmd)
+static int abox_rdma_trigger(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream, int cmd)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -1647,11 +1664,14 @@ static int abox_rdma_trigger(struct snd_pcm_substream *substream, int cmd)
 	return ret;
 }
 
-static snd_pcm_uframes_t abox_rdma_pointer(struct snd_pcm_substream *substream)
+static snd_pcm_uframes_t abox_rdma_pointer(
+	struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
-	struct abox_dma_data *data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
+	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
+	struct abox_dma_data *data = snd_soc_dai_get_drvdata(cpu_dai);
 	struct device *dev = data->dev;
 	int id = data->id;
 	ssize_t pointer;
@@ -1699,10 +1719,13 @@ static snd_pcm_uframes_t abox_rdma_pointer(struct snd_pcm_substream *substream)
 	return bytes_to_frames(runtime, pointer);
 }
 
-static int abox_rdma_open(struct snd_pcm_substream *substream)
+static int abox_rdma_open(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
-	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
-	struct abox_dma_data *data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
+	struct snd_soc_pcm_runtime *rtd =
+			asoc_substream_to_rtd(substream);
+	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
+	struct abox_dma_data *data = snd_soc_dai_get_drvdata(cpu_dai);
 	struct device *dev = data->dev;
 	struct abox_data *abox_data = data->abox_data;
 	int id = data->id;
@@ -1711,7 +1734,8 @@ static int abox_rdma_open(struct snd_pcm_substream *substream)
 	ABOX_IPC_MSG msg;
 	struct IPC_PCMTASK_MSG *pcmtask_msg = &msg.msg.pcmtask;
 
-	if (abox_rdma_backend(substream) && !abox_dma_can_open(substream)) {
+	if (abox_rdma_backend(substream) &&
+			!abox_dma_can_open(substream)) {
 		abox_info(dev, "%s skip\n", __func__);
 		return 0;
 	}
@@ -1753,7 +1777,8 @@ static int abox_rdma_open(struct snd_pcm_substream *substream)
 	return ret;
 }
 
-static int abox_rdma_close(struct snd_pcm_substream *substream)
+static int abox_rdma_close(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -1795,7 +1820,8 @@ static int abox_rdma_close(struct snd_pcm_substream *substream)
 	return ret;
 }
 
-static int abox_rdma_mmap(struct snd_pcm_substream *substream,
+static int abox_rdma_mmap(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream,
 		struct vm_area_struct *vma)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -1821,8 +1847,10 @@ static int abox_rdma_mmap(struct snd_pcm_substream *substream,
 				runtime->dma_bytes);
 }
 
-static int abox_rdma_copy_user(struct snd_pcm_substream *substream, int channel,
-		unsigned long pos, void __user *buf, unsigned long bytes)
+static int abox_rdma_copy_user(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream,
+		int channel, unsigned long pos,
+		void __user *buf, unsigned long bytes)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
@@ -1854,18 +1882,6 @@ static int abox_rdma_copy_user(struct snd_pcm_substream *substream, int channel,
 
 	return abox_rdma_request_ipc(data, &msg, 1, 0);
 }
-
-static struct snd_pcm_ops abox_rdma_ops = {
-	.open		= abox_rdma_open,
-	.close		= abox_rdma_close,
-	.hw_params	= abox_rdma_hw_params,
-	.hw_free	= abox_rdma_hw_free,
-	.prepare	= abox_rdma_prepare,
-	.trigger	= abox_rdma_trigger,
-	.pointer	= abox_rdma_pointer,
-	.copy_user	= abox_rdma_copy_user,
-	.mmap		= abox_rdma_mmap,
-};
 
 static int abox_rdma_fio_ioctl(struct snd_hwdep *hw, struct file *file,
 		unsigned int cmd, unsigned long _arg);
@@ -1904,7 +1920,8 @@ static int abox_pcm_add_hwdep_dev(struct snd_soc_pcm_runtime *runtime,
 	return 0;
 }
 
-static int abox_rdma_pcm_new(struct snd_soc_pcm_runtime *runtime)
+static int abox_rdma_pcm_new(struct snd_soc_component *component,
+	struct snd_soc_pcm_runtime *runtime)
 {
 	struct snd_soc_dai *dai = asoc_rtd_to_cpu(runtime, 0);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(dai);
@@ -1958,7 +1975,8 @@ static int abox_rdma_pcm_new(struct snd_soc_pcm_runtime *runtime)
 	return ret;
 }
 
-static void abox_rdma_pcm_free(struct snd_pcm *pcm)
+static void abox_rdma_pcm_free(struct snd_soc_component *component,
+	struct snd_pcm *pcm)
 {
 	struct snd_soc_pcm_runtime *runtime = pcm->private_data;
 	struct snd_soc_dai *dai = asoc_rtd_to_cpu(runtime, 0);
@@ -2244,10 +2262,18 @@ static const struct snd_soc_component_driver abox_rdma_compr = {
 	.remove		= abox_rdma_remove,
 	.read		= abox_rdma_read,
 	.write		= abox_rdma_write,
-	.pcm_new	= abox_rdma_pcm_new,
-	.pcm_free	= abox_rdma_pcm_free,
-	.ops		= &abox_rdma_ops,
-	.compr_ops	= &abox_rdma_compr_ops,
+	.pcm_construct	= abox_rdma_pcm_new,
+	.pcm_destruct	= abox_rdma_pcm_free,
+	.open		= abox_rdma_open,
+	.close		= abox_rdma_close,
+	.hw_params	= abox_rdma_hw_params,
+	.hw_free	= abox_rdma_hw_free,
+	.prepare	= abox_rdma_prepare,
+	.trigger	= abox_rdma_trigger,
+	.pointer	= abox_rdma_pointer,
+	.copy_user	= abox_rdma_copy_user,
+	.mmap		= abox_rdma_mmap,
+	.compress_ops	= &abox_rdma_compr_ops,
 };
 
 static const struct snd_soc_component_driver abox_rdma = {
@@ -2257,10 +2283,18 @@ static const struct snd_soc_component_driver abox_rdma = {
 	.remove		= abox_rdma_remove,
 	.read		= abox_rdma_read,
 	.write		= abox_rdma_write,
-	.pcm_new	= abox_rdma_pcm_new,
-	.pcm_free	= abox_rdma_pcm_free,
-	.ops		= &abox_rdma_ops,
-	.compr_ops	= &abox_rdma_compr_ops,
+	.pcm_construct	= abox_rdma_pcm_new,
+	.pcm_destruct	= abox_rdma_pcm_free,
+	.open		= abox_rdma_open,
+	.close		= abox_rdma_close,
+	.hw_params	= abox_rdma_hw_params,
+	.hw_free	= abox_rdma_hw_free,
+	.prepare	= abox_rdma_prepare,
+	.trigger	= abox_rdma_trigger,
+	.pointer	= abox_rdma_pointer,
+	.copy_user	= abox_rdma_copy_user,
+	.mmap		= abox_rdma_mmap,
+	.compress_ops	= &abox_rdma_compr_ops,
 };
 
 static int abox_rdma_mute_stream(struct snd_soc_dai *dai, int mute, int stream)

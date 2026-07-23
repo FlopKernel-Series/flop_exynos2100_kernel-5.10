@@ -113,7 +113,8 @@ int abox_vdma_period_elapsed(struct abox_vdma_info *info,
 	return 0;
 }
 
-static int abox_vdma_open(struct snd_pcm_substream *substream)
+static int abox_vdma_open(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *soc_rtd = asoc_substream_to_rtd(substream);
 	int id = soc_rtd->dai_link->id;
@@ -136,7 +137,8 @@ static int abox_vdma_open(struct snd_pcm_substream *substream)
 	return abox_vdma_request_ipc(&msg, 0, 0);
 }
 
-static int abox_vdma_close(struct snd_pcm_substream *substream)
+static int abox_vdma_close(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *soc_rtd = asoc_substream_to_rtd(substream);
 	int id = soc_rtd->dai_link->id;
@@ -156,7 +158,8 @@ static int abox_vdma_close(struct snd_pcm_substream *substream)
 	return abox_vdma_request_ipc(&msg, 0, 1);
 }
 
-static int abox_vdma_hw_params(struct snd_pcm_substream *substream,
+static int abox_vdma_hw_params(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream,
 		struct snd_pcm_hw_params *params)
 {
 	struct snd_soc_pcm_runtime *soc_rtd = asoc_substream_to_rtd(substream);
@@ -210,7 +213,8 @@ static int abox_vdma_hw_params(struct snd_pcm_substream *substream,
 	return ret;
 }
 
-static int abox_vdma_hw_free(struct snd_pcm_substream *substream)
+static int abox_vdma_hw_free(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *soc_rtd = asoc_substream_to_rtd(substream);
 	int id = soc_rtd->dai_link->id;
@@ -229,7 +233,8 @@ static int abox_vdma_hw_free(struct snd_pcm_substream *substream)
 	return snd_pcm_lib_free_pages(substream);
 }
 
-static int abox_vdma_prepare(struct snd_pcm_substream *substream)
+static int abox_vdma_prepare(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *soc_rtd = asoc_substream_to_rtd(substream);
 	int id = soc_rtd->dai_link->id;
@@ -250,7 +255,8 @@ static int abox_vdma_prepare(struct snd_pcm_substream *substream)
 	return abox_vdma_request_ipc(&msg, 0, 0);
 }
 
-static int abox_vdma_trigger(struct snd_pcm_substream *substream, int cmd)
+static int abox_vdma_trigger(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream, int cmd)
 {
 	struct snd_soc_pcm_runtime *soc_rtd = asoc_substream_to_rtd(substream);
 	int id = soc_rtd->dai_link->id;
@@ -288,7 +294,8 @@ static int abox_vdma_trigger(struct snd_pcm_substream *substream, int cmd)
 	return ret;
 }
 
-static snd_pcm_uframes_t abox_vdma_pointer(struct snd_pcm_substream *substream)
+static snd_pcm_uframes_t abox_vdma_pointer(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *soc_rtd = asoc_substream_to_rtd(substream);
 	int id = soc_rtd->dai_link->id;
@@ -310,7 +317,8 @@ static snd_pcm_uframes_t abox_vdma_pointer(struct snd_pcm_substream *substream)
 	return bytes_to_frames(substream->runtime, pointer);
 }
 
-static int abox_vdma_mmap(struct snd_pcm_substream *substream,
+static int abox_vdma_mmap(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream,
 		struct vm_area_struct *vma)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -355,7 +363,8 @@ static int abox_vdma_copy_user_dma_area(struct snd_pcm_substream *substream,
 	return 0;
 }
 
-static int abox_vdma_copy_user(struct snd_pcm_substream *substream, int channel,
+static int abox_vdma_copy_user(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream, int channel,
 		unsigned long pos, void __user *buf, unsigned long bytes)
 {
 	struct snd_pcm_runtime *pcm_rtd = substream->runtime;
@@ -385,18 +394,6 @@ static int abox_vdma_copy_user(struct snd_pcm_substream *substream, int channel,
 
 	return abox_vdma_request_ipc(&msg, 1, 0);
 }
-
-static struct snd_pcm_ops abox_vdma_ops = {
-	.open		= abox_vdma_open,
-	.close		= abox_vdma_close,
-	.hw_params	= abox_vdma_hw_params,
-	.hw_free	= abox_vdma_hw_free,
-	.prepare	= abox_vdma_prepare,
-	.trigger	= abox_vdma_trigger,
-	.pointer	= abox_vdma_pointer,
-	.copy_user	= abox_vdma_copy_user,
-	.mmap		= abox_vdma_mmap,
-};
 
 static int abox_vdma_probe(struct snd_soc_component *component)
 {
@@ -451,7 +448,8 @@ static int abox_vdma_alloc_dma_buf(struct snd_soc_pcm_runtime *soc_rtd,
 			&rtd->buffer);
 }
 
-static int abox_vdma_pcm_new(struct snd_soc_pcm_runtime *soc_rtd)
+static int abox_vdma_pcm_new(struct snd_soc_component *component,
+	struct snd_soc_pcm_runtime *soc_rtd)
 {
 	int id = soc_rtd->dai_link->id;
 	struct abox_vdma_info *info = abox_vdma_get_info(id);
@@ -503,7 +501,8 @@ static int abox_vdma_pcm_new(struct snd_soc_pcm_runtime *soc_rtd)
 	return 0;
 }
 
-static void abox_vdma_pcm_free(struct snd_pcm *pcm)
+static void abox_vdma_pcm_free(struct snd_soc_component *component,
+	struct snd_pcm *pcm)
 {
 	struct snd_soc_pcm_runtime *soc_rtd = pcm->private_data;
 	int id = soc_rtd->dai_link->id;
@@ -539,9 +538,17 @@ static void abox_vdma_pcm_free(struct snd_pcm *pcm)
 
 static const struct snd_soc_component_driver abox_vdma_component = {
 	.probe		= abox_vdma_probe,
-	.ops		= &abox_vdma_ops,
-	.pcm_new	= abox_vdma_pcm_new,
-	.pcm_free	= abox_vdma_pcm_free,
+	.open		= abox_vdma_open,
+	.close		= abox_vdma_close,
+	.hw_params	= abox_vdma_hw_params,
+	.hw_free	= abox_vdma_hw_free,
+	.prepare	= abox_vdma_prepare,
+	.trigger	= abox_vdma_trigger,
+	.pointer	= abox_vdma_pointer,
+	.copy_user	= abox_vdma_copy_user,
+	.mmap		= abox_vdma_mmap,
+	.pcm_construct	= abox_vdma_pcm_new,
+	.pcm_destruct	= abox_vdma_pcm_free,
 };
 
 static irqreturn_t abox_vdma_ipc_handler(int ipc_id, void *dev_id,

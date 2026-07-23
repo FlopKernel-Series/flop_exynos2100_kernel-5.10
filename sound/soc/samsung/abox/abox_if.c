@@ -194,7 +194,7 @@ static int abox_dsif_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 
 	pm_runtime_get_sync(dev);
 
-	snd_soc_component_read(cmpnt, DSIF_REG_CTRL, &ctrl);
+	ctrl = snd_soc_component_read(cmpnt, DSIF_REG_CTRL);
 
 	switch (fmt & SND_SOC_DAIFMT_FORMAT_MASK) {
 	case SND_SOC_DAIFMT_PDM:
@@ -312,8 +312,8 @@ static int abox_uaif_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 
 	pm_runtime_get_sync(dev);
 
-	snd_soc_component_read(cmpnt, UAIF_REG_CTRL0, &ctrl0);
-	snd_soc_component_read(cmpnt, UAIF_REG_CTRL1, &ctrl1);
+	ctrl0 = snd_soc_component_read(cmpnt, UAIF_REG_CTRL0);
+	ctrl1 = snd_soc_component_read(cmpnt, UAIF_REG_CTRL1);
 
 	switch (fmt & SND_SOC_DAIFMT_FORMAT_MASK) {
 	case SND_SOC_DAIFMT_I2S:
@@ -460,9 +460,7 @@ static int abox_uaif_hw_params(struct snd_pcm_substream *substream,
 	abox_info(dev, "rate=%u, width=%u, channel=%u, bclk=%lu\n",
 			rate, width, channels, clk_get_rate(data->clk_bclk));
 
-	ret = snd_soc_component_read(cmpnt, UAIF_REG_CTRL1, &ctrl1);
-	if (ret < 0)
-		abox_err(dev, "sfr access failed: %d\n", ret);
+	ctrl1 = snd_soc_component_read(cmpnt, UAIF_REG_CTRL1);
 
 	switch (params_format(hw_params)) {
 	case SNDRV_PCM_FORMAT_S16:
@@ -608,14 +606,9 @@ static struct snd_soc_dai_driver abox_uaif_dai_drv = {
 static unsigned int abox_uaif_read_format(struct abox_if_data *data)
 {
 	struct snd_soc_component *cmpnt = data->cmpnt;
-	struct device *dev = cmpnt->dev;
 	unsigned int val = 0;
-	int ret;
 
-	ret = snd_soc_component_read(cmpnt, UAIF_REG_CTRL1, &val);
-	if (ret < 0)
-		abox_err(dev, "sfr access failed: %d\n", ret);
-
+	val = snd_soc_component_read(cmpnt, UAIF_REG_CTRL1);
 	val = (val & ABOX_FORMAT_MASK) >> ABOX_FORMAT_L;
 
 	return val;
@@ -908,17 +901,8 @@ static unsigned int abox_if_read(struct snd_soc_component *cmpnt,
 {
 	struct abox_if_data *data = snd_soc_component_get_drvdata(cmpnt);
 	struct abox_data *abox_data = data->abox_data;
-	unsigned int val;
-	int ret;
 
-	ret = snd_soc_component_read(abox_data->cmpnt, data->base + reg, &val);
-	if (ret < 0) {
-		abox_err(cmpnt->dev, "invalid register:%#x\n", reg);
-		dump_stack();
-		return ret;
-	}
-
-	return val;
+	return snd_soc_component_read(abox_data->cmpnt, data->base + reg);
 }
 
 static int abox_if_write(struct snd_soc_component *cmpnt,

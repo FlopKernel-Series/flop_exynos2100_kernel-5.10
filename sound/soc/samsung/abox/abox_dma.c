@@ -86,7 +86,7 @@ bool abox_dma_is_sync_mode(struct abox_dma_data *data)
 		return false;
 
 	data = dev_get_drvdata(abox_data->dev_rdma[id]);
-	snd_soc_component_read(data->cmpnt, DMA_REG_CTRL0, &val);
+	val = snd_soc_component_read(data->cmpnt, DMA_REG_CTRL0);
 
 	return ((val & ABOX_DMA_SYNC_MODE_MASK) >> ABOX_DMA_SYNC_MODE_L);
 }
@@ -184,14 +184,11 @@ int abox_dma_mixer_control_get(struct snd_kcontrol *kcontrol,
 	int sign_bit = mc->sign_bit;
 	unsigned int mask = (1 << fls(max)) - 1;
 	int val;
-	int ret;
 
 	if (sign_bit)
 		mask = (unsigned int)(BIT(sign_bit + 1) - 1);
 
-	ret = snd_soc_component_read(cmpnt, reg, &val);
-	if (ret < 0)
-		return ret;
+	val = snd_soc_component_read(cmpnt, reg);
 
 	val >>= shift;
 	val &= mask;
@@ -237,7 +234,7 @@ static int abox_dma_progress(struct snd_soc_component *cmpnt)
 {
 	unsigned int val = 0;
 
-	snd_soc_component_read(cmpnt, DMA_REG_STATUS, &val);
+	val = snd_soc_component_read(cmpnt, DMA_REG_STATUS);
 
 	return !!(val & ABOX_DMA_PROGRESS_MASK);
 }
@@ -295,16 +292,12 @@ static irqreturn_t abox_dma_err(int irq, void *dev_id)
 	struct abox_dma_data *data = dev_get_drvdata(dev);
 	struct snd_soc_component *cmpnt = data->cmpnt;
 	unsigned int reg, val;
-	int ret;
 
 	abox_dbg(dev, "%s(%d)\n", __func__, irq);
 
 	abox_err(dev, "Error\n");
 	for (reg = DMA_REG_CTRL0; reg <= DMA_REG_MAX; reg++) {
-		ret = snd_soc_component_read(cmpnt, reg, &val);
-		if (ret < 0)
-			continue;
-
+		val = snd_soc_component_read(cmpnt, reg);
 		abox_err(dev, "%08x: %08x\n", reg, val);
 	}
 
@@ -317,7 +310,8 @@ static const irq_handler_t abox_dma_irq_handlers[DMA_IRQ_COUNT] = {
 	abox_dma_err,
 };
 
-static int abox_dma_hw_params(struct snd_pcm_substream *substream,
+static int abox_dma_hw_params(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream,
 	struct snd_pcm_hw_params *params)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -422,7 +416,8 @@ static int abox_dma_hw_params(struct snd_pcm_substream *substream,
 	return 0;
 }
 
-static int abox_dma_hw_free(struct snd_pcm_substream *substream)
+static int abox_dma_hw_free(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -438,7 +433,8 @@ static int abox_dma_hw_free(struct snd_pcm_substream *substream)
 	return snd_pcm_lib_free_pages(substream);
 }
 
-static int abox_dma_prepare(struct snd_pcm_substream *substream)
+static int abox_dma_prepare(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -454,7 +450,8 @@ static int abox_dma_prepare(struct snd_pcm_substream *substream)
 	return 0;
 }
 
-static int abox_dma_trigger(struct snd_pcm_substream *substream, int cmd)
+static int abox_dma_trigger(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream, int cmd)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -471,10 +468,7 @@ static int abox_dma_trigger(struct snd_pcm_substream *substream, int cmd)
 		abox_dma_barrier(dev, data, 0);
 		reg = DMA_REG_CTRL;
 		mask = ABOX_DMA_ENABLE_MASK;
-		ret = snd_soc_component_read(cmpnt, reg, &val);
-		if (ret < 0)
-			break;
-
+		val = snd_soc_component_read(cmpnt, reg);
 		val = (val & ~mask) | ((1 << ABOX_DMA_ENABLE_L) & mask);
 		ret = snd_soc_component_write(cmpnt, reg, val);
 		break;
@@ -485,10 +479,7 @@ static int abox_dma_trigger(struct snd_pcm_substream *substream, int cmd)
 		abox_dma_barrier(dev, data, 1);
 		reg = DMA_REG_CTRL;
 		mask = ABOX_DMA_FUNC_MASK;
-		ret = snd_soc_component_read(cmpnt, reg, &val);
-		if (ret < 0)
-			break;
-
+		val = snd_soc_component_read(cmpnt, reg);
 		/* normal mode */
 		val = (val & ~mask) | ((0 << ABOX_DMA_FUNC_L) & mask);
 		ret = snd_soc_component_write(cmpnt, reg, val);
@@ -498,10 +489,7 @@ static int abox_dma_trigger(struct snd_pcm_substream *substream, int cmd)
 		abox_dma_barrier(dev, data, 1);
 		reg = DMA_REG_CTRL;
 		mask = ABOX_DMA_ENABLE_MASK;
-		ret = snd_soc_component_read(cmpnt, reg, &val);
-		if (ret < 0)
-			break;
-
+		val = snd_soc_component_read(cmpnt, reg);
 		val = (val & ~mask) | ((0 << ABOX_DMA_ENABLE_L) & mask);
 		ret = snd_soc_component_write(cmpnt, reg, val);
 		break;
@@ -512,10 +500,7 @@ static int abox_dma_trigger(struct snd_pcm_substream *substream, int cmd)
 		abox_dma_barrier(dev, data, 1);
 		reg = DMA_REG_CTRL;
 		mask = ABOX_DMA_FUNC_MASK;
-		ret = snd_soc_component_read(cmpnt, reg, &val);
-		if (ret < 0)
-			break;
-
+		val = snd_soc_component_read(cmpnt, reg);
 		/* pending mode */
 		val = (val & ~mask) | ((1 << ABOX_DMA_FUNC_L) & mask);
 		ret = snd_soc_component_write(cmpnt, reg, val);
@@ -536,10 +521,10 @@ static size_t abox_dma_read_pointer(struct abox_dma_data *data)
 	size_t offset, count, period_bytes;
 	ssize_t buffer_bytes;
 
-	snd_soc_component_read(cmpnt, DMA_REG_STATUS, &status);
-	snd_soc_component_read(cmpnt, DMA_REG_BUF_STR, &buf_str);
-	snd_soc_component_read(cmpnt, DMA_REG_BUF_END, &buf_end);
-	snd_soc_component_read(cmpnt, DMA_REG_BUF_OFFSET, &buf_offset);
+	status = snd_soc_component_read(cmpnt, DMA_REG_STATUS);
+	buf_str = snd_soc_component_read(cmpnt, DMA_REG_BUF_STR);
+	buf_end = snd_soc_component_read(cmpnt, DMA_REG_BUF_END);
+	buf_offset = snd_soc_component_read(cmpnt, DMA_REG_BUF_OFFSET);
 
 	buffer_bytes = buf_end - buf_str;
 	period_bytes = buf_offset;
@@ -565,7 +550,8 @@ static size_t abox_dma_read_pointer(struct abox_dma_data *data)
 	return offset + count;
 }
 
-static snd_pcm_uframes_t abox_dma_pointer(struct snd_pcm_substream *substream)
+static snd_pcm_uframes_t abox_dma_pointer(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
@@ -583,7 +569,8 @@ static snd_pcm_uframes_t abox_dma_pointer(struct snd_pcm_substream *substream)
 	return bytes_to_frames(runtime, (ssize_t)pointer);
 }
 
-static int abox_dma_open(struct snd_pcm_substream *substream)
+static int abox_dma_open(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -601,7 +588,8 @@ static int abox_dma_open(struct snd_pcm_substream *substream)
 	return 0;
 }
 
-static int abox_dma_close(struct snd_pcm_substream *substream)
+static int abox_dma_close(struct snd_soc_component *component,
+	struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(asoc_rtd_to_cpu(rtd, 0));
@@ -614,7 +602,8 @@ static int abox_dma_close(struct snd_pcm_substream *substream)
 	return 0;
 }
 
-static int abox_dma_mmap(struct snd_pcm_substream *substream,
+static int abox_dma_mmap(struct snd_soc_component *component,
+		struct snd_pcm_substream *substream,
 		struct vm_area_struct *vma)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -628,18 +617,8 @@ static int abox_dma_mmap(struct snd_pcm_substream *substream,
 			runtime->dma_bytes);
 }
 
-const struct snd_pcm_ops abox_dma_ops = {
-	.open		= abox_dma_open,
-	.close		= abox_dma_close,
-	.hw_params	= abox_dma_hw_params,
-	.hw_free	= abox_dma_hw_free,
-	.prepare	= abox_dma_prepare,
-	.trigger	= abox_dma_trigger,
-	.pointer	= abox_dma_pointer,
-	.mmap		= abox_dma_mmap,
-};
-
-static int abox_dma_pcm_new(struct snd_soc_pcm_runtime *runtime)
+static int abox_dma_pcm_new(struct snd_soc_component *component,
+	struct snd_soc_pcm_runtime *runtime)
 {
 	struct snd_pcm *pcm = runtime->pcm;
 	struct snd_pcm_substream *substream =
@@ -671,7 +650,8 @@ static int abox_dma_pcm_new(struct snd_soc_pcm_runtime *runtime)
 	return ret;
 }
 
-static void abox_dma_pcm_free(struct snd_pcm *pcm)
+static void abox_dma_pcm_free(struct snd_soc_component *component,
+	struct snd_pcm *pcm)
 {
 	struct snd_soc_pcm_runtime *runtime = pcm->private_data;
 	struct snd_soc_dai *dai = asoc_rtd_to_cpu(runtime, 0);
@@ -716,7 +696,7 @@ static unsigned int abox_dma_read(struct snd_soc_component *cmpnt,
 		dump_stack();
 	}
 
-	snd_soc_component_read(abox_data->cmpnt, base + reg, &val);
+	val = snd_soc_component_read(abox_data->cmpnt, base + reg);
 
 	return val;
 }
@@ -743,9 +723,16 @@ static int abox_dma_write(struct snd_soc_component *cmpnt,
 const struct snd_soc_component_driver abox_dma = {
 	.probe			= abox_dma_probe,
 	.remove			= abox_dma_remove,
-	.pcm_new		= abox_dma_pcm_new,
-	.pcm_free		= abox_dma_pcm_free,
-	.ops			= &abox_dma_ops,
+	.pcm_construct		= abox_dma_pcm_new,
+	.pcm_destruct		= abox_dma_pcm_free,
+	.open		= abox_dma_open,
+	.close		= abox_dma_close,
+	.hw_params	= abox_dma_hw_params,
+	.hw_free	= abox_dma_hw_free,
+	.prepare	= abox_dma_prepare,
+	.trigger	= abox_dma_trigger,
+	.pointer	= abox_dma_pointer,
+	.mmap		= abox_dma_mmap,
 };
 
 int abox_dma_set_dst_bit_width(struct device *dev, int width)
@@ -770,14 +757,12 @@ int abox_dma_get_dst_bit_width(struct device *dev)
 	struct abox_dma_data *data = dev_get_drvdata(dev);
 	struct snd_soc_component *cmpnt = data->cmpnt;
 	unsigned int reg, val;
-	int width, ret;
+	int width;
 
 	abox_dbg(dev, "%s\n", __func__);
 
 	reg = DMA_REG_BIT_CTRL;
-	ret = snd_soc_component_read(cmpnt, reg, &val);
-	if (ret < 0)
-		return ret;
+	val = snd_soc_component_read(cmpnt, reg);
 	val &= ABOX_DMA_DST_BIT_WIDTH_MASK;
 	val >>= ABOX_DMA_DST_BIT_WIDTH_L;
 	width = (val + 1) * 8;
@@ -1067,7 +1052,7 @@ int abox_dma_func_put(struct snd_kcontrol *kcontrol,
 		unsigned int change = 1, rate;
 		unsigned long wait_ms;
 
-		snd_soc_component_read(cmpnt, DMA_REG_VOL_CHANGE, &change);
+		change = snd_soc_component_read(cmpnt, DMA_REG_VOL_CHANGE);
 		rate = params_rate(&data->hw_params);
 		wait_ms = DIV_ROUND_UP(MSEC_PER_SEC * VOL_MAX, change);
 		wait_ms = DIV_ROUND_UP(wait_ms, rate);
@@ -1346,7 +1331,7 @@ static bool abox_dma_dump_started(struct abox_dma_data *data)
 {
 	unsigned int val = 0;
 
-	snd_soc_component_read(data->cmpnt, DMA_REG_CTRL, &val);
+	val = snd_soc_component_read(data->cmpnt, DMA_REG_CTRL);
 
 	return (val & ABOX_DMA_ENABLE_MASK);
 }
@@ -1585,7 +1570,8 @@ static const struct file_operations abox_dma_dump_fops = {
 	.owner = THIS_MODULE,
 };
 
-static int abox_dma_dump_pcm_new(struct snd_soc_pcm_runtime *runtime)
+static int abox_dma_dump_pcm_new(struct snd_soc_component *component,
+	struct snd_soc_pcm_runtime *runtime)
 {
 	struct snd_soc_dai *dai = asoc_rtd_to_cpu(runtime, 0);
 	struct abox_dma_data *data = snd_soc_dai_get_drvdata(dai);
@@ -1598,10 +1584,11 @@ static int abox_dma_dump_pcm_new(struct snd_soc_pcm_runtime *runtime)
 	data->dump->file = abox_dump_register_file(data->dai_drv->name, data,
 			&abox_dma_dump_fops);
 	init_waitqueue_head(&data->dump->waitqueue);
-	return abox_dma_pcm_new(runtime);
+	return abox_dma_pcm_new(component, runtime);
 }
 
-static void abox_dma_dump_pcm_free(struct snd_pcm *pcm)
+static void abox_dma_dump_pcm_free(struct snd_soc_component *component,
+	struct snd_pcm *pcm)
 {
 	struct snd_soc_pcm_runtime *runtime = pcm->private_data;
 	struct snd_soc_dai *dai = asoc_rtd_to_cpu(runtime, 0);
@@ -1613,7 +1600,7 @@ static void abox_dma_dump_pcm_free(struct snd_pcm *pcm)
 	if (!IS_ERR_OR_NULL(data->dump->file))
 		abox_dump_unregister_file(data->dump->file);
 	devm_kfree(dev, data->dump);
-	abox_dma_pcm_free(pcm);
+	abox_dma_pcm_free(component, pcm);
 }
 
 static enum abox_irq abox_ddma_get_irq(struct abox_dma_data *data,
@@ -1655,12 +1642,8 @@ static enum abox_widget abox_ddma_get_src_widget(struct abox_dma_data *data)
 {
 	enum abox_widget w;
 	unsigned int val;
-	int ret;
 
-	ret = snd_soc_component_read(data->cmpnt, DMA_REG_CTRL, &val);
-	if (ret < 0)
-		return ret;
-
+	val = snd_soc_component_read(data->cmpnt, DMA_REG_CTRL);
 	val = (val & ABOX_DMA_DEBUG_SRC_MASK) >> ABOX_DMA_DEBUG_SRC_L;
 	switch (val) {
 	case 0x0 ... 0xb:
@@ -1763,9 +1746,16 @@ const static struct snd_soc_component_driver abox_ddma = {
 	.remove			= abox_dma_remove,
 	.read			= abox_ddma_read,
 	.write			= abox_ddma_write,
-	.pcm_new		= abox_dma_dump_pcm_new,
-	.pcm_free		= abox_dma_dump_pcm_free,
-	.ops			= &abox_dma_ops,
+	.pcm_construct		= abox_dma_dump_pcm_new,
+	.pcm_destruct		= abox_dma_dump_pcm_free,
+	.open		= abox_dma_open,
+	.close		= abox_dma_close,
+	.hw_params	= abox_dma_hw_params,
+	.hw_free	= abox_dma_hw_free,
+	.prepare	= abox_dma_prepare,
+	.trigger	= abox_dma_trigger,
+	.pointer	= abox_dma_pointer,
+	.mmap		= abox_dma_mmap,
 };
 
 static enum abox_irq abox_udma_wr_dbg_get_irq(struct abox_dma_data *data,
@@ -1808,12 +1798,8 @@ static enum abox_widget abox_udma_wr_dbg_get_src_widget(
 {
 	enum abox_widget w;
 	unsigned int val;
-	int ret;
 
-	ret = snd_soc_component_read(data->cmpnt, DMA_REG_CTRL, &val);
-	if (ret < 0)
-		return ret;
-
+	val = snd_soc_component_read(data->cmpnt, DMA_REG_CTRL);
 	val = (val & ABOX_DMA_DEBUG_SRC_MASK) >> ABOX_DMA_DEBUG_SRC_L;
 	switch (val) {
 	case 0x20 ... 0x21:
@@ -1881,9 +1867,16 @@ const static struct snd_soc_component_driver abox_udma_wr_dbg = {
 	.remove			= abox_dma_remove,
 	.read			= abox_udma_wr_dbg_read,
 	.write			= abox_udma_wr_dbg_write,
-	.pcm_new		= abox_dma_dump_pcm_new,
-	.pcm_free		= abox_dma_dump_pcm_free,
-	.ops			= &abox_dma_ops,
+	.pcm_construct		= abox_dma_dump_pcm_new,
+	.pcm_destruct		= abox_dma_dump_pcm_free,
+	.open		= abox_dma_open,
+	.close		= abox_dma_close,
+	.hw_params	= abox_dma_hw_params,
+	.hw_free	= abox_dma_hw_free,
+	.prepare	= abox_dma_prepare,
+	.trigger	= abox_dma_trigger,
+	.pointer	= abox_dma_pointer,
+	.mmap		= abox_dma_mmap,
 };
 
 static enum abox_irq abox_dual_get_irq(struct abox_dma_data *data,
@@ -1953,9 +1946,16 @@ const static struct snd_soc_component_driver abox_dual = {
 	.remove			= abox_dma_remove,
 	.read			= abox_dual_read,
 	.write			= abox_dual_write,
-	.pcm_new		= abox_dma_dump_pcm_new,
-	.pcm_free		= abox_dma_dump_pcm_free,
-	.ops			= &abox_dma_ops,
+	.pcm_construct		= abox_dma_dump_pcm_new,
+	.pcm_destruct		= abox_dma_dump_pcm_free,
+	.open		= abox_dma_open,
+	.close		= abox_dma_close,
+	.hw_params	= abox_dma_hw_params,
+	.hw_free	= abox_dma_hw_free,
+	.prepare	= abox_dma_prepare,
+	.trigger	= abox_dma_trigger,
+	.pointer	= abox_dma_pointer,
+	.mmap		= abox_dma_mmap,
 };
 
 static enum abox_irq abox_udma_wr_dual_get_irq(struct abox_dma_data *data,
@@ -2013,9 +2013,16 @@ const static struct snd_soc_component_driver abox_udma_wr_dual = {
 	.remove			= abox_dma_remove,
 	.read			= abox_udma_wr_dual_read,
 	.write			= abox_udma_wr_dual_write,
-	.pcm_new		= abox_dma_dump_pcm_new,
-	.pcm_free		= abox_dma_dump_pcm_free,
-	.ops			= &abox_dma_ops,
+	.pcm_construct		= abox_dma_dump_pcm_new,
+	.pcm_destruct		= abox_dma_dump_pcm_free,
+	.open		= abox_dma_open,
+	.close		= abox_dma_close,
+	.hw_params	= abox_dma_hw_params,
+	.hw_free	= abox_dma_hw_free,
+	.prepare	= abox_dma_prepare,
+	.trigger	= abox_dma_trigger,
+	.pointer	= abox_dma_pointer,
+	.mmap		= abox_dma_mmap,
 };
 
 static const struct of_device_id samsung_abox_dma_match[] = {

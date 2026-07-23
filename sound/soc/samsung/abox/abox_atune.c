@@ -63,11 +63,7 @@ static int atune_gain_get(struct snd_kcontrol *kcontrol,
 		int index, shift, db;
 
 		reg = params->base + (i / ATUNE_FLD_PER_SFR(CH_GAIN));
-		ret = snd_soc_component_read(cmpnt, reg, &val);
-		if (ret < 0) {
-			abox_err(dev, "reading fail at %#x\n", reg);
-			break;
-		}
+		val = snd_soc_component_read(cmpnt, reg);
 		shift = (int)(val & ATUNE_CH_GAIN_SHIFT_MASK(i)) >>
 				ATUNE_CH_GAIN_SHIFT_L(i);
 		index = (int)(val & ATUNE_CH_GAIN_INDEX_MASK(i)) >>
@@ -524,13 +520,9 @@ static int cmpnt_read_signed(struct snd_soc_component *component,
 	unsigned int reg, unsigned int mask, unsigned int shift,
 	unsigned int sign_bit, int *signed_val)
 {
-	int ret;
 	unsigned int val;
 
-	ret = snd_soc_component_read(component, reg, &val);
-	if (ret < 0)
-		return ret;
-
+	val = snd_soc_component_read(component, reg);
 	val = (val >> shift) & mask;
 
 	if (!sign_bit || !(val & BIT(sign_bit)))
@@ -1101,10 +1093,7 @@ static int atune_find_spus(struct snd_soc_component *cmpnt, int aid)
 	unsigned int val;
 	int ret;
 
-	ret = snd_soc_component_read(cmpnt, ABOX_SPUS_CTRL_TUNE_SEL, &val);
-	if (ret < 0)
-		return ret;
-
+	val = snd_soc_component_read(cmpnt, ABOX_SPUS_CTRL_TUNE_SEL);
 	ret = (val & ABOX_PRE_TUNE_SEL_MASK(aid)) >> ABOX_PRE_TUNE_SEL_L(aid);
 	if (ret > 0xb)
 		ret = -EPIPE;
@@ -1142,10 +1131,7 @@ static int atune_find_sifs(struct snd_soc_component *cmpnt, int aid)
 	unsigned int val;
 	int ret;
 
-	ret = snd_soc_component_read(cmpnt, ABOX_SPUS_CTRL_TUNE_SEL, &val);
-	if (ret < 0)
-		return ret;
-
+	val = snd_soc_component_read(cmpnt, ABOX_SPUS_CTRL_TUNE_SEL);
 	ret = (val & ABOX_POST_TUNE_SEL_MASK(aid)) >> ABOX_POST_TUNE_SEL_L(aid);
 	if (ret > 0x6)
 		ret = -EPIPE;
@@ -1195,10 +1181,7 @@ static int atune_find_nsrc(struct snd_soc_component *cmpnt, int aid)
 	unsigned int val;
 	int ret;
 
-	ret = snd_soc_component_read(cmpnt, ABOX_SPUM_CTRL_TUNE_SEL, &val);
-	if (ret < 0)
-		return ret;
-
+	val = snd_soc_component_read(cmpnt, ABOX_SPUM_CTRL_TUNE_SEL);
 	ret = (val & ABOX_PRE_TUNE_SEL_MASK(aid)) >> ABOX_PRE_TUNE_SEL_L(aid);
 	if (ret > 0x7)
 		ret = -EPIPE;
@@ -1211,10 +1194,7 @@ static int atune_find_sifm(struct snd_soc_component *cmpnt, int aid)
 	unsigned int val;
 	int ret;
 
-	ret = snd_soc_component_read(cmpnt, ABOX_SPUM_CTRL_TUNE_SEL, &val);
-	if (ret < 0)
-		return ret;
-
+	val = snd_soc_component_read(cmpnt, ABOX_SPUM_CTRL_TUNE_SEL);
 	ret = (val & ABOX_POST_TUNE_SEL_MASK(aid)) >> ABOX_POST_TUNE_SEL_L(aid);
 	if (ret > 0x7)
 		ret = -EPIPE;
@@ -1226,12 +1206,8 @@ static int sifs_from_spus(struct abox_data *data, int sid)
 {
 	struct snd_soc_component *cmpnt = data->cmpnt;
 	unsigned int val;
-	int ret;
 
-	ret = snd_soc_component_read(cmpnt, ABOX_SPUS_CTRL_FC_SRC(sid), &val);
-	if (ret < 0)
-		return ret;
-
+	val = snd_soc_component_read(cmpnt, ABOX_SPUS_CTRL_FC_SRC(sid));
 	val &= ABOX_FUNC_CHAIN_SRC_SIFS_MASK(sid);
 	val >>= ABOX_FUNC_CHAIN_SRC_SIFS_L(sid);
 	return (int)val;
@@ -1243,7 +1219,7 @@ static int spus_posttune_enabled(struct abox_data *data, int sid)
 	unsigned int val = 0;
 	unsigned int mask;
 
-	snd_soc_component_read(cmpnt, ABOX_SPUS_CTRL_FC_SRC(sid), &val);
+	val = snd_soc_component_read(cmpnt, ABOX_SPUS_CTRL_FC_SRC(sid));
 	mask = ABOX_FUNC_CHAIN_SRC_BQF_MASK(sid) |
 			ABOX_FUNC_CHAIN_SRC_DRC_MASK(sid) |
 			ABOX_FUNC_CHAIN_SRC_DSG_MASK(sid);
@@ -1257,7 +1233,7 @@ static int spum_pretune_enabled(struct abox_data *data, int sid)
 	unsigned int val = 0;
 	unsigned int mask;
 
-	snd_soc_component_read(cmpnt, ABOX_SPUM_CTRL_FC_NSRC(sid), &val);
+	val = snd_soc_component_read(cmpnt, ABOX_SPUM_CTRL_FC_NSRC(sid));
 	mask = ABOX_FUNC_CHAIN_NSRC_USG_MASK(sid) |
 			ABOX_FUNC_CHAIN_NSRC_BQF_MASK(sid);
 
@@ -1279,11 +1255,7 @@ static int spus_pregain_event(struct abox_data *data, int e, int aid, int sid)
 
 	if (SND_SOC_DAPM_EVENT_ON(e)) {
 		/* sync function chain */
-		ret = snd_soc_component_read(cmpnt, ATUNE_SPUS_USGAIN_CTRL(aid),
-				&val);
-		if (ret < 0)
-			goto out;
-
+		val = snd_soc_component_read(cmpnt, ATUNE_SPUS_USGAIN_CTRL(aid));
 		val = !!(val & ATUNE_ENABLE_MASK);
 		shift = ABOX_FUNC_CHAIN_SRC_USG_L(sid);
 		mask = ABOX_FUNC_CHAIN_SRC_USG_MASK(sid);
@@ -1355,11 +1327,7 @@ static int spus_bqf_event(struct abox_data *data, int e, int aid, int sid)
 
 	if (SND_SOC_DAPM_EVENT_ON(e)) {
 		/* sync function chain */
-		ret = snd_soc_component_read(cmpnt, ATUNE_SPUS_BQF_CTRL(aid),
-				&val);
-		if (ret < 0)
-			goto out;
-
+		val = snd_soc_component_read(cmpnt, ATUNE_SPUS_BQF_CTRL(aid));
 		val = !!(val & (ATUNE_EQ_ENABLE_MASK | ATUNE_HPF_ENABLE_MASK));
 		shift = ABOX_FUNC_CHAIN_SRC_BQF_L(sid);
 		mask = ABOX_FUNC_CHAIN_SRC_BQF_MASK(sid);
@@ -1409,11 +1377,7 @@ static int spus_drc_event(struct abox_data *data, int e, int aid, int sid)
 
 	if (SND_SOC_DAPM_EVENT_ON(e)) {
 		/* sync function chain */
-		ret = snd_soc_component_read(cmpnt, ATUNE_SPUS_DRC_CTRL(aid),
-				&val);
-		if (ret < 0)
-			goto out;
-
+		val = snd_soc_component_read(cmpnt, ATUNE_SPUS_DRC_CTRL(aid));
 		val = !!(val & (ATUNE_DRC_ENABLE_MASK |
 				ATUNE_LIMIT_ENABLE_MASK));
 		shift = ABOX_FUNC_CHAIN_SRC_DRC_L(sid);
@@ -1464,10 +1428,7 @@ static int spus_postgain_event(struct abox_data *data, int e, int aid, int sid)
 
 	if (SND_SOC_DAPM_EVENT_ON(e)) {
 		/* sync function chain */
-		ret = snd_soc_component_read(cmpnt, ATUNE_SPUS_DSGAIN_CTRL(aid),
-				&val);
-		if (ret < 0)
-			goto out;
+		val = snd_soc_component_read(cmpnt, ATUNE_SPUS_DSGAIN_CTRL(aid));
 
 		val = !!(val & ATUNE_ENABLE_MASK);
 		shift = ABOX_FUNC_CHAIN_SRC_DSG_L(sid);
@@ -1488,10 +1449,7 @@ static int spus_postgain_event(struct abox_data *data, int e, int aid, int sid)
 		abox_dma_set_dst_bit_width(data->dev_rdma[sid], 32);
 
 		/* get sifs id */
-		ret = snd_soc_component_read(cmpnt, ABOX_SPUS_CTRL_FC_SRC(sid),
-				&val);
-		if (ret < 0)
-			goto out;
+		val = snd_soc_component_read(cmpnt, ABOX_SPUS_CTRL_FC_SRC(sid));
 		sifs_id = sifs_from_spus(data, sid);
 
 		/* get rate */
@@ -1563,11 +1521,7 @@ static int spum_pregain_event(struct abox_data *data, int e, int aid, int sid)
 
 	if (SND_SOC_DAPM_EVENT_ON(e)) {
 		/* sync function chain */
-		ret = snd_soc_component_read(cmpnt, ATUNE_SPUM_USGAIN_CTRL(aid),
-				&val);
-		if (ret < 0)
-			goto out;
-
+		val = snd_soc_component_read(cmpnt, ATUNE_SPUM_USGAIN_CTRL(aid));
 		val = !!(val & ATUNE_ENABLE_MASK);
 		shift = ABOX_FUNC_CHAIN_NSRC_USG_L(sid);
 		mask = ABOX_FUNC_CHAIN_NSRC_USG_MASK(sid);
@@ -1628,11 +1582,7 @@ static int spum_bqf_event(struct abox_data *data, int e, int aid, int sid)
 
 	if (SND_SOC_DAPM_EVENT_ON(e)) {
 		/* sync function chain */
-		ret = snd_soc_component_read(cmpnt, ATUNE_SPUM_BQF_CTRL(aid),
-				&val);
-		if (ret < 0)
-			goto out;
-
+		val = snd_soc_component_read(cmpnt, ATUNE_SPUM_BQF_CTRL(aid));
 		val = !!(val & (ATUNE_EQ_ENABLE_MASK | ATUNE_HPF_ENABLE_MASK));
 		shift = ABOX_FUNC_CHAIN_NSRC_BQF_L(sid);
 		mask = ABOX_FUNC_CHAIN_NSRC_BQF_MASK(sid);
@@ -1682,11 +1632,7 @@ static int spum_drc_event(struct abox_data *data, int e, int aid, int sid)
 
 	if (SND_SOC_DAPM_EVENT_ON(e)) {
 		/* sync function chain */
-		ret = snd_soc_component_read(cmpnt, ATUNE_SPUM_DRC_CTRL(aid),
-				&val);
-		if (ret < 0)
-			goto out;
-
+		val = snd_soc_component_read(cmpnt, ATUNE_SPUM_DRC_CTRL(aid));
 		val = !!(val & (ATUNE_DRC_ENABLE_MASK |
 				ATUNE_LIMIT_ENABLE_MASK));
 		shift = ABOX_FUNC_CHAIN_NSRC_DRC_L(sid);
@@ -1744,11 +1690,7 @@ static int spum_postgain_event(struct abox_data *data, int e, int aid, int sid)
 
 	if (SND_SOC_DAPM_EVENT_ON(e)) {
 		/* sync function chain */
-		ret = snd_soc_component_read(cmpnt, ATUNE_SPUM_DSGAIN_CTRL(aid),
-				&val);
-		if (ret < 0)
-			goto out;
-
+		val = snd_soc_component_read(cmpnt, ATUNE_SPUM_DSGAIN_CTRL(aid));
 		val = !!(val & ATUNE_ENABLE_MASK);
 		shift = ABOX_FUNC_CHAIN_NSRC_DSG_L(sid);
 		mask = ABOX_FUNC_CHAIN_NSRC_DSG_MASK(sid);

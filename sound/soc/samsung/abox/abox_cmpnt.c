@@ -224,7 +224,7 @@ static bool sifs_channel_selected(struct abox_data *data, int idx)
 	unsigned int reg, val = 0;
 
 	reg = ABOX_SIFS_CH_SEL(idx);
-	snd_soc_component_read(data->cmpnt, reg, &val);
+	val = snd_soc_component_read(data->cmpnt, reg);
 	return !!(val & ABOX_SIFS_CH_SEL_MASK(idx));
 }
 
@@ -233,7 +233,7 @@ static bool sifm_channel_selected(struct abox_data *data, int idx)
 	unsigned int reg, val = 0;
 
 	reg = ABOX_SIFM_CH_SEL(idx);
-	snd_soc_component_read(data->cmpnt, reg, &val);
+	val = snd_soc_component_read(data->cmpnt, reg);
 	return !!(val & ABOX_SIFM_CH_SEL_MASK(idx));
 }
 
@@ -2377,7 +2377,7 @@ static bool is_direct_connection(struct snd_soc_component *cmpnt,
 	case ABOX_NSRC7:
 		idx = dai - ABOX_NSRC0;
 		reg = ABOX_ROUTE_CTRL_CONNECT;
-		snd_soc_component_read(cmpnt, reg, &val);
+		val = snd_soc_component_read(cmpnt, reg);
 		val &= ABOX_NSRC_CONNECTION_TYPE_MASK(idx);
 		val >>= ABOX_NSRC_CONNECTION_TYPE_L(idx);
 		ret = !val;
@@ -2438,7 +2438,7 @@ static enum abox_dai get_source_dai_id(struct abox_data *data, enum abox_dai id)
 	case ABOX_UAIF6:
 		idx = id - ABOX_UAIF0;
 		reg = ABOX_ROUTE_CTRL_UAIF_SPK(idx);
-		snd_soc_component_read(cmpnt, reg, &val);
+		val = snd_soc_component_read(cmpnt, reg);
 		val &= ABOX_ROUTE_UAIF_SPK_MASK(idx);
 		val >>= ABOX_ROUTE_UAIF_SPK_L(idx);
 		switch (val) {
@@ -2469,7 +2469,7 @@ static enum abox_dai get_source_dai_id(struct abox_data *data, enum abox_dai id)
 		}
 		break;
 	case ABOX_DSIF:
-		snd_soc_component_read(cmpnt, ABOX_ROUTE_CTRL_DSIF, &val);
+		val = snd_soc_component_read(cmpnt, ABOX_ROUTE_CTRL_DSIF);
 		val &= ABOX_ROUTE_DSIF_MASK;
 		val >>= ABOX_ROUTE_DSIF_L;
 		switch (val) {
@@ -2525,7 +2525,7 @@ static enum abox_dai get_source_dai_id(struct abox_data *data, enum abox_dai id)
 	case ABOX_UDMA_WR1:
 		idx = id - ABOX_UDMA_WR0;
 		reg = ABOX_ROUTE_UDMA_SIFM;
-		snd_soc_component_read(cmpnt, reg, &val);
+		val = snd_soc_component_read(cmpnt, reg);
 		val &= ABOX_ROUTE_UDMA_SIFM_MASK(idx);
 		val >>= ABOX_ROUTE_UDMA_SIFM_L(idx);
 		switch (val) {
@@ -2581,7 +2581,7 @@ static enum abox_dai get_source_dai_id(struct abox_data *data, enum abox_dai id)
 	case ABOX_RDMA11_BE:
 		idx = id - ((id < ABOX_RDMA0_BE) ? ABOX_RDMA0 : ABOX_RDMA0_BE);
 		reg = ABOX_SPUS_CTRL_FC_SRC(idx);
-		snd_soc_component_read(cmpnt, reg, &val);
+		val = snd_soc_component_read(cmpnt, reg);
 		val &= ABOX_FUNC_CHAIN_SRC_IN_MASK(idx);
 		val >>= ABOX_FUNC_CHAIN_SRC_IN_L(idx);
 		switch (val) {
@@ -2597,7 +2597,7 @@ static enum abox_dai get_source_dai_id(struct abox_data *data, enum abox_dai id)
 		}
 		break;
 	case ABOX_SIFSM:
-		snd_soc_component_read(cmpnt, ABOX_ROUTE_CTRL_SIFM, &val);
+		val = snd_soc_component_read(cmpnt, ABOX_ROUTE_CTRL_SIFM);
 		val &= ABOX_ROUTE_SPUSM_MASK;
 		val >>= ABOX_ROUTE_SPUSM_L;
 		switch (val) {
@@ -2630,7 +2630,7 @@ static enum abox_dai get_source_dai_id(struct abox_data *data, enum abox_dai id)
 		}
 		break;
 	case ABOX_SIFST:
-		snd_soc_component_read(cmpnt, ABOX_ROUTE_CTRL_SIFT, &val);
+		val = snd_soc_component_read(cmpnt, ABOX_ROUTE_CTRL_SIFT);
 		val &= ABOX_ROUTE_SPUST_MASK;
 		val >>= ABOX_ROUTE_SPUST_L;
 		switch (val) {
@@ -3656,7 +3656,6 @@ static int asrc_get_id(struct snd_soc_component *cmpnt, int idx, int stream)
 	const struct snd_kcontrol_new *kcontrol;
 	struct soc_mixer_control *mc;
 	unsigned int reg, mask, val;
-	int ret;
 
 	kcontrol = asrc_get_id_kcontrol(idx, stream);
 	if (IS_ERR(kcontrol))
@@ -3665,9 +3664,7 @@ static int asrc_get_id(struct snd_soc_component *cmpnt, int idx, int stream)
 	mc = (struct soc_mixer_control *)kcontrol->private_value;
 	reg = mc->reg;
 	mask = ((1 << fls(mc->max)) - 1) << mc->shift;
-	ret = snd_soc_component_read(cmpnt, reg, &val);
-	if (ret < 0)
-		return ret;
+	val = snd_soc_component_read(cmpnt, reg);
 
 	return (val & mask) >> mc->shift;
 }
@@ -3678,7 +3675,6 @@ static bool asrc_get_active(struct snd_soc_component *cmpnt, int idx,
 	const struct snd_kcontrol_new *kcontrol;
 	struct soc_mixer_control *mc;
 	unsigned int reg, mask, val;
-	int ret;
 
 	kcontrol = asrc_get_kcontrol(idx, stream);
 	if (IS_ERR(kcontrol))
@@ -3687,9 +3683,7 @@ static bool asrc_get_active(struct snd_soc_component *cmpnt, int idx,
 	mc = (struct soc_mixer_control *)kcontrol->private_value;
 	reg = mc->reg;
 	mask = 1 << mc->shift;
-	ret = snd_soc_component_read(cmpnt, reg, &val);
-	if (ret < 0)
-		return false;
+	val = snd_soc_component_read(cmpnt, reg);
 
 	return !!(val & mask);
 }
@@ -4016,9 +4010,9 @@ unsigned int abox_cmpnt_asrc_get_dst_format(struct abox_data *data,
 	channels = asrc_get_channels(id, stream);
 
 	if (stream == SNDRV_PCM_STREAM_PLAYBACK)
-		snd_soc_component_read(cmpnt, ABOX_SPUS_ASRC_CTRL(id), &val);
+		val = snd_soc_component_read(cmpnt, ABOX_SPUS_ASRC_CTRL(id));
 	else
-		snd_soc_component_read(cmpnt, ABOX_SPUM_ASRC_CTRL(id), &val);
+		val = snd_soc_component_read(cmpnt, ABOX_SPUM_ASRC_CTRL(id));
 	width = (val & ABOX_ASRC_BIT_WIDTH_MASK) >> ABOX_ASRC_BIT_WIDTH_L;
 
 	return (width << 0x3) | (channels - 1);
@@ -4232,7 +4226,7 @@ static int asrc_update_tick(struct abox_data *data, int stream, int id)
 	if ((itick == TICK_SYNC) && (otick == TICK_SYNC))
 		return 0;
 
-	res = snd_soc_component_read(cmpnt, reg, &val);
+	res = val = snd_soc_component_read(cmpnt, reg);
 	if (res < 0) {
 		abox_err(dev, "%s: read fail(%#x): %d\n", __func__, reg, res);
 		ret = res;
@@ -5018,10 +5012,7 @@ int abox_cmpnt_sifsm_prepare(struct device *dev, struct abox_data *data,
 		case ABOX_UAIF0 ... ABOX_UAIF6:
 			idx = src - ABOX_UAIF0;
 			reg = ABOX_UAIF_CTRL1(idx);
-			ret = snd_soc_component_read(cmpnt, reg, &reg_val);
-			if (ret < 0)
-				break;
-
+			reg_val = snd_soc_component_read(cmpnt, reg);
 			val = (reg_val & ABOX_FORMAT_MASK) >> ABOX_FORMAT_L;
 			ret = snd_soc_component_update_bits(cmpnt,
 					ABOX_SIDETONE_CTRL,
@@ -5031,10 +5022,7 @@ int abox_cmpnt_sifsm_prepare(struct device *dev, struct abox_data *data,
 		case ABOX_BI_PDI0 ... ABOX_BI_PDI7:
 			idx = src - ABOX_BI_PDI0;
 			reg = ABOX_SW_PDI_CTRL_BI_PDI(idx);
-			ret = snd_soc_component_read(cmpnt, reg, &reg_val);
-			if (ret < 0)
-				break;
-
+			reg_val = snd_soc_component_read(cmpnt, reg);
 			val = (reg_val & ABOX_BI_PDI_FORMAT_MASK(idx)) >>
 					ABOX_BI_PDI_FORMAT_L(idx);
 			ret = snd_soc_component_update_bits(cmpnt,
@@ -5045,10 +5033,7 @@ int abox_cmpnt_sifsm_prepare(struct device *dev, struct abox_data *data,
 		case ABOX_TX_PDI0 ... ABOX_TX_PDI2:
 			idx = src - ABOX_TX_PDI0;
 			reg = ABOX_SW_PDI_CTRL_TX_PDI;
-			ret = snd_soc_component_read(cmpnt, reg, &reg_val);
-			if (ret < 0)
-				break;
-
+			reg_val = snd_soc_component_read(cmpnt, reg);
 			val = (reg_val & ABOX_TX_PDI_FORMAT_MASK(idx)) >>
 					ABOX_TX_PDI_FORMAT_L(idx);
 			ret = snd_soc_component_update_bits(cmpnt,
@@ -5059,10 +5044,7 @@ int abox_cmpnt_sifsm_prepare(struct device *dev, struct abox_data *data,
 		case ABOX_RX_PDI0 ... ABOX_RX_PDI1:
 			idx = src - ABOX_RX_PDI0;
 			reg = ABOX_SW_PDI_CTRL_RX_PDI;
-			ret = snd_soc_component_read(cmpnt, reg, &reg_val);
-			if (ret < 0)
-				break;
-
+			reg_val = snd_soc_component_read(cmpnt, reg);
 			val = (reg_val & ABOX_RX_PDI_FORMAT_MASK(idx)) >>
 					ABOX_RX_PDI_FORMAT_L(idx);
 			ret = snd_soc_component_update_bits(cmpnt,
