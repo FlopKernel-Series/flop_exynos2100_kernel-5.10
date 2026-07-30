@@ -12,7 +12,9 @@
 #define __UFS_SEC_SYSFS_H__
 
 #include <linux/sec_class.h>
+#ifdef CONFIG_SEC_DEBUG
 #include <linux/sec_debug.h>
+#endif
 
 #include "ufs-sec-feature.h"
 
