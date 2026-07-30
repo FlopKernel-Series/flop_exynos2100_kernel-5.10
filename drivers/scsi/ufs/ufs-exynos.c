@@ -41,6 +41,10 @@
 
 #include <trace/hooks/ufshcd.h>
 
+#if IS_ENABLED(CONFIG_SEC_UFS_FEATURE)
+#include "ufs-sec-feature.h"
+#endif
+
 #define IS_C_STATE_ON(h) ((h)->c_state == C_ON)
 #define PRINT_STATES(h)							\
 	dev_err((h)->dev, "%s: prev h_state %d, cur c_state %d\n",	\
@@ -565,7 +569,11 @@ static void exynos_ufs_set_features(struct ufs_hba *hba)
 	struct exynos_ufs *ufs = to_exynos_ufs(hba);
 
 	/* caps */
+#if IS_ENABLED(CONFIG_SEC_UFS_FEATURE)
 	hba->caps = UFSHCD_CAP_CLK_GATING;
+#else
+	hba->caps = UFSHCD_CAP_WB_EN | UFSHCD_CAP_CLK_GATING;
+#endif
 	if (ufs->ah8_ahit == 0)
 		hba->caps |= UFSHCD_CAP_HIBERN8_WITH_CLK_GATING;
 
@@ -597,10 +605,12 @@ static int exynos_ufs_device_reset(struct ufs_hba *hba)
 			__func__);
 		ssleep(2);
 		ufs->skip_flush = true;
-#if IS_ENABLED(CONFIG_SEC_ABC)
-		ufs->reset_cnt++;
-		if ((ufs->reset_cnt % 10) == 0)
-			sec_abc_send_event("MODULE=storage@ERROR=ufs_hwreset_err");
+#if IS_ENABLED(CONFIG_SEC_UFS_FEATURE)
+		ufs_sec_check_hwrst_cnt();
+#endif
+#if IS_ENABLED(CONFIG_SCSI_UFS_TEST_MODE)
+		/* no dump for some cases, get dump before recovery */
+		exynos_ufs_dump_debug_info(hba);
 #endif
 	}
 	return 0;
@@ -641,6 +651,7 @@ static void exynos_ufs_init_host(struct ufs_hba *hba)
 {
 	struct exynos_ufs *ufs = to_exynos_ufs(hba);
 	unsigned long timeout = jiffies + msecs_to_jiffies(1);
+	int err = 0;
 
 	/* host reset */
 	hci_writel(&ufs->handle, UFS_SW_RST_MASK, HCI_SW_RST);
@@ -651,6 +662,7 @@ static void exynos_ufs_init_host(struct ufs_hba *hba)
 	} while (time_before(jiffies, timeout));
 
 	dev_err(ufs->dev, "timeout host sw-reset\n");
+	err = -ETIMEDOUT;
 
 	exynos_ufs_dump_info(&ufs->handle, ufs->dev);
 	exynos_ufs_fmp_dump_info(hba);
@@ -662,6 +674,8 @@ success:
 	exynos_ufs_config_host(ufs);
 	exynos_ufs_fmp_set_crypto_cfg(hba);
 out:
+	if (!err)
+		ufs_sec_check_device_stuck();
 	return;
 }
 
@@ -1089,6 +1103,20 @@ static int __exynos_ufs_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
 		return ret;
 
 	exynos_ufs_fmp_resume(hba);
+
+#if IS_ENABLED(CONFIG_SEC_UFS_FEATURE)
+	/*
+	 * Change WB state to WB_OFF to default in resume sequence.
+	 * In system PM, the link is "link off state" or "hibern8".
+	 * In case of link off state,
+	 *	just reset the WB state because UFS device needs to setup link.
+	 * In Hibern8 state,
+	 *	wb_off reset and WB off are required.
+	 */
+	if (ufshcd_is_system_pm(pm_op))
+		ufs_sec_wb_force_off(hba);
+#endif
+
 	exynos_ufs_srpmb_set_wlun_uac(true);
 
 	return 0;
@@ -1124,12 +1152,48 @@ static int __apply_dev_quirks(struct ufs_hba *hba)
 	p->ah8_thinern8_time = peer_hibern8time * H8T_GRANULARITY;
 	p->ah8_brefclkgatingwaittime = ref_gate_margin;
 
+#if IS_ENABLED(CONFIG_SEC_UFS_FEATURE)
+	/* check only at the first init */
+	if (!(hba->eh_flags || hba->pm_op_in_progress)) {
+		/* sec special features */
+		ufs_set_sec_features(hba);
+#if IS_ENABLED(CONFIG_SCSI_UFS_TEST_MODE)
+		dev_info(hba->dev, "UFS test mode enabled\n");
+#endif
+	}
+
+	ufs_sec_feature_config(hba);
+#endif
+
 	return 0;
 }
 
 static void __fixup_dev_quirks(struct ufs_hba *hba)
 {
 	hba->dev_quirks &= ~(UFS_DEVICE_QUIRK_RECOVERY_FROM_DL_NAC_ERRORS);
+}
+
+#define UFS_TEST_COUNT 3
+
+static void exynos_ufs_event_notify(struct ufs_hba *hba, enum ufs_event_type evt, void *data)
+{
+#if IS_ENABLED(CONFIG_SCSI_UFS_TEST_MODE)
+	struct ufs_event_hist *e;
+
+	e = &hba->ufs_stats.event[evt];
+
+	if ((e->cnt > UFS_TEST_COUNT) &&
+			(evt == UFS_EVT_PA_ERR ||
+			evt == UFS_EVT_DL_ERR ||
+			evt == UFS_EVT_LINK_STARTUP_FAIL)) {
+		exynos_ufs_dump_debug_info(hba);
+		BUG();
+	}
+#endif
+
+#if IS_ENABLED(CONFIG_SEC_UFS_FEATURE)
+	ufs_sec_check_op_err(hba, evt, data);
+#endif
 }
 
 static struct ufs_hba_variant_ops exynos_ufs_ops = {
@@ -1147,6 +1211,7 @@ static struct ufs_hba_variant_ops exynos_ufs_ops = {
 	.resume = __exynos_ufs_resume,
 	.apply_dev_quirks = __apply_dev_quirks,
 	.fixup_dev_quirks = __fixup_dev_quirks,
+	.event_notify = exynos_ufs_event_notify,
 };
 
 static void __check_int_errors(void *data, struct ufs_hba *hba,
@@ -1171,6 +1236,10 @@ static void exynos_ufs_register_vendor_hooks(void)
 {
 	register_trace_android_vh_ufs_check_int_errors(__check_int_errors,
 						       NULL);
+#if IS_ENABLED(CONFIG_SEC_UFS_FEATURE)
+	/* register vendor hooks */
+	ufs_sec_register_vendor_hooks();
+#endif
 }
 
 /*
@@ -1834,6 +1903,9 @@ static int exynos_ufs_remove(struct platform_device *pdev)
 	ufs_host_index--;
 
 	exynos_ufs_sysfs_exit(ufs);
+#if IS_ENABLED(CONFIG_SEC_UFS_FEATURE)
+	ufs_remove_sec_features(hba);
+#endif
 
 	disable_irq(hba->irq);
 	ufshcd_remove(hba);
@@ -1856,6 +1928,9 @@ static void exynos_ufs_shutdown(struct platform_device *pdev)
 	hba = (struct ufs_hba *)platform_get_drvdata(pdev);
 	ufshcd_shutdown(hba);
 	hba->ufshcd_state = UFSHCD_STATE_ERROR;
+#if IS_ENABLED(CONFIG_SEC_UFS_FEATURE)
+	ufs_sec_print_err_info(hba);
+#endif
 	ufs_perf_exit(ufs->perf);
 }
 
