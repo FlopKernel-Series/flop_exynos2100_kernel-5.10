@@ -202,6 +202,19 @@ static inline void exynos_ufs_fmp_set_crypto_cfg(struct ufs_hba *hba)
 }
 #endif /* ONFIG_SCSI_UFS_EXYNOS_FMP */
 
-bool exynos_ufs_srpmb_get_wlun_uac(void);
-void exynos_ufs_srpmb_set_wlun_uac(bool flag);
+#if IS_ENABLED(CONFIG_SCSI_UFS_EXYNOS_SRPMB)
+int exynos_ufs_srpmb_config(struct ufs_hba *hba);
+struct scsi_device *exynos_ufs_srpmb_sdev(void);
+#else
+static inline int exynos_ufs_srpmb_config(struct ufs_hba *hba)
+{
+	return -1;
+}
+static inline struct scsi_device *exynos_ufs_srpmb_sdev(void)
+{
+	return NULL;
+}
+#endif
+
+int ufs_call_cal(struct exynos_ufs *ufs, int init, void *func);
 #endif /* _UFS_EXYNOS_H_ */

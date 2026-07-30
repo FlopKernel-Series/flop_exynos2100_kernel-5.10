@@ -642,7 +642,7 @@ static int exynos_ufs_init(struct ufs_hba *hba)
 
 	exynos_ufs_fmp_init(hba);
 
-	exynos_ufs_srpmb_set_wlun_uac(true);
+	exynos_ufs_srpmb_config(hba);
 
 	return 0;
 }
@@ -811,8 +811,6 @@ static int exynos_ufs_hce_enable_notify(struct ufs_hba *hba,
 	default:
 		break;
 	}
-
-	exynos_ufs_srpmb_set_wlun_uac(true);
 
 	return ret;
 }
@@ -1069,8 +1067,6 @@ static int __exynos_ufs_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op,
 	struct exynos_ufs *ufs = to_exynos_ufs(hba);
 	int ret = 0;
 
-	exynos_ufs_srpmb_set_wlun_uac(true);
-
 	if (status == PRE_CHANGE)
 		return 0;
 
@@ -1123,8 +1119,6 @@ static int __exynos_ufs_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
 	if (pm_op == UFS_SYSTEM_PM)
 		ufs_sec_wb_force_off(hba);
 #endif
-
-	exynos_ufs_srpmb_set_wlun_uac(true);
 
 	return 0;
 }

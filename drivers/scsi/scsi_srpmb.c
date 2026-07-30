@@ -28,6 +28,7 @@
 #include <scsi/scsi_proto.h>
 
 #include "ufs/ufshcd.h"
+#include "ufs-cal-if.h"
 #include "ufs/ufs-exynos.h"
 
 #include "scsi_srpmb.h"
@@ -35,7 +36,6 @@
 #include "sd.h"
 
 #define SRPMB_DEVICE_PROPNAME	"samsung,ufs-srpmb"
-#define SDA_BLOCK_NAME		"/dev/block/sda"
 
 struct platform_device *sr_pdev;
 
@@ -64,48 +64,6 @@ static void swap_packet(u8 *p, u8 *d)
 
 	for (i = 0; i < RPMB_PACKET_SIZE; i++)
 		d[i] = p[RPMB_PACKET_SIZE - 1 - i];
-}
-
-static struct scsi_disk *srpmb_scsi_disk_get(struct gendisk *disk)
-{
-	struct scsi_disk *sdkp = NULL;
-
-	if (disk->private_data) {
-		sdkp = scsi_disk(disk);
-		if (scsi_device_get(sdkp->device) == 0)
-			get_device(&sdkp->dev);
-		else
-			sdkp = NULL;
-	}
-	return sdkp;
-}
-
-static int rpmb_send_request_sense(struct scsi_device *sdev)
-{
-	unsigned char cmd[6] = {REQUEST_SENSE,
-				0,
-				0,
-				0,
-				UFS_SENSE_SIZE,
-				0};
-	char *buffer;
-	int ret;
-
-	buffer = kzalloc(UFS_SENSE_SIZE, GFP_KERNEL);
-	if (!buffer) {
-		ret = -ENOMEM;
-		goto out;
-	}
-
-	ret = scsi_execute(sdev, cmd, DMA_FROM_DEVICE, buffer,
-					UFS_SENSE_SIZE, NULL, NULL,
-					msecs_to_jiffies(1000), 3, 0, RQF_PM, NULL);
-	if (ret)
-		pr_err("%s: failed with err %d\n", __func__, ret);
-
-	kfree(buffer);
-out:
-	return ret;
 }
 
 static inline u16 ufshcd_upiu_wlun_to_scsi_wlun(u8 upiu_wlun_id)
@@ -201,8 +159,6 @@ int srpmb_scsi_ioctl(struct scsi_device *sdev, Rpmb_Req *req)
 	char scsi_cmd[MAX_COMMAND_SIZE];
 	unsigned short prot_spec;
 	unsigned long t_len;
-	struct scsi_target *starget_rpmb;
-	static struct scsi_device *sdev_rpmb = NULL;
 	struct scsi_sense_hdr sshdr;
 	int ret, count;
 
@@ -220,29 +176,6 @@ int srpmb_scsi_ioctl(struct scsi_device *sdev, Rpmb_Req *req)
 	 */
 	if (!scsi_block_when_processing_errors(sdev))
 		return -ENODEV;
-
-	//Get RPMB's scsi_device by accessing scsi_target.
-	if (sdev_rpmb == NULL) {
-		starget_rpmb = scsi_target(sdev);
-		if (starget_rpmb == NULL) {
-			dev_err(&sr_pdev->dev, "getting starget_rpmb failed\n");
-			return -ENXIO;
-		}
-		sdev_rpmb = __scsi_device_lookup_by_target(starget_rpmb, ufshcd_upiu_wlun_to_scsi_wlun(UFS_UPIU_RPMB_WLUN));
-		if (sdev_rpmb == NULL) {
-			dev_err(&sr_pdev->dev, "getting sdev_rpmb failed\n");
-			return -ENXIO;
-		}
-	}
-
-	if (exynos_ufs_srpmb_get_wlun_uac()) {
-		ret = rpmb_send_request_sense(sdev_rpmb);
-		if (ret) {
-			dev_err(&sr_pdev->dev, "%s clearing uac failed: %d\n", __func__);
-			return -EIO;
-		}
-		exynos_ufs_srpmb_set_wlun_uac(false);
-	}
 
 	prot_spec = SECU_PROT_SPEC_CERT_DATA;
 	if (req->cmd == SCSI_IOCTL_SECURITY_PROTOCOL_IN)
@@ -267,9 +200,9 @@ int srpmb_scsi_ioctl(struct scsi_device *sdev, Rpmb_Req *req)
 
 	/* Retry when UAC occurs */
 	for (count = 0; count < MAX_RETRY; count++) {
-		ret = srpmb_ioctl_secu_prot_command(sdev_rpmb, scsi_cmd,
+		ret = srpmb_ioctl_secu_prot_command(sdev, scsi_cmd,
 			req, &sshdr,
-			START_STOP_TIMEOUT, NORMAL_RETRIES);
+			RPMB_REQ_TIMEOUT, NORMAL_RETRIES);
 
 		if (sshdr.sense_key == UNIT_ATTENTION)
 			dev_warn(&sr_pdev->dev, "RPMB UAC detected: Retry! (count = %d)\n", count + 1);
@@ -285,10 +218,8 @@ static void srpmb_worker(struct work_struct *data)
 	int ret;
 	struct rpmb_packet packet;
 	struct rpmb_irq_ctx *rpmb_ctx;
-	struct scsi_device *sdp;
 	Rpmb_Req *req;
-	static struct block_device *bdev = NULL;
-	static struct scsi_disk *sdkp = NULL;
+	static struct scsi_device *sdp = NULL;
 
 	if (!data) {
 		dev_err(&sr_pdev->dev, "rpmb work_struct data invalid\n");
@@ -300,29 +231,22 @@ static void srpmb_worker(struct work_struct *data)
 		return;
 	}
 
-	if (bdev == NULL) {
-		bdev = blkdev_get_by_path(SDA_BLOCK_NAME, FMODE_READ, NULL);
-		if (IS_ERR(bdev)) {
-			dev_err(&sr_pdev->dev, "Fail to get sda lock device\n");
-			bdev = NULL;
-			return;
-		}
-	}
-
-	if (sdkp == NULL) {
-		sdkp = srpmb_scsi_disk_get(bdev->bd_disk);
-		if (sdkp == NULL) {
-			dev_err(&sr_pdev->dev, "Fail to get sdkp scsi device\n");
-			return;
-		}
-	}
-
-	sdp = sdkp->device;
 	if (!rpmb_ctx->vir_addr) {
 		dev_err(&sr_pdev->dev, "rpmb_ctx->vir_addr invalid\n");
 		return;
 	}
 	req = (Rpmb_Req *)rpmb_ctx->vir_addr;
+
+	if (sdp == NULL) {
+#ifdef CONFIG_SCSI_UFS_EXYNOS_SRPMB
+		sdp = exynos_ufs_srpmb_sdev();
+#endif
+		if (IS_ERR_OR_NULL(sdp)) {
+			dev_err(&sr_pdev->dev, "FAIL to get scsi_device from ufs_hba\n");
+			sdp = NULL;
+			return;
+		}
+	}
 
 	__pm_stay_awake(&rpmb_ctx->wakesrc);
 
@@ -635,7 +559,21 @@ out_srpmb_ctx_alloc_fail:
 static int srpmb_probe(struct platform_device *pdev)
 {
 	int ret;
+#ifdef CONFIG_SCSI_UFS_EXYNOS_SRPMB
+	static struct scsi_device *sdp;
+	static int retries = 1;
 
+	sdp = exynos_ufs_srpmb_sdev();
+	if (IS_ERR_OR_NULL(sdp)) {
+		sdp = NULL;
+		if (retries > 200) {
+			dev_err(&pdev->dev, "srpmb_probe retry execution expired\n");
+			return -ENODATA;
+		}
+		retries++;
+		return -EPROBE_DEFER;
+	}
+#endif
 	dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(36));
 	dev_info(&pdev->dev, "srpmb_probe has been inited\n");
 
@@ -646,8 +584,6 @@ static int srpmb_probe(struct platform_device *pdev)
 		dev_err(&pdev->dev, "srpmb init_wsm failed: %x\n", ret);
 		return ret;
 	}
-
-	exynos_ufs_srpmb_set_wlun_uac(true);
 	return 0;
 }
 
