@@ -141,7 +141,7 @@ static inline void ufs_map_vs_regions(struct exynos_ufs *ufs)
 }
 
 /* Helper for UFS CAL interface */
-static int ufs_call_cal(struct exynos_ufs *ufs, int init, void *func)
+int ufs_call_cal(struct exynos_ufs *ufs, int init, void *func)
 {
 	struct ufs_cal_param *p = &ufs->cal_param;
 	struct ufs_vs_handle *handle = &ufs->handle;
@@ -496,8 +496,6 @@ static int exynos_ufs_config_externals(struct exynos_ufs *ufs)
 		regmap_update_bits(*p, q->offset, q->mask, q->val);
 	}
 
-	/* performance */
-	ufs_perf_reset(ufs->perf, ufs->hba, true);
 out:
 	return ret;
 }
@@ -644,6 +642,10 @@ static int exynos_ufs_init(struct ufs_hba *hba)
 
 	exynos_ufs_srpmb_config(hba);
 
+	/* init io perf stat, need an identifier later */
+	if (!ufs_perf_init(&ufs->perf, ufs->hba))
+		dev_err(ufs->dev, "Not enable UFS performance mode\n");
+
 	return 0;
 }
 
@@ -670,6 +672,10 @@ static void exynos_ufs_init_host(struct ufs_hba *hba)
 	goto out;
 
 success:
+	/* performance */
+	if (ufs->perf)
+		ufs_perf_reset(ufs->perf);
+
 	/* configure host */
 	exynos_ufs_config_host(ufs);
 	exynos_ufs_fmp_set_crypto_cfg(hba);
@@ -698,7 +704,8 @@ static int exynos_ufs_setup_clocks(struct ufs_hba *hba, bool on,
 			hsi_tcxo_far_control(0, 0);
 
 			/* reset perf context to start again */
-			ufs_perf_reset(ufs->perf, NULL, false);
+			if (ufs->perf)
+				ufs_perf_reset(ufs->perf);
 		}
 	} else {
 		ufs->c_state = on ? C_ON : C_OFF;
@@ -934,6 +941,22 @@ static int exynos_ufs_pwr_change_notify(struct ufs_hba *hba,
 	return ret;
 }
 
+/*
+ * Translating a bit-wise variable to a count essentially requires
+ * requires an iteration that sometimes lead to a big cost.
+ * This function remove the iteration and reduce time complexbility
+ * up to O(1). Now, even if the doorbell becomes biggers,
+ * there will be no change of time.
+ */
+static u32 __ufs_cal_set_bits(u32 reqs)
+{
+	/* Hamming Weight Algorithm */
+	reqs = reqs - ((reqs >> 1) & 0x55555555);
+	reqs = (reqs & 0x33333333) + ((reqs >> 2) & 0x33333333);
+	reqs = (reqs + (reqs >> 4)) & 0x0F0F0F0F;
+	return (reqs * 0x01010101) >> 24;
+}
+
 static void exynos_ufs_set_nexus_t_xfer_req(struct ufs_hba *hba,
 				int tag, bool cmd)
 {
@@ -943,6 +966,7 @@ static void exynos_ufs_set_nexus_t_xfer_req(struct ufs_hba *hba,
 	struct scsi_cmnd *scmd;
 	u32 type;
 	struct ufs_vs_handle *handle = &ufs->handle;
+	u32 qd;
 
 	if (!IS_C_STATE_ON(ufs) ||
 			(ufs->h_state != H_LINK_UP &&
@@ -970,7 +994,12 @@ static void exynos_ufs_set_nexus_t_xfer_req(struct ufs_hba *hba,
 			op = UFS_PERF_OP_R;
 		else if (scmd->cmnd[0] == 0x2A)
 			op = UFS_PERF_OP_W;
-		ufs_perf_update_stat(ufs->perf, scmd->request->__data_len, op);
+		else if (scmd->cmnd[0] == 0x35)
+			op = UFS_PERF_OP_S;
+		if (ufs->perf) {
+			qd = __ufs_cal_set_bits(hba->outstanding_reqs);
+			ufs_perf_update(ufs->perf, qd, scmd, op);
+		}
 
 		/* cmd_logging */
 		exynos_ufs_cmd_log_start(handle, hba, scmd);
@@ -1410,7 +1439,7 @@ static int exynos_ufs_populate_dt(struct device *dev, struct exynos_ufs *ufs)
 	ufs->cal_param.board = BRD_SMDK;
 	of_property_read_u8(np, "brd-for-cal", &ufs->cal_param.board);
 
-	ufs_perf_populate_dt(ufs->perf, np);
+//	ufs_perf_populate_dt(ufs->perf, np);
 
 	/* Auto hibern8 */
 	if (of_find_property(np, "samsung,support-ah8", NULL))
@@ -1848,10 +1877,6 @@ static int exynos_ufs_probe(struct platform_device *pdev)
 	if (ret)
 		goto free_exynos_ufs;
 	ufs_map_vs_regions(ufs);
-
-	/* init io perf stat, need an identifier later */
-	if (!ufs_perf_init(&ufs->perf, dev))
-		dev_err(dev, "Not enable UFS performance mode\n");
 
 	/* populate device tree nodes */
 	ret = exynos_ufs_populate_dt(dev, ufs);
