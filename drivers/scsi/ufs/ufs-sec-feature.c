@@ -13,7 +13,9 @@
 #include <asm/unaligned.h>
 #include <scsi/scsi_proto.h>
 #include <trace/hooks/ufshcd.h>
+#ifdef CONFIG_SEC_DEBUG
 #include <linux/sec_debug.h>
+#endif
 
 #include "ufs-sec-feature.h"
 #include "ufs-sec-sysfs.h"
