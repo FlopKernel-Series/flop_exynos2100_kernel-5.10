@@ -837,61 +837,6 @@ static void exynos_ufs_set_nexus_t_xfer_req(struct ufs_hba *hba,
 	}
 }
 
-static void exynos_ufs_compl_nexus_t_xfer_req(struct ufs_hba *hba,
-				int tag, bool is_scsi)
-{
-	struct exynos_ufs *ufs = to_exynos_ufs(hba);
-	struct ufs_vs_handle *handle = &ufs->handle;
-	struct ufshcd_lrb *lrbp;
-	struct scsi_cmnd *scmd;
-	u8 sense_key;
-	u8 asc = 0;
-	u8 ascq = 0;
-	u8 opcode = 0;
-	u32 lba = 0;
-	int transfer_len = 0;
-
-	/* cmd_logging */
-	if (is_scsi) {
-		exynos_ufs_cmd_log_end(handle, hba, tag);
-
-		lrbp = &hba->lrb[tag];
-		if (!lrbp->cmd)
-			return;
-
-		scmd = lrbp->cmd;
-
-		if (!lrbp->ucd_rsp_ptr)
-			return;
-
-		/* sense err check */
-		if (scsi_status_is_check_condition(scmd->result)) {
-			sense_key = lrbp->ucd_rsp_ptr->sr.sense_data[2] & 0x0F;
-			if ((sense_key == 0x3) || (sense_key == 0x4)) {
-				asc = lrbp->ucd_rsp_ptr->sr.sense_data[12];
-				ascq = lrbp->ucd_rsp_ptr->sr.sense_data[13];
-				opcode = scmd->cmnd[0];
-				lba = (scmd->cmnd[2] << 24) | (scmd->cmnd[3] << 16) |
-							(scmd->cmnd[4] << 8) | scmd->cmnd[5];
-				transfer_len = (scmd->cmnd[7] << 8) | scmd->cmnd[8];
-
-				pr_err("UFS : sense key 0x%x(asc 0x%x, ascq 0x%x), opcode 0x%x, lba 0x%x, len 0x%x.\n",
-						sense_key, asc, ascq, opcode, lba, transfer_len);
-
-#if IS_ENABLED(CONFIG_SEC_ABC)
-				if (sense_key == 0x3)
-					sec_abc_send_event("MODULE=storage@ERROR=ufs_medium_err");
-#endif 
-
-#if IS_ENABLED(CONFIG_SEC_DEBUG)
-				if (secdbg_mode_enter_upload())
-					(sense_key == 0x3)? panic("ufs medium error\n") : panic("ufs hardware error\n");
-#endif
-			}
-		}
-	}
-}
-
 static void exynos_ufs_set_nexus_t_task_mgmt(struct ufs_hba *hba, int tag, u8 tm_func)
 {
 	struct exynos_ufs *ufs = to_exynos_ufs(hba);
@@ -1042,7 +987,6 @@ static struct ufs_hba_variant_ops exynos_ufs_ops = {
 	.link_startup_notify = exynos_ufs_link_startup_notify,
 	.pwr_change_notify = exynos_ufs_pwr_change_notify,
 	.setup_xfer_req = exynos_ufs_set_nexus_t_xfer_req,
-	.compl_xfer_req = exynos_ufs_compl_nexus_t_xfer_req,
 	.setup_task_mgmt = exynos_ufs_set_nexus_t_task_mgmt,
 	.hibern8_notify = exynos_ufs_hibern8_notify,
 	.device_reset = exynos_ufs_device_reset,
