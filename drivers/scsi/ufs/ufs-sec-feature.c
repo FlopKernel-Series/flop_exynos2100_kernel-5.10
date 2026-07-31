@@ -478,6 +478,7 @@ static void ufs_sec_wb_probe(struct ufs_hba *hba, u8 *desc_buf)
 	u8 lun;
 	u32 d_lu_wb_buf_alloc = 0;
 	int err = 0;
+	u32 ext_ufs_feature;
 	char wq_name[sizeof("SEC_WB_wq")];
 
 	if (!ufs_sec_parse_wb_info(hba))
@@ -489,11 +490,10 @@ static void ufs_sec_wb_probe(struct ufs_hba *hba, u8 *desc_buf)
 	if (hba->desc_size[QUERY_DESC_IDN_DEVICE] < DEVICE_DESC_PARAM_EXT_UFS_FEATURE_SUP + 4)
 		goto wb_disabled;
 
-	dev_info->d_ext_ufs_feature_sup =
-		get_unaligned_be32(desc_buf +
-				   DEVICE_DESC_PARAM_EXT_UFS_FEATURE_SUP);
+	ext_ufs_feature = get_unaligned_be32(desc_buf +
+		DEVICE_DESC_PARAM_EXT_UFS_FEATURE_SUP);
 
-	if (!(dev_info->d_ext_ufs_feature_sup & UFS_DEV_WRITE_BOOSTER_SUP))
+	if (!(ext_ufs_feature & UFS_DEV_WRITE_BOOSTER_SUP))
 		goto wb_disabled;
 
 	/*
@@ -511,10 +511,8 @@ static void ufs_sec_wb_probe(struct ufs_hba *hba, u8 *desc_buf)
 	if (dev_info->wb_buffer_type == WB_BUF_MODE_SHARED &&
 			(hba->dev_info.wspecversion >= 0x310 ||
 			 hba->dev_info.wspecversion == 0x220)) {
-		dev_info->d_wb_alloc_units =
-		get_unaligned_be32(desc_buf +
-				   DEVICE_DESC_PARAM_WB_SHARED_ALLOC_UNITS);
-		if (!dev_info->d_wb_alloc_units)
+		if (!get_unaligned_be32(desc_buf +
+			DEVICE_DESC_PARAM_WB_SHARED_ALLOC_UNITS))
 			goto wb_disabled;
 	} else {
 		int buf_len;
