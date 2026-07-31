@@ -875,6 +875,7 @@ static int exynos_ufs_pwr_change_notify(struct ufs_hba *hba,
 {
 	struct exynos_ufs *ufs = to_exynos_ufs(hba);
 	struct uic_pwr_mode *act_pmd = &ufs->act_pmd_parm;
+	struct ufs_pa_layer_attr *pwr_info = &hba->max_pwr_info.info;
 	int ret = 0;
 
 	switch (notify) {
@@ -919,6 +920,12 @@ static int exynos_ufs_pwr_change_notify(struct ufs_hba *hba,
 					(!ret) ? res_token[0] : res_token[1]);
 
 		ufs->h_state = H_LINK_BOOST;
+
+		/*
+		 * W/A for AH8
+		 * have to use dme_peer cmd after send uic cmd
+		 */
+		ufshcd_dme_peer_get(hba, UIC_ARG_MIB(PA_MAXRXHSGEAR), &pwr_info->gear_tx);
 		ufs->skip_flush = false;
 
 		break;
