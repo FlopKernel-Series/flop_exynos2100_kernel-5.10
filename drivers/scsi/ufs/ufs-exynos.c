@@ -1495,6 +1495,32 @@ static ssize_t exynos_ufs_sysfs_default_show(struct exynos_ufs *ufs, char *buf,
 	return snprintf(buf, PAGE_SIZE, "%u\n", ufs->params[id]);
 }
 
+static ssize_t ufs_exynos_gear_scale_show(struct exynos_ufs *ufs, char *buf,
+		enum exynos_ufs_param_id id)
+{
+	struct uic_pwr_mode *pmd = &ufs->req_pmd_parm;
+
+	return snprintf(buf, PAGE_SIZE, "%d\n", pmd->gear);
+}
+
+static int ufs_exynos_gear_scale_store(struct exynos_ufs *ufs, u32 value,
+		enum exynos_ufs_param_id id)
+{
+	struct ufs_hba *hba = ufs->hba;
+	ssize_t ret = 0;
+
+	value = !!value;
+	ret = ufs_gear_change(hba, value);
+
+	return ret;
+}
+
+static struct exynos_ufs_sysfs_attr ufs_s_gear_scale = {
+	.attr = { .name = "gear_scale", .mode = 0666 },
+	.store = ufs_exynos_gear_scale_store,
+	.show = ufs_exynos_gear_scale_show,
+};
+
 #define UFS_S_RO(_name, _id)						\
 	static struct exynos_ufs_sysfs_attr ufs_s_##_name = {		\
 		.attr = { .name = #_name, .mode = 0444 },		\
@@ -1667,6 +1693,7 @@ const static struct attribute *ufs_s_sysfs_attrs[] = {
 	&ufs_s_h8_delay_ms.attr,
 	&ufs_s_monitor.attr,
 	&hibern8_status_attr.attr,
+	&ufs_s_gear_scale.attr,
 	NULL,
 };
 
