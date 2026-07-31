@@ -52,9 +52,6 @@
 		/* UFS IO coherency  */
 		samsung,sysreg-phandle = <&sysreg_hsi1_ufs>;
 
-		fmp-id = <0>;
-		smu-id = <0>;
-
 		/* CONFIG_SEC_UFS_WB_FEATURE */
 		sec,wb-enable;
 
