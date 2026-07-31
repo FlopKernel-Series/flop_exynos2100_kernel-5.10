@@ -52,15 +52,6 @@ enum {
 	UFS_S_TOKEN_NUM,
 };
 
-/* UFSHCD states */
-enum {
-	UFSHCD_STATE_RESET,
-	UFSHCD_STATE_ERROR,
-	UFSHCD_STATE_OPERATIONAL,
-	UFSHCD_STATE_EH_SCHEDULED_FATAL,
-	UFSHCD_STATE_EH_SCHEDULED_NON_FATAL,
-};
-
 static const char *ufs_s_str_token[UFS_S_TOKEN_NUM] = {
 	"fail to",
 };
