@@ -565,128 +565,6 @@ wb_disabled:
 	ufs_wb.wb_support = false;
 }
 
-/*stream id*/
-inline bool streamid_is_enabled(void)
-{
-	return ufs_vdi.stid_en;
-}
-
-static inline void set_streamid_state(bool set)
-{
-	ufs_vdi.stid_en = set;
-}
-
-/*ufs device support or not*/
-static inline bool streamid_is_allowed(void)
-{
-	return ufs_vdi.stid_support;
-}
-
-/*context id*/
-static inline bool contextid_is_allowed(void)
-{
-	return ufs_vdi.conid_support;
-}
-
-static void ufs_sec_streamid_probe(struct ufs_hba *hba, u8 *desc_buf)
-{
-	struct ufs_dev_info *dev_info = &hba->dev_info;
-	u32 ext_ufs_feature_sup = 0;
-	struct device_node *node = hba->dev->of_node;
-
-	/*check stream id feature*/
-	if (hba->desc_size[QUERY_DESC_IDN_DEVICE] <
-			DEVICE_DESC_PARAM_EXT_UFS_FEATURE_SUP + 4)
-		goto not_support;
-
-	ext_ufs_feature_sup =
-		get_unaligned_be32(desc_buf + DEVICE_DESC_PARAM_EXT_UFS_FEATURE_SUP);
-
-	if (!(dev_info->d_ext_ufs_feature_sup & UFS_SEC_DEV_STREAMID_SUP)) {
-		dev_info(hba->dev, "stream id is not supported in UFS device\n");
-		goto not_support;
-	}
-
-	/* get dt */
-	ufs_vdi.stid_dt = of_property_read_bool(node, "sec,streamid-enable");
-
-	/* read fStreamIdEn */
-	if (!ufshcd_query_flag_retry(hba, UPIU_QUERY_OPCODE_READ_FLAG,
-				QUERY_FLAG_IDN_STREAMID_EN, 0, &ufs_vdi.stid_en)) {
-		dev_info(hba->dev, "streamid_en flag is %s\n",
-				ufs_vdi.stid_en ? "enabled" : "disabled");
-	} else
-		goto not_support;
-
-	ufs_vdi.stid_support = true;
-	return;
-
-not_support:
-	ufs_vdi.stid_support = false;
-	set_streamid_state(false);
-}
-
-int ufs_sec_streamid_ctrl(struct ufs_hba *hba, bool value)
-{
-	bool set = value;
-	int ret = 0;
-	enum query_opcode opcode;
-
-	if (contextid_is_allowed() || !streamid_is_allowed()) {
-		dev_info(hba->dev, "%s: stream id is not supported\n", __func__);
-		return -ENOTSUPP;
-	}
-
-	if (hba->pm_op_in_progress) {
-		dev_err(hba->dev, "%s: pm_op_in_progress.\n", __func__);
-		return -EBUSY;
-	}
-
-	if (streamid_is_enabled() != set) {
-		pm_runtime_get_sync(hba->dev);
-
-		if (set)
-			opcode = UPIU_QUERY_OPCODE_SET_FLAG;
-		else
-			opcode = UPIU_QUERY_OPCODE_CLEAR_FLAG;
-
-		ret = ufshcd_query_flag_retry(hba, opcode,
-				QUERY_FLAG_IDN_STREAMID_EN, 0, NULL);
-		if (ret)
-			dev_info(hba->dev, "%s stream id is failed\n", set ? "Enabling" : "Disabling");
-		else {
-			set_streamid_state(set);
-			dev_info(hba->dev, "stream id is %s\n", set ? "enabled" : "disabled");
-		}
-
-		pm_runtime_put(hba->dev);
-	}
-
-	return ret;
-}
-
-static void ufs_sec_contextid_probe(struct ufs_hba *hba)
-{
-	u8 lun = 0;
-	int ret = 0;
-
-	for (lun = 0; lun < UFS_SEC_MAX_LUN_ID; lun++) {
-		if (!ufs_is_valid_unit_desc_lun(&hba->dev_info, lun,
-					UNIT_DESC_PARAM_CONTEXT_CAP)) {
-			continue;
-		}
-		ret = ufshcd_read_desc_param(hba, QUERY_DESC_IDN_UNIT, lun,
-				UNIT_DESC_PARAM_CONTEXT_CAP, (u8 *)&ufs_vdi.conid_cap[lun], 2);
-
-		if (!ret && ufs_vdi.conid_cap[lun]) {
-			dev_info(hba->dev, "LUN[%d] has context capability. value is 0x%x\n",
-					lun, ufs_vdi.conid_cap[lun]);
-			if (!ufs_vdi.conid_support)
-				ufs_vdi.conid_support = true;
-		}
-	}
-}
-
 /* panic notifier : begin */
 static void ufs_sec_print_evt(struct ufs_hba *hba, u32 id,
 			     char *err_name)
@@ -828,9 +706,6 @@ void ufs_set_sec_features(struct ufs_hba *hba)
 	ufs_sec_get_health_desc(hba);
 	ufs_sec_wb_probe(hba, desc_buf);
 
-	ufs_sec_contextid_probe(hba);
-	ufs_sec_streamid_probe(hba, desc_buf);
-
 	ufs_sysfs_add_sec_nodes(hba);
 
 	atomic_notifier_chain_register(&panic_notifier_list,
@@ -844,13 +719,6 @@ out:
 void ufs_sec_feature_config(struct ufs_hba *hba)
 {
 	ufs_sec_wb_config(hba, true);
-
-	if (contextid_is_allowed() && streamid_is_enabled())
-		ufs_sec_streamid_ctrl(hba, false);
-	else {
-		/* set streamid_en flag with dt value*/
-		ufs_sec_streamid_ctrl(hba, ufs_vdi.stid_dt);
-	}
 }
 
 void ufs_remove_sec_features(struct ufs_hba *hba)
@@ -1293,19 +1161,6 @@ static bool ufs_sec_get_scsi_cmd_info(struct ufshcd_lrb *lrbp, struct ufs_sec_cm
 static void sec_android_vh_ufs_prepare_command(void *data, struct ufs_hba *hba,
 		struct request *req, struct ufshcd_lrb *lrbp, int *err)
 {
-	struct scsi_cmnd *cmd = lrbp->cmd;
-
-	/* set the group number with write hint when stream id is enabled */
-	if ((cmd->cmnd[0] == WRITE_10 || cmd->cmnd[0] == WRITE_16) &&
-			(streamid_is_enabled() && !contextid_is_allowed()) &&
-			req->bio->bi_write_hint) {
-		if (cmd->cmnd[0] == WRITE_10)
-			cmd->cmnd[6] = req->bio->bi_write_hint & 0x1f;
-		else
-			cmd->cmnd[14] = req->bio->bi_write_hint & 0x1f;
-	}
-
-	*err = 0;
 }
 
 static void sec_android_vh_ufs_send_command(void *data, struct ufs_hba *hba, struct ufshcd_lrb *lrbp)

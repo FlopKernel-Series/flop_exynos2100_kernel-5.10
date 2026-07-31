@@ -61,13 +61,6 @@ struct ufs_vendor_dev_info {
 	char s_info[UFS_S_INFO_SIZE];
 	char shi[UFS_SHI_SIZE];
 	unsigned int ic;
-	/*context id*/
-	u16 conid_cap[UFS_SEC_MAX_LUN_ID];
-	bool conid_support;
-	/*stream id*/
-	bool stid_support;
-	bool stid_en;
-	bool stid_dt;
 	/*device stuck*/
 	bool device_stuck;
 };
