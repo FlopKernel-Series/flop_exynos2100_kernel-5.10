@@ -924,6 +924,8 @@ int abox_dump_register(struct abox_data *data, int gid, int id,
 
 SND_SOC_DAILINK_DEF(dailink_comp_dummy, DAILINK_COMP_ARRAY(COMP_DUMMY(),));
 
+#define ABOX_EXTRA_CARD_IDX_DUMP  2
+
 static void abox_dump_register_card_work_func(struct work_struct *work)
 {
 	int i;
@@ -944,7 +946,8 @@ static void abox_dump_register_card_work_func(struct work_struct *work)
 		link->num_codecs = ARRAY_SIZE(dailink_comp_dummy);
 		link->no_pcm = 1;
 	}
-	abox_register_extra_sound_card(abox_dump_card.dev, &abox_dump_card, 2);
+	abox_register_extra_sound_card(abox_dump_card.dev,
+			&abox_dump_card, ABOX_EXTRA_CARD_IDX_DUMP);
 }
 
 static DECLARE_DELAYED_WORK(abox_dump_register_card_work,
@@ -959,6 +962,8 @@ static int abox_dump_add_dai_link(struct device *dev)
 	abox_dbg(dev, "%s[%d]\n", __func__, id);
 
 	cancel_delayed_work_sync(&abox_dump_register_card_work);
+
+	abox_unregister_extra_sound_card(ABOX_EXTRA_CARD_IDX_DUMP);
 
 	if (abox_dump_card.num_links <= id) {
 		link = krealloc(abox_dump_card.dai_link,

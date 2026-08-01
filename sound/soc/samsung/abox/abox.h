@@ -856,6 +856,13 @@ extern int abox_register_extra_sound_card(struct device *dev,
 		struct snd_soc_card *card, unsigned int idx);
 
 /**
+ * unregister extra sound card
+ * abox_register_extra_sound_card(), if currently registered
+ * @param[in]	idx		order of the sound card
+ */
+extern int abox_unregister_extra_sound_card(unsigned int idx);
+
+/**
  * add or update extra firmware
  * @param[in]	dev		calling device
  * @param[in]	data		pointer to abox_data structure

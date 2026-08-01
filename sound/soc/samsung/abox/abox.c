@@ -2357,30 +2357,62 @@ static irqreturn_t abox_ipc_handler(int ipc, void *dev_id, ABOX_IPC_MSG *msg)
 	return IRQ_HANDLED;
 }
 
+static DEFINE_MUTEX(abox_extra_card_lock);
+static struct snd_soc_card *abox_extra_cards[SNDRV_CARDS];
+
 int abox_register_extra_sound_card(struct device *dev,
 		struct snd_soc_card *card, unsigned int idx)
 {
-	static DEFINE_MUTEX(lock);
-	static struct snd_soc_card *cards[SNDRV_CARDS];
-	int i;
+	int i, ret, err = 0;
 
-	if (idx >= ARRAY_SIZE(cards))
+	if (idx >= ARRAY_SIZE(abox_extra_cards))
 		return -EINVAL;
 
-	mutex_lock(&lock);
-	abox_dbg(dev, "%s(%s, %u)\n", __func__, card->name, idx);
+	for (i = 1; i < idx; i++) {
+		if (!abox_extra_cards[i])
+			return -EAGAIN;
+	}
 
-	for (i = ARRAY_SIZE(cards) - 1; i >= idx; i--)
-		if (cards[i])
-			snd_soc_unregister_card(cards[i]);
+	mutex_lock(&abox_extra_card_lock);
+	abox_info(dev, "%s(%s, %u)\n", __func__,
+			card ? card->name : "(null)", idx);
 
-	cards[idx] = card;
+	for (i = ARRAY_SIZE(abox_extra_cards) - 1; i >= idx; i--) {
+		if (abox_extra_cards[i]) {
+			snd_soc_unregister_card(abox_extra_cards[i]);
+			abox_extra_cards[i] = NULL;
+		}
+	}
 
-	for (i = idx; i < ARRAY_SIZE(cards); i++)
-		if (cards[i])
-			snd_soc_register_card(cards[i]);
+	if (card)
+		abox_extra_cards[idx] = card;
 
-	mutex_unlock(&lock);
+	for (i = idx; i < ARRAY_SIZE(abox_extra_cards); i++) {
+		if (abox_extra_cards[i]) {
+			ret = snd_soc_register_card(abox_extra_cards[i]);
+			if (ret < 0) {
+				abox_extra_cards[i] = NULL;
+				err = ret;
+			}
+		}
+	}
+
+	mutex_unlock(&abox_extra_card_lock);
+	return err;
+}
+
+int abox_unregister_extra_sound_card(unsigned int idx)
+{
+	if (idx >= ARRAY_SIZE(abox_extra_cards))
+		return -EINVAL;
+
+	mutex_lock(&abox_extra_card_lock);
+	if (abox_extra_cards[idx]) {
+		snd_soc_unregister_card(abox_extra_cards[idx]);
+		abox_extra_cards[idx] = NULL;
+	}
+	mutex_unlock(&abox_extra_card_lock);
+
 	return 0;
 }
 
