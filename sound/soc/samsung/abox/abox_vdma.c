@@ -896,12 +896,24 @@ static const struct PCMTASK_HARDWARE test_hardware = {
 };
 #endif
 
+static struct platform_device *abox_vdma_card_pdev;
+
 void abox_vdma_register_card(struct device *dev_abox)
 {
 	if (!dev_abox)
 		return;
 
-	platform_device_register_data(dev_abox, DEVICE_NAME, -1, NULL, 0);
+	if (abox_vdma_card_pdev)
+		return;
+
+	abox_vdma_card_pdev = platform_device_register_data(dev_abox,
+			DEVICE_NAME, -1, NULL, 0);
+
+	if (IS_ERR(abox_vdma_card_pdev)) {
+		abox_err(dev_abox, "%s: register failed: %ld\n",
+				__func__, PTR_ERR(abox_vdma_card_pdev));
+		abox_vdma_card_pdev = NULL;
+	}
 }
 
 void abox_vdma_init(struct device *dev_abox)
