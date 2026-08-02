@@ -79,6 +79,32 @@ struct dbg_snapshot_dpm {
 	unsigned int p_el1_serror;
 };
 
+struct local_printk_info {
+	u64	seq;
+	u64	ts_nsec;
+	u16	text_len;
+	u8	facility;
+	u8	flags:5;
+	u8	level:3;
+	u32	caller_id;
+#ifdef CONFIG_PRINTK_PROCESS
+	char	process[16];
+	int	pid;
+	u8	cpu;
+	u8	in_interrupt;
+#endif
+	struct dev_printk_info	dev_info;
+};
+
+struct local_printk_record {
+	struct local_printk_info *info;
+	char	*text_buf;
+	unsigned int	text_buf_size;
+};
+
+#define DSS_HOOK_PREFIX_MAX	72
+#define DSS_HOOK_LOG_LINE_MAX	(1024 - DSS_HOOK_PREFIX_MAX)
+
 void dbg_snapshot_register_vh_log(void);
 extern void dbg_snapshot_init_log(void);
 extern void dbg_snapshot_init_dpm(void);
@@ -103,6 +129,7 @@ extern void dbg_snapshot_set_enable_log_item(const char *name, int en);
 extern int dbg_snapshot_get_dpm_none_dump_mode(void);
 extern void dbg_snapshot_set_dpm_none_dump_mode(unsigned int mode);
 extern void cache_flush_all(void);
+extern void dbg_snapshot_hook_logger(const char *buf, size_t size, unsigned int id);
 
 extern struct dbg_snapshot_log *dss_log;
 extern struct dbg_snapshot_desc dss_desc;

@@ -364,7 +364,7 @@ static inline int dbg_snapshot_check_eob(struct dbg_snapshot_item *item,
 	return (unlikely(cur > max)) ? -1 : 0;
 }
 
-static void dbg_snapshot_hook_logger(const char *buf, size_t size,
+void dbg_snapshot_hook_logger(const char *buf, size_t size,
 				    unsigned int id)
 {
 	struct dbg_snapshot_item *item = &dss_items[id];

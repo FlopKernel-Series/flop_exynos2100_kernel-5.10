@@ -30,6 +30,7 @@
 #include <trace/events/power.h>
 #include <trace/events/sched.h>
 #include <trace/events/workqueue.h>
+#include <trace/hooks/logbuf.h>
 
 struct dbg_snapshot_log_item dss_log_items[] = {
 	[DSS_LOG_TASK_ID]	= {DSS_LOG_TASK,	{0, 0, 0, true}, },
@@ -963,6 +964,31 @@ static void disable_all_log_itmes(void)
 		dss_log_items[i].entry.enabled = 0;
 }
 
+static void dss_vh_logbuf(void *unused, struct printk_ringbuffer *rb,
+		struct printk_record *r)
+{
+	struct local_printk_record *mr = (struct local_printk_record *)r;
+	char buf[DSS_HOOK_LOG_LINE_MAX + DSS_HOOK_PREFIX_MAX];
+	size_t len;
+
+	if (!mr || !mr->info || !mr->text_buf)
+		return;
+
+	len = scnprintf(buf, sizeof(buf), "[%5llu.%06llu] %.*s\n",
+			mr->info->ts_nsec / 1000000000,
+			(mr->info->ts_nsec % 1000000000) / 1000,
+			mr->info->text_len, mr->text_buf);
+
+	if (!len)
+		return;
+
+	dbg_snapshot_hook_logger(buf, len, DSS_ITEM_KERNEL_ID);
+	dbg_snapshot_hook_logger(buf, len, DSS_ITEM_FIRST_ID);
+
+	if (mr->info->level <= LOGLEVEL_ERR)
+		dbg_snapshot_hook_logger(buf, len, DSS_ITEM_FATAL_ID);
+}
+
 void dbg_snapshot_init_log(void)
 {
 	struct dbg_snapshot_item *item = &dss_items[DSS_ITEM_KEVENTS_ID];
@@ -1004,6 +1030,9 @@ void dbg_snapshot_register_vh_log(void)
 		if (register_trace_workqueue_execute_end(dbg_snapshot_wq_end, NULL))
 			pr_err("dss wq end log VH register failed\n");
 	}
+
+	if (register_trace_android_vh_logbuf(dss_vh_logbuf, NULL))
+		pr_err("dss logbuf VH register failed\n");
 }
 
 void dbg_snapshot_start_log(void)
