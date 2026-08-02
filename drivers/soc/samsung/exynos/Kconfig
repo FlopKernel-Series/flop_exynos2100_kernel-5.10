@@ -345,13 +345,6 @@ config MCINFO_SYSFS
 	depends on EXYNOS_MCINFO
 	default	y if SYSFS
 
-config EXYNOS_MSN
-	tristate "Exynos Mobile Scheduler Notifier"
-	depends on SCHED_EMS
-	default m
-	help
-	  Enable Exynos Mobile Scheduler Notifier
-
 config EXYNOS_AFM
 	tristate "Exynos AFM Handler"
 	depends on CPU_FREQ
