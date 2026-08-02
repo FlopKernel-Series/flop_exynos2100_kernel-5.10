@@ -11,6 +11,61 @@
 #include <dt-bindings/soc/samsung/cpupm.h>
 
 / {
+	power-data {
+		#define CPU_CL0 "0-3"
+		#define CPU_CL1 "4-6"
+		#define CPU_CL2 "7"
+
+		#define CPUCL0_DMIPS_PER_MHZ 260
+		#define CPUCL1_DMIPS_PER_MHZ 880
+		#define CPUCL2_DMIPS_PER_MHZ 997
+
+		#define CPUCL0_DP_COEFF	89
+		#define CPUCL1_DP_COEFF	513
+		#define CPUCL2_DP_COEFF	757
+
+		#define CPUCL0_SP_COEFF	87
+		#define CPUCL1_SP_COEFF	253
+		#define CPUCL2_SP_COEFF	313
+
+		cpu {
+			ananke-power-data {
+				cpus = CPU_CL0;
+				capacity-dmips-mhz = <CPUCL0_DMIPS_PER_MHZ>;
+				dynamic-power-coefficient = <CPUCL0_DP_COEFF>;
+				static-power-coefficient = <CPUCL0_SP_COEFF>;
+
+				/* TODO: Backport ect static power support */
+				/* cal-id = <ACPM_DVFS_CPUCL0>; */
+				/* ect-param-vt = "DTM_LIT_VOLT_TEMP"; */
+				/* ect-param-a = "DTM_LIT_ASV"; */
+				/* tz-name = "LITTLE"; */
+			};
+			hercules-power-data {
+				cpus = CPU_CL1;
+				capacity-dmips-mhz = <CPUCL1_DMIPS_PER_MHZ>;
+				dynamic-power-coefficient = <CPUCL1_DP_COEFF>;
+				static-power-coefficient = <CPUCL1_SP_COEFF>;
+
+				/* cal-id = <ACPM_DVFS_CPUCL1>; */
+				/* ect-param-vt = "DTM_MID_VOLT_TEMP"; */
+				/* ect-param-a = "DTM_MID_ASV"; */
+				/* tz-name = "MID"; */
+			};
+			hera-power-data {
+				cpus = CPU_CL2;
+				capacity-dmips-mhz = <CPUCL2_DMIPS_PER_MHZ>;
+				dynamic-power-coefficient = <CPUCL2_DP_COEFF>;
+				static-power-coefficient = <CPUCL2_SP_COEFF>;
+
+				/* cal-id = <ACPM_DVFS_CPUCL2>; */
+				/* ect-param-vt = "DTM_BIG_VOLT_TEMP"; */
+				/* ect-param-a = "DTM_BIG_ASV"; */
+				/* tz-name = "BIG"; */
+			};
+		};
+	};
+
 	cpus: cpus {
 		#address-cells = <2>;
 		#size-cells = <0>;
@@ -42,7 +97,6 @@
 			dynamic-power-coefficient = <89>;
 			enable-method = "psci";
 			cpu-idle-states = <&ANANKE_CPU_SLEEP>;
-			sched-energy-data = <&ANANKE_ENERGY>;
 		};
 
 		cpu1: cpu@0100 {
@@ -53,7 +107,6 @@
 			dynamic-power-coefficient = <89>;
 			enable-method = "psci";
 			cpu-idle-states = <&ANANKE_CPU_SLEEP>;
-			sched-energy-data = <&ANANKE_ENERGY>;
 		};
 
 		cpu2: cpu@0200 {
@@ -64,7 +117,6 @@
 			dynamic-power-coefficient = <89>;
 			enable-method = "psci";
 			cpu-idle-states = <&ANANKE_CPU_SLEEP>;
-			sched-energy-data = <&ANANKE_ENERGY>;
 		};
 
 		cpu3: cpu@0300 {
@@ -75,7 +127,6 @@
 			dynamic-power-coefficient = <89>;
 			enable-method = "psci";
 			cpu-idle-states = <&ANANKE_CPU_SLEEP>;
-			sched-energy-data = <&ANANKE_ENERGY>;
 		};
 
 		cpu4: cpu@0400 {
@@ -86,7 +137,6 @@
 			dynamic-power-coefficient = <513>;
 			enable-method = "psci";
 			cpu-idle-states = <&HERCULES_CPU_SLEEP>;
-			sched-energy-data = <&HERCULES_ENERGY>;
 		};
 
 		cpu5: cpu@0500 {
@@ -97,7 +147,6 @@
 			dynamic-power-coefficient = <513>;
 			enable-method = "psci";
 			cpu-idle-states = <&HERCULES_CPU_SLEEP>;
-			sched-energy-data = <&HERCULES_ENERGY>;
 		};
 
 		cpu6: cpu@0600 {
@@ -108,7 +157,6 @@
 			dynamic-power-coefficient = <513>;
 			enable-method = "psci";
 			cpu-idle-states = <&HERCULES_CPU_SLEEP>;
-			sched-energy-data = <&HERCULES_ENERGY>;
 		};
 
 		cpu7: cpu@0700 {
@@ -119,7 +167,6 @@
 			dynamic-power-coefficient = <757>;
 			enable-method = "psci";
 			cpu-idle-states = <&HERA_CPU_SLEEP>;
-			sched-energy-data = <&HERA_ENERGY>;
 		};
 
 		idle-states {
@@ -150,25 +197,6 @@
 				exit-latency-us = <220>;
 				min-residency-us = <3500>;
 				status = "okay";
-			};
-		};
-
-		energy-data {
-			ANANKE_ENERGY: ananke-energy {
-				mips-per-mhz = <260>;
-				power-coefficient = <89>;
-				static-power-coefficient = <87>;
-				static-power-coefficient-2nd = <20>;
-			};
-			HERCULES_ENERGY: hercules-energy {
-				mips-per-mhz = <880>;
-				power-coefficient = <513>;
-				static-power-coefficient = <253>;
-			};
-			HERA_ENERGY: hera-energy {
-				mips-per-mhz = <997>;
-				power-coefficient = <757>;
-				static-power-coefficient = <313>;
 			};
 		};
 	};
