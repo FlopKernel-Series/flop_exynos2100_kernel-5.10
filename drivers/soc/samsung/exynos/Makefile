@@ -90,9 +90,6 @@ obj-$(CONFIG_EXYNOS_PM_QOS)	+= exynos_pm_qos.o
 obj-$(CONFIG_EXYNOS_DVFS_MANAGER)	+= exynos-dm.o
 obj-$(CONFIG_EXYNOS_MCINFO)	+= exynos-mcinfo.o
 
-# Exynos Mobile Scheduler Notifier
-obj-$(CONFIG_EXYNOS_MSN)	+= exynos-msn.o
-
 # AFM
 obj-$(CONFIG_EXYNOS_AFM)	+= exynos-afm.o
 
