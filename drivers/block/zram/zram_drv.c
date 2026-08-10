@@ -1035,7 +1035,9 @@ static int zram_try_mark_page(struct zram *zram, u32 index)
 			zram_test_flag(zram, index, ZRAM_UNDER_PPR)) {
 		zram_slot_unlock(zram, index);
 		return ABORT;
-	} else if (zram_test_flag(zram, index, ZRAM_UNDER_WB)) {
+	} else if (zram_test_flag(zram, index, ZRAM_UNDER_WB) ||
+		   zram_test_flag(zram, index, ZRAM_WB) ||
+		   zram_test_flag(zram, index, ZRAM_SAME)) {
 		zram_slot_unlock(zram, index);
 		return SKIP;
 	}
@@ -1334,22 +1336,27 @@ static int zram_writeback_fill_page(struct zram *zram, u32 index,
 static void zram_writeback_clear_flag(struct zram *zram, u32 index)
 {
 	unsigned long flags;
+	bool under_wb;
 
 	zram_slot_lock(zram, index);
 	if (zram_allocated(zram, index)) {
+		under_wb = zram_test_flag(zram, index, ZRAM_UNDER_WB);
 		zram_clear_flag(zram, index, ZRAM_UNDER_WB);
 		zram_clear_flag(zram, index, ZRAM_IDLE);
 		zram_clear_flag(zram, index, ZRAM_UNDER_PPR);
 
-		/* putback halted entry to zram lru list */
-		spin_lock_irqsave(&zram->list_lock, flags);
-		if (!list_empty(&zram->table[index].lru_list))
-			list_move_tail(&zram->table[index].lru_list, &zram->list);
-		else
-			list_add_tail(&zram->table[index].lru_list, &zram->list);
-		spin_unlock_irqrestore(&zram->list_lock, flags);
-		zram_set_flag(zram, index, ZRAM_LRU);
-		atomic64_inc(&zram->stats.lru_pages);
+		if (under_wb) {
+			spin_lock_irqsave(&zram->list_lock, flags);
+			if (!list_empty(&zram->table[index].lru_list))
+				list_move_tail(&zram->table[index].lru_list, &zram->list);
+			else
+				list_add_tail(&zram->table[index].lru_list, &zram->list);
+			spin_unlock_irqrestore(&zram->list_lock, flags);
+			if (!zram_test_flag(zram, index, ZRAM_LRU)) {
+				zram_set_flag(zram, index, ZRAM_LRU);
+				atomic64_inc(&zram->stats.lru_pages);
+			}
+		}
 	}
 	zram_slot_unlock(zram, index);
 }
@@ -3136,6 +3143,7 @@ out:
 	 */
 	zram_slot_lock(zram, index);
 	zram_free_page(zram, index);
+	zram_clear_flag(zram, index, ZRAM_UNDER_WB);
 
 	if (comp_len == PAGE_SIZE) {
 		zram_set_flag(zram, index, ZRAM_HUGE);
