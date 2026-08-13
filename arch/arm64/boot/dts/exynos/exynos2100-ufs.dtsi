@@ -85,7 +85,11 @@
 			mask = <0x300000>;
 			val = <0x300000>;
 		};
-		ufs-pm-qos { freq-int = <267000>; };
+		ufs-pm-qos {
+			freq-int = <267000>;
+			perf-int = <533000>;
+			perf-mif = <2028000>;
+		};
 	};
 
 	ufs_fixed_vcc: fixedregulator@0 {
