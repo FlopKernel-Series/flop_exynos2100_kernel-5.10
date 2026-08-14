@@ -7,6 +7,9 @@
  *
  */
 
+#include <dt-bindings/soc/samsung/debug-snapshot-def.h>
+#include <dt-bindings/soc/samsung/exynos2100-seclog.h>
+
 / {
 	reserved_memory: reserved-memory {
 		#address-cells = <2>;
@@ -41,44 +44,35 @@
 			#size-cells = <1>;
 
 			header: header {
-				reg = <0x00 0xf0000000 0x10000>;
+				reg = <0 DSS_HEADER_ADDR DSS_HEADER_SIZE>;
 				no-map;
 			};
-
 			log_kernel: log_kernel {
-				reg = <0x00 0xf0010000 0x200000>;
+				reg = <0 DSS_KERNEL_ADDR DSS_KERNEL_SIZE>;
 			};
-
 			log_platform: log_platform {
-				reg = <0x00 0xf0210000 0x400000>;
+				reg = <0 DSS_PLATFORM_ADDR DSS_PLATFORM_SIZE>;
 			};
-
 			log_s2d: log_s2d {
-				reg = <0x00 0xf0610000 0x1200000>;
+				reg = <0 DSS_S2D_ADDR DSS_S2D_SIZE>;
 			};
-
 			log_first: log_first {
-				reg = <0x00 0xf1810000 0x200000>;
+				reg = <0 DSS_FIRST_ADDR DSS_FIRST_SIZE>;
 			};
-
 			log_init: log_init {
-				reg = <0x00 0xf1a10000 0x40000>;
+				reg = <0 DSS_INIT_TASK_ADDR DSS_INIT_TASK_SIZE>;
 			};
-
 			log_arrdumpreset: log_arrdumpreset {
-				reg = <0x00 0xf1a50000 0xb00000>;
+				reg = <0 DSS_ARRAYRESET_ADDR DSS_ARRAYRESET_SIZE>;
 			};
-
 			log_arrdumppanic: log_arrdumppanic {
-				reg = <0x00 0xf2550000 0x600000>;
+				reg = <0 DSS_ARRAYPANIC_ADDR DSS_ARRAYPANIC_SIZE>;
 			};
-
 			log_kevents: log_kevents {
-				reg = <0x00 0xf2b50000 0x600000>;
+				reg = <0 DSS_KEVENTS_ADDR DSS_KEVENTS_SIZE>;
 			};
-
 			log_fatal: log_fatal {
-				reg = <0x00 0xf3150000 0x400000>;
+				reg = <0 DSS_FATAL_ADDR DSS_FATAL_SIZE>;
 			};
 		};
 
@@ -103,7 +97,7 @@
 
 		seclog_mem: seclog_mem {
 			compatible = "exynos,seclog";
-			reg = <0x00 0xc3000000 0x80000>;
+			reg = <0 SECLOG_LOG_BUF_BASE SECLOG_LOG_BUF_TOTAL_SIZE>;
 		};
 
 		s2mpu_table: s2mpu_table {
