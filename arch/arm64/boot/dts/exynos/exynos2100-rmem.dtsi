@@ -33,12 +33,6 @@
 			pmsg-size = <0x20000>;
 		};
 
-		sec_rdx_bootdev {
-			compatible = "exynos,sec_debug_rdx_bootdev";
-			no-ship;
-			reg = <0x08 0xb0000000 0xb600000>;
-		};
-
 		dss_rmem: debug_snapshot {
 			#address-cells = <2>;
 			#size-cells = <1>;
