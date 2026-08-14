@@ -244,7 +244,6 @@
 		clocks = <&clock OSCCLK>, <&clock GATE_WDT0_QCH>;
 		clock-names = "rate_watchdog", "gate_watchdog";
 		timeout-sec = <30>;
-		shutdown_wdt_timeout = <30>;
 		samsung,syscon-phandle = <&pmu_system_controller>;
 		index = <0>;
 		status = "okay";
