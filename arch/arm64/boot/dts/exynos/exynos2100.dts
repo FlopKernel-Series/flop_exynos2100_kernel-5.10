@@ -428,10 +428,6 @@
 		mcfrc,int_qos_minlock = <663000>;
 	};
 
-	pasr: pasr {
-		compatible = "samsung,exynos-pasr";
-	};
-
 	/* DMA */
 	amba: amba {
 		#address-cells = <2>;
