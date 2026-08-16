@@ -15,9 +15,14 @@
 
 #include <media/videobuf2-dma-sg.h>
 #include <linux/scatterlist.h>
-#include <linux/ion.h>
 #include <linux/dma-buf.h>
+
+#if IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
+#include <linux/dma-heap.h>
+#else
+#include <linux/ion.h>
 #include <uapi/linux/ion.h>
+#endif
 
 #include "npu-log.h"
 #include "npu-binary.h"
@@ -33,6 +38,23 @@
  *****                         wrapper function                          *****
  *****************************************************************************/
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
+#if IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
+static struct dma_buf *npu_memory_ion_alloc(size_t size, unsigned int flag)
+{
+	struct dma_buf *dma_buf = NULL;
+	struct dma_heap *dma_heap;
+
+	dma_heap = dma_heap_find("system-uncached");
+	if (dma_heap) {
+		dma_buf = dma_heap_buffer_alloc(dma_heap, size, 0, flag);
+		dma_heap_put(dma_heap);
+	} else {
+		npu_err("dma_heap is not exist\n");
+	}
+
+	return dma_buf;
+}
+#else
 static unsigned int __npu_memory_get_query_from_ion(const char *heapname)
 {
 	struct ion_heap_data data[ION_NUM_MAX_HEAPS];
@@ -52,7 +74,7 @@ static unsigned int __npu_memory_get_query_from_ion(const char *heapname)
 	return 1 << data[i].heap_id;
 }
 
-static struct dma_buf *npu_memory_ion_alloc(size_t size, unsigned long flag)
+static struct dma_buf *npu_memory_ion_alloc(size_t size, unsigned int flag)
 {
 	unsigned int heapmask = __npu_memory_get_query_from_ion("vendor_system_heap");
 
@@ -61,6 +83,7 @@ static struct dma_buf *npu_memory_ion_alloc(size_t size, unsigned long flag)
 
 	return ion_alloc(size, heapmask, flag);
 }
+#endif
 
 static dma_addr_t npu_memory_dma_buf_dva_map(struct npu_memory_buffer *buffer)
 {
@@ -315,18 +338,15 @@ void npu_memory_unmap(struct npu_memory *memory, struct npu_memory_buffer *buffe
 
 int npu_memory_alloc(struct npu_memory *memory, struct npu_memory_buffer *buffer, int prot)
 {
-	int ret = 0;
-	bool complete_suc = false;
-
 	struct dma_buf *dma_buf;
 	struct dma_buf_attachment *attachment;
 	struct sg_table *sgt;
 	dma_addr_t daddr;
+	int ret = 0;
+	bool complete_suc = false;
 	void *vaddr;
-
 	const struct vb2_mem_ops *mem_ops;
-
-	int flag;
+	unsigned int flag;
 	size_t size;
 	unsigned long flags;
 

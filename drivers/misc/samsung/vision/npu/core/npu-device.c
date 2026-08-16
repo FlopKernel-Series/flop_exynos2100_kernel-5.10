@@ -21,7 +21,6 @@
 #include <linux/device.h>
 
 #include <linux/iommu.h>
-#include <linux/ion.h>
 #include <linux/pm_runtime.h>
 #include <soc/samsung/sysevent_notif.h>
 
