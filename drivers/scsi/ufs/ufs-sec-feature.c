@@ -1247,7 +1247,7 @@ static void sec_android_vh_ufs_send_tm_command(void *data, struct ufs_hba *hba, 
 
 	memcpy(&treq, hba->utmrdl_base_addr + tag, sizeof(treq));
 
-	tm_func = (be32_to_cpu(treq.req_header.dword_1) >> 16) & 0xFF;
+	tm_func = (be32_to_cpu(treq.upiu_req.req_header.dword_1) >> 16) & 0xFF;
 
 	if (!strncmp(str, "tm_complete_err", sizeof("tm_complete_err")))
 		ufs_sec_tm_error_check(tm_func);
