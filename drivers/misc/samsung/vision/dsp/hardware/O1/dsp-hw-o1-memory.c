@@ -9,12 +9,10 @@
 #include <linux/types.h>
 #include <linux/slab.h>
 #include <linux/iommu.h>
-#if defined(CONFIG_EXYNOS_IOVMM) && defined(CONFIG_ION_EXYNOS)
-#include <linux/ion_exynos.h>
-#include <linux/exynos_iovmm.h>
-#include <asm/cacheflush.h>
-#else
 #include <linux/dma-buf.h>
+#if IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
+#include <linux/dma-heap.h>
+#else
 #include <linux/ion.h>
 #endif
 #include <linux/of_reserved_mem.h>
@@ -24,7 +22,13 @@
 #include "dsp-hw-o1-system.h"
 #include "dsp-hw-o1-memory.h"
 
-#if !defined(CONFIG_EXYNOS_IOVMM) || !defined(CONFIG_ION_EXYNOS)
+#if IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
+static bool __dsp_hw_o1_memory_ion_cached_dmabuf(struct dma_buf *dmabuf)
+{
+	dsp_check();
+	return !!strcmp(dmabuf->exp_name, "system-uncached");
+}
+#else
 static bool __dsp_hw_o1_memory_ion_cached_dmabuf(struct dma_buf *dmabuf)
 {
 	struct ion_buffer *buffer;
@@ -83,11 +87,7 @@ static int dsp_hw_o1_memory_map_buffer(struct dsp_memory *mem,
 	}
 	buf->sgt = sgt;
 
-#if defined(CONFIG_EXYNOS_IOVMM) && defined(CONFIG_ION_EXYNOS)
-	iova = ion_iovmm_map(attach, 0, buf->dbuf_size, buf->dir, IOMMU_CACHE);
-#else
 	iova = sg_dma_address(buf->sgt->sgl);
-#endif
 	if (IS_ERR_VALUE(iova)) {
 		ret = (int)iova;
 		dsp_err("Failed to map iova(%d)\n", ret);
@@ -96,11 +96,7 @@ static int dsp_hw_o1_memory_map_buffer(struct dsp_memory *mem,
 	buf->iova = iova;
 
 	/* dma-coherent is supported. cached values used only for debugging */
-#if defined(CONFIG_EXYNOS_IOVMM) && defined(CONFIG_ION_EXYNOS)
-	buf->cached = ion_cached_dmabuf(dbuf);
-#else
 	buf->cached = __dsp_hw_o1_memory_ion_cached_dmabuf(dbuf);
-#endif
 
 	dsp_dbg("buffer (%d/%zu/%#x/%d)\n",
 			buf->fd, buf->dbuf_size, (int)iova, buf->cached);
@@ -122,9 +118,6 @@ static int dsp_hw_o1_memory_unmap_buffer(struct dsp_memory *mem,
 		struct dsp_buffer *buf)
 {
 	dsp_enter();
-#if defined(CONFIG_EXYNOS_IOVMM) && defined(CONFIG_ION_EXYNOS)
-	ion_iovmm_unmap(buf->attach, buf->iova);
-#endif
 	dma_buf_unmap_attachment(buf->attach, buf->sgt, buf->dir);
 	dma_buf_detach(buf->dbuf, buf->attach);
 	dma_buf_put(buf->dbuf);
@@ -177,11 +170,6 @@ static int __dsp_hw_o1_memory_iovmm_map_sg(struct dsp_memory *mem,
 	return 0;
 }
 
-#if defined(CONFIG_EXYNOS_IOVMM) && defined(CONFIG_ION_EXYNOS)
-extern void exynos_sysmmu_tlb_invalidate(struct iommu_domain *iommu_domain,
-		dma_addr_t d_start, size_t size);
-#endif
-
 static int __dsp_hw_o1_memory_iovmm_unmap(struct dsp_memory *mem,
 		struct dsp_priv_mem *pmem)
 {
@@ -193,9 +181,6 @@ static int __dsp_hw_o1_memory_iovmm_unmap(struct dsp_memory *mem,
 		dsp_err("Failed to unmap sg[%s]\n", pmem->name);
 		return -EINVAL;
 	}
-#if defined(CONFIG_EXYNOS_IOVMM) && defined(CONFIG_ION_EXYNOS)
-	exynos_sysmmu_tlb_invalidate(mem->domain, pmem->iova, pmem->size);
-#endif
 
 	dsp_leave();
 	return 0;
@@ -232,7 +217,35 @@ static void dsp_hw_o1_memory_free(struct dsp_memory *mem,
 	dsp_leave();
 }
 
-#if !defined(CONFIG_EXYNOS_IOVMM) || !defined(CONFIG_ION_EXYNOS)
+#if IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
+static struct dma_buf *__dsp_hw_o1_dma_heap_alloc(
+		size_t size, unsigned int flag)
+{
+	struct dma_buf *dbuf = NULL;
+	struct dma_heap *dma_heap;
+
+	dma_heap = dma_heap_find("system-uncached");
+	if (dma_heap) {
+		dbuf = dma_heap_buffer_alloc(dma_heap, size, 0, flag);
+		dma_heap_put(dma_heap);
+	}
+	return dbuf;
+}
+
+static struct dma_buf *__dsp_hw_o1_dma_heap_alloc_secure(
+		size_t size, unsigned int flag)
+{
+	struct dma_buf *dbuf = NULL;
+	struct dma_heap *dma_heap;
+
+	dma_heap = dma_heap_find("secure_dsp");
+	if (dma_heap) {
+		dbuf = dma_heap_buffer_alloc(dma_heap, size, 0, flag);
+		dma_heap_put(dma_heap);
+	}
+	return dbuf;
+}
+#else
 static unsigned int __dsp_hw_o1_get_heap_mask(const char *heap_name)
 {
 	unsigned int heap_mask = 0;
@@ -260,9 +273,7 @@ static int dsp_hw_o1_memory_ion_alloc(struct dsp_memory *mem,
 		struct dsp_priv_mem *pmem)
 {
 	int ret;
-#if defined(CONFIG_EXYNOS_IOVMM) && defined(CONFIG_ION_EXYNOS)
-	const char *heap_name = "ion_system_heap";
-#else
+#if !IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
 	unsigned int heap_mask;
 #endif
 	struct dma_buf *dbuf;
@@ -275,8 +286,13 @@ static int dsp_hw_o1_memory_ion_alloc(struct dsp_memory *mem,
 	if (!pmem->size)
 		return 0;
 
-#if defined(CONFIG_EXYNOS_IOVMM) && defined(CONFIG_ION_EXYNOS)
-	dbuf = ion_alloc_dmabuf(heap_name, pmem->size, pmem->flags);
+#if IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
+	dbuf = __dsp_hw_o1_dma_heap_alloc(pmem->size, pmem->flags);
+	if (!dbuf) {
+		ret = -EINVAL;
+		dsp_err("Failed to get system dma_heap\n");
+		goto p_err_heap_mask;
+	}
 #else
 	heap_mask = __dsp_hw_o1_get_heap_mask("vendor_system_heap");
 	if (!heap_mask) {
@@ -348,12 +364,7 @@ static int dsp_hw_o1_memory_ion_alloc(struct dsp_memory *mem,
 		if (ret)
 			goto p_err_map_dva;
 	} else {
-#if defined(CONFIG_EXYNOS_IOVMM) && defined(CONFIG_ION_EXYNOS)
-		iova = ion_iovmm_map(attach, 0, pmem->size, pmem->dir,
-				IOMMU_CACHE);
-#else
 		iova = sg_dma_address(pmem->sgt->sgl);
-#endif
 		if (IS_ERR_VALUE(iova)) {
 			ret = (int)iova;
 			dsp_err("Failed to map iova(%d)[%s]\n",
@@ -382,9 +393,7 @@ p_err_map_attach:
 p_err_attach:
 	dma_buf_put(dbuf);
 p_err_alloc:
-#if !defined(CONFIG_EXYNOS_IOVMM) || !defined(CONFIG_ION_EXYNOS)
 p_err_heap_mask:
-#endif
 	return ret;
 }
 
@@ -397,10 +406,6 @@ static void dsp_hw_o1_memory_ion_free(struct dsp_memory *mem,
 
 	if (pmem->fixed_iova)
 		__dsp_hw_o1_memory_iovmm_unmap(mem, pmem);
-#if defined(CONFIG_EXYNOS_IOVMM) && defined(CONFIG_ION_EXYNOS)
-	else
-		ion_iovmm_unmap(pmem->attach, pmem->iova);
-#endif
 
 	if (pmem->kmap && pmem->backup)
 		vfree(pmem->bac_kvaddr);
@@ -418,9 +423,7 @@ static int dsp_hw_o1_memory_ion_alloc_secure(struct dsp_memory *mem,
 		struct dsp_priv_mem *pmem)
 {
 	int ret;
-#if defined(CONFIG_EXYNOS_IOVMM) && defined(CONFIG_ION_EXYNOS)
-	const char *heap_name = "secure_dsp_heap";
-#else
+#if !IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
 	unsigned int heap_mask;
 #endif
 	struct dma_buf *dbuf;
@@ -431,8 +434,13 @@ static int dsp_hw_o1_memory_ion_alloc_secure(struct dsp_memory *mem,
 	if (!pmem->size)
 		return 0;
 
-#if defined(CONFIG_EXYNOS_IOVMM) && defined(CONFIG_ION_EXYNOS)
-	dbuf = ion_alloc_dmabuf(heap_name, pmem->size, pmem->flags);
+#if IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
+	dbuf = __dsp_hw_o1_dma_heap_alloc_secure(pmem->size, pmem->flags);
+	if (!dbuf) {
+		ret = -EINVAL;
+		dsp_err("Failed to get secure_dsp dma_heap\n");
+		goto p_err_heap_mask;
+	}
 #else
 	heap_mask = __dsp_hw_o1_get_heap_mask("secure_dsp_heap");
 	if (!heap_mask) {
@@ -479,9 +487,7 @@ p_err_map_attach:
 p_err_attach:
 	dma_buf_put(dbuf);
 p_err_alloc:
-#if !defined(CONFIG_EXYNOS_IOVMM) || !defined(CONFIG_ION_EXYNOS)
 p_err_heap_mask:
-#endif
 	return ret;
 }
 
@@ -784,13 +790,8 @@ static int dsp_hw_o1_memory_probe(struct dsp_system *sys)
 	mem->dev = sys->dev;
 	mem->priv_mem_count = DSP_O1_PRIV_MEM_COUNT;
 
-#if defined(CONFIG_EXYNOS_IOVMM) && defined(CONFIG_ION_EXYNOS)
-	dma_set_mask(mem->dev, DMA_BIT_MASK(36));
-	mem->domain = get_domain_from_dev(mem->dev);
-#else
 	dma_set_mask(mem->dev, DMA_BIT_MASK(32));
 	mem->domain = iommu_get_domain_for_dev(mem->dev);
-#endif
 
 	pmem_list = kcalloc(DSP_O1_PRIV_MEM_COUNT, sizeof(*pmem_list),
 			GFP_KERNEL);
