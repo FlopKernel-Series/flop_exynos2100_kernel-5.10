@@ -17,7 +17,9 @@
 #include <linux/sched.h>
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
+#if IS_ENABLED(CONFIG_ION)
 #include <linux/ion.h>
+#endif
 
 #include <media/videobuf2-v4l2.h>
 #include <media/videobuf2-memops.h>
@@ -548,7 +550,7 @@ static struct dma_buf *vb2_dma_sg_get_dmabuf(void *buf_priv, unsigned long flags
 /*********************************************/
 /*       callbacks for DMABUF buffers        */
 /*********************************************/
-
+#if IS_ENABLED(CONFIG_ION)
 static void dma_buf_set_attrs(struct dma_buf_attachment *a)
 {
 	struct dma_buf *dmabuf = a->dmabuf;
@@ -562,6 +564,7 @@ static void dma_buf_set_attrs(struct dma_buf_attachment *a)
 	if (!(buffer->flags & ION_FLAG_CACHED))
 		a->dma_map_attrs |= DMA_ATTR_PRIVILEGED;
 }
+#endif
 
 static int vb2_dma_sg_map_dmabuf(void *mem_priv)
 {
@@ -578,7 +581,9 @@ static int vb2_dma_sg_map_dmabuf(void *mem_priv)
 		return 0;
 	}
 
+#if IS_ENABLED(CONFIG_ION)
 	dma_buf_set_attrs(buf->db_attach);
+#endif
 
 	/* get the associated scatterlist for this buffer */
 	sgt = dma_buf_map_attachment(buf->db_attach, buf->dma_dir);
