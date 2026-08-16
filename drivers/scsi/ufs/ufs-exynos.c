@@ -1120,7 +1120,7 @@ static int __exynos_ufs_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
 	 * In Hibern8 state,
 	 *	wb_off reset and WB off are required.
 	 */
-	if (ufshcd_is_system_pm(pm_op))
+	if (pm_op == UFS_SYSTEM_PM)
 		ufs_sec_wb_force_off(hba);
 #endif
 
