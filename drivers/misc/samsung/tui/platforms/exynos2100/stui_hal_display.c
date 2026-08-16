@@ -17,7 +17,11 @@
 #include <linux/pm.h>
 #include <linux/pm_runtime.h>
 #include <linux/version.h>
+#if IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
+#include <linux/dma-heap.h>
+#else
 #include <linux/ion.h>
+#endif
 #include <decon.h>
 
 #define ION_EXYNOS_FLAG_PROTECTED       (1 << 16)
@@ -76,6 +80,7 @@ void stui_free_video_space(void)
 	}
 }
 
+#if !IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
 unsigned int find_heapmask(void)
 {
 	int i, cnt = ion_query_heaps_kernel(NULL, 0);
@@ -96,15 +101,20 @@ unsigned int find_heapmask(void)
 
 	return 1 << data[i].heap_id;
 }
+#endif
 
 int stui_alloc_video_space(struct tui_hw_buffer *buffer)
 {
+	struct exynos_panel_info *lcd_info = decon_drvdata[0]->lcd_info;
 	unsigned long framebuf_size;
 	unsigned long workbuf_size;
-	unsigned int heapmask;
 	dma_addr_t phys_addr;
-
-	struct exynos_panel_info *lcd_info = decon_drvdata[0]->lcd_info;
+#if IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
+	const char *dma_heap_name = "tui-secure";
+	struct dma_heap *dma_heap;
+#else
+	unsigned int heapmask;
+#endif
 
 	pr_info(TUIHW_LOG_TAG " resolution %d * %d\n", lcd_info->xres, lcd_info->yres);
 	framebuf_size = (lcd_info->xres * lcd_info->yres * (DEFAULT_BPP >> 3));
@@ -112,9 +122,22 @@ int stui_alloc_video_space(struct tui_hw_buffer *buffer)
 	workbuf_size = (lcd_info->xres * lcd_info->yres * (2 * (DEFAULT_BPP >> 3) + 1));
 	workbuf_size = STUI_ALIGN_UP(workbuf_size, STUI_ALIGN_4kB_SZ);
 
+#if IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
+	dma_heap = dma_heap_find(dma_heap_name);
+	if (!dma_heap) {
+		pr_err(TUIHW_LOG_TAG "%s - fail to get dma_heap for tui\n", __func__);
+		goto err_alloc;
+	}
+
+	g_dma_buf = dma_heap_buffer_alloc(dma_heap,
+			framebuf_size + workbuf_size + STUI_ALIGN_4kB_SZ, 0, 0);
+	dma_heap_put(dma_heap);
+#else
 	heapmask = find_heapmask();
 
-	g_dma_buf = ion_alloc(framebuf_size + workbuf_size + STUI_ALIGN_4kB_SZ, heapmask, ION_EXYNOS_FLAG_PROTECTED);
+	g_dma_buf = ion_alloc(framebuf_size + workbuf_size + STUI_ALIGN_4kB_SZ,
+			heapmask, ION_EXYNOS_FLAG_PROTECTED);
+#endif
 	if (IS_ERR(g_dma_buf)) {
 		pr_err(TUIHW_LOG_TAG "fail to allocate dma buffer\n");
 		goto err_alloc;
