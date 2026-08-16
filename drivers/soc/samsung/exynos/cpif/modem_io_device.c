@@ -33,7 +33,12 @@
 #include <linux/mbim_queue.h>
 #endif
 
+#if IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
+#include <linux/dma-heap.h>
+#else
 #include <linux/ion.h>
+#endif
+
 #include <soc/samsung/exynos-modem-ctrl.h>
 
 #include "modem_prj.h"
@@ -655,14 +660,24 @@ static void io_dev_sim_state_changed(struct io_device *iod, bool sim_online)
 static bool io_dev_check_udp_gro_support(void)
 {
 	static bool gro_support;
-
+#if IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
+	struct dma_heap *heap;
+#else
 	struct ion_heap_data data[ION_NUM_MAX_HEAPS];
 	int cnt = 16;
 	int i;
+#endif
 
 	if (gro_support)
 		goto out;
 
+#if IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
+	heap = dma_heap_find("vframe-secure");
+	if (heap) {
+		gro_support = true;
+		dma_heap_put(heap);
+	}
+#else
 	cnt = ion_query_heaps_kernel(data, ION_NUM_MAX_HEAPS);
 
 	/* check exynos kernel */
@@ -675,6 +690,7 @@ static bool io_dev_check_udp_gro_support(void)
 			break;
 		}
 	}
+#endif
 
 out:
 	return gro_support;
