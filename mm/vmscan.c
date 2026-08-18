@@ -6871,44 +6871,52 @@ kswapd_try_sleep:
 	return 0;
 }
 
-static int kswapd_per_node_run(int nid)
+static int kswapd_per_node_run(int nid, int threads)
 {
 	pg_data_t *pgdat = NODE_DATA(nid);
+	struct task_struct *task;
 	int hid;
-	int ret = 0;
 
-	for (hid = 0; hid < kswapd_threads; ++hid) {
-		pgdat->mkswapd[hid] = kthread_run(kswapd, pgdat, "kswapd%d:%d",
-								nid, hid);
-		if (IS_ERR(pgdat->mkswapd[hid])) {
-			/* failure at boot is fatal */
-			WARN_ON(system_state < SYSTEM_RUNNING);
-			pr_err("Failed to start kswapd%d on node %d\n",
-				hid, nid);
-			ret = PTR_ERR(pgdat->mkswapd[hid]);
-			pgdat->mkswapd[hid] = NULL;
+	for (hid = 0; hid < threads; hid++) {
+		if (pgdat->mkswapd[hid])
 			continue;
+
+		if (!hid)
+			task = kthread_run(kswapd, pgdat, "kswapd%d", nid);
+		else
+			task = kthread_run(kswapd, pgdat, "kswapd%d:%d", nid, hid);
+
+		if (IS_ERR(task)) {
+			WARN_ON(system_state < SYSTEM_RUNNING);
+			pr_err("Failed to start kswapd%d on node %d: %ld\n",
+			       hid, nid, PTR_ERR(task));
+			return PTR_ERR(task);
 		}
+
+		pgdat->mkswapd[hid] = task;
 		if (!pgdat->kswapd)
-			pgdat->kswapd = pgdat->mkswapd[hid];
+			pgdat->kswapd = task;
 	}
 
-	return ret;
+	return 0;
 }
 
-static void kswapd_per_node_stop(int nid)
+static void kswapd_per_node_stop(int nid, int first)
 {
-	int hid = 0;
-	struct task_struct *kswapd;
+	pg_data_t *pgdat = NODE_DATA(nid);
+	struct task_struct *task;
+	int hid;
 
-	for (hid = 0; hid < kswapd_threads; hid++) {
-		kswapd = NODE_DATA(nid)->mkswapd[hid];
-		if (kswapd) {
-			kthread_stop(kswapd);
-			NODE_DATA(nid)->mkswapd[hid] = NULL;
-		}
+	for (hid = first; hid < MAX_KSWAPD_THREADS; hid++) {
+		task = pgdat->mkswapd[hid];
+		if (!task)
+			continue;
+
+		kthread_stop(task);
+		pgdat->mkswapd[hid] = NULL;
 	}
-	NODE_DATA(nid)->kswapd = NULL;
+	if (!first)
+		pgdat->kswapd = NULL;
 }
 
 /*
@@ -7008,24 +7016,10 @@ unsigned long shrink_all_memory(unsigned long nr_to_reclaim)
  */
 int kswapd_run(int nid)
 {
-	pg_data_t *pgdat = NODE_DATA(nid);
-	int ret = 0;
-
-	if (pgdat->kswapd)
+	if (NODE_DATA(nid)->kswapd)
 		return 0;
 
-	if (kswapd_threads > 1)
-		return kswapd_per_node_run(nid);
-
-	pgdat->kswapd = kthread_run(kswapd, pgdat, "kswapd%d", nid);
-	if (IS_ERR(pgdat->kswapd)) {
-		/* failure at boot is fatal */
-		BUG_ON(system_state < SYSTEM_RUNNING);
-		pr_err("Failed to start kswapd on node %d\n", nid);
-		ret = PTR_ERR(pgdat->kswapd);
-		pgdat->kswapd = NULL;
-	}
-	return ret;
+	return kswapd_per_node_run(nid, kswapd_threads);
 }
 
 /*
@@ -7034,18 +7028,68 @@ int kswapd_run(int nid)
  */
 void kswapd_stop(int nid)
 {
-	struct task_struct *kswapd = NODE_DATA(nid)->kswapd;
-
-	if (kswapd_threads > 1) {
-		kswapd_per_node_stop(nid);
-		return;
-	}
-
-	if (kswapd) {
-		kthread_stop(kswapd);
-		NODE_DATA(nid)->kswapd = NULL;
-	}
+	kswapd_per_node_stop(nid, 0);
 }
+
+#ifdef CONFIG_SYSFS
+static DEFINE_MUTEX(kswapd_threads_mutex);
+
+static ssize_t kswapd_threads_show(struct kobject *kobj,
+				   struct kobj_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", READ_ONCE(kswapd_threads));
+}
+
+static ssize_t kswapd_threads_store(struct kobject *kobj,
+				    struct kobj_attribute *attr,
+				    const char *buf, size_t count)
+{
+	int threads, nid, old_threads, ret = 0;
+
+	if (kstrtoint(buf, 10, &threads) || threads < 1 ||
+	    threads > MAX_KSWAPD_THREADS)
+		return -EINVAL;
+
+	get_online_mems();
+	mutex_lock(&kswapd_threads_mutex);
+	old_threads = kswapd_threads;
+
+	if (threads > old_threads) {
+		for_each_node_state(nid, N_MEMORY) {
+			ret = kswapd_per_node_run(nid, threads);
+			if (ret)
+				goto rollback;
+		}
+	} else if (threads < old_threads) {
+		for_each_node_state(nid, N_MEMORY)
+			kswapd_per_node_stop(nid, threads);
+	}
+
+	WRITE_ONCE(kswapd_threads, threads);
+	goto unlock;
+
+rollback:
+	for_each_node_state(nid, N_MEMORY)
+		kswapd_per_node_stop(nid, old_threads);
+unlock:
+	mutex_unlock(&kswapd_threads_mutex);
+	put_online_mems();
+
+	return ret ? ret : count;
+}
+
+static struct kobj_attribute kswapd_threads_attr = __ATTR_RW(kswapd_threads);
+
+static struct attribute *vmscan_attrs[] = {
+	&kswapd_threads_attr.attr,
+	NULL,
+};
+
+static const struct attribute_group vmscan_attr_group = {
+	.name = "vmscan",
+	.attrs = vmscan_attrs,
+};
+#endif
 
 static int __init kswapd_init(void)
 {
@@ -7054,6 +7098,11 @@ static int __init kswapd_init(void)
 	swap_setup();
 	for_each_node_state(nid, N_MEMORY)
  		kswapd_run(nid);
+
+#ifdef CONFIG_SYSFS
+	if (sysfs_create_group(mm_kobj, &vmscan_attr_group))
+		pr_err("vmscan: failed to register kswapd sysfs controls\n");
+#endif
 	return 0;
 }
 
