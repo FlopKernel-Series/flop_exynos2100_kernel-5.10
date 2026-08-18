@@ -52,6 +52,7 @@
 #include <linux/dax.h>
 #include <linux/psi.h>
 #include <linux/pagewalk.h>
+#include <linux/memblock.h>
 #include <linux/shmem_fs.h>
 #include <linux/ctype.h>
 #include <linux/debugfs.h>
@@ -195,6 +196,7 @@ int vm_swappiness = 60;
 
 #define DEF_KSWAPD_THREADS_PER_NODE 1
 static int kswapd_threads = DEF_KSWAPD_THREADS_PER_NODE;
+static bool kswapd_threads_cmdline __initdata;
 static int __init kswapd_per_node_setup(char *str)
 {
 	int tmp;
@@ -206,6 +208,7 @@ static int __init kswapd_per_node_setup(char *str)
 		return 0;
 
 	kswapd_threads = tmp;
+	kswapd_threads_cmdline = true;
 	return 1;
 }
 __setup("kswapd_per_node=", kswapd_per_node_setup);
@@ -7093,7 +7096,14 @@ static const struct attribute_group vmscan_attr_group = {
 
 static int __init kswapd_init(void)
 {
+	unsigned long total_ram_mib = memblock_phys_mem_size() >> 20;
 	int nid;
+
+	if (!kswapd_threads_cmdline && total_ram_mib > 8000)
+		kswapd_threads = DEF_KSWAPD_THREADS_PER_NODE + 1;
+
+	pr_info("kswapd: %lu MiB RAM, using %d threads per node\n",
+		total_ram_mib, kswapd_threads);
 
 	swap_setup();
 	for_each_node_state(nid, N_MEMORY)
