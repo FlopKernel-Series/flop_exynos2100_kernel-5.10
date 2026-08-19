@@ -625,6 +625,9 @@ static struct ufc_table_info *get_table_info(int ctrl_type)
  *                     MULTI REQUEST MANAGEMENT                      *
  *********************************************************************/
 static DEFINE_MUTEX(ufc_max_lock);
+static DEFINE_MUTEX(ufc_min_user_lock);
+static bool ufc_min_throttler;
+static bool ufc_min_wo_boost_throttler;
 static void ufc_update_max_limit(void);
 static void ufc_update_min_limit(void);
 
@@ -1087,7 +1090,10 @@ static ssize_t cpufreq_min_limit_store(struct device *dev,
 	if (!sscanf(buf, "%8d", &input))
 		return -EINVAL;
 
-	ufc_update_request(&user_ufc_req, input);
+	mutex_lock(&ufc_min_user_lock);
+	if (!throttlers_block_min() && !ufc_update_request(&user_ufc_req, input))
+		ufc_min_throttler = throttlers_current();
+	mutex_unlock(&ufc_min_user_lock);
 
 	return count;
 }
@@ -1107,8 +1113,13 @@ static ssize_t cpufreq_min_limit_wo_boost_store(struct device *dev,
 	if (!sscanf(buf, "%8d", &input))
 		return -EINVAL;
 
-	ufc.last_min_wo_boost_input = input;
-	ufc_update_min_limit_wo_boost();
+	mutex_lock(&ufc_min_user_lock);
+	if (!throttlers_block_min()) {
+		ufc.last_min_wo_boost_input = input;
+		ufc_min_wo_boost_throttler = throttlers_current();
+		ufc_update_min_limit_wo_boost();
+	}
+	mutex_unlock(&ufc_min_user_lock);
 
 	return count;
 }
@@ -1486,6 +1497,20 @@ static int exynos_ufc_refresh_throttlers(struct notifier_block *nb,
 {
 	if (mode >= THROTTLERS_MAX)
 		ufc_update_max_limit();
+
+	if (mode >= THROTTLERS_MIN_MAX) {
+		mutex_lock(&ufc_min_user_lock);
+		if (ufc_min_throttler) {
+			ufc_min_throttler = false;
+			ufc_update_request(&user_ufc_req, 0);
+		}
+		if (ufc_min_wo_boost_throttler) {
+			ufc_min_wo_boost_throttler = false;
+			ufc.last_min_wo_boost_input = 0;
+			ufc_update_min_limit_wo_boost();
+		}
+		mutex_unlock(&ufc_min_user_lock);
+	}
 
 	return NOTIFY_OK;
 }
