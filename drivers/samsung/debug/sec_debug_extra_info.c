@@ -376,7 +376,9 @@ static void set_item_val(const char *key, const char *fmt, ...)
 
 	p = get_item(key);
 	if (!p) {
+#if 0
 		pr_crit("%s: fail to find %s\n", __func__, key);
+#endif
 
 		return;
 	}
@@ -470,7 +472,9 @@ static void clear_item_val(const char *key)
 
 	p = get_item(key);
 	if (!p) {
+#if 0
 		pr_crit("%s: fail to find %s\n", __func__, key);
+#endif
 
 		return;
 	}
@@ -1168,7 +1172,9 @@ static void secdbg_exin_set_regs(struct pt_regs *regs)
 
 	memset(fbuf, 0, MAX_ITEM_VAL_LEN);
 
+#if 0
 	pr_crit("%s: set regs\n", __func__);
+#endif
 
 	offset += scnprintf(fbuf + offset, MAX_ITEM_VAL_LEN - offset, "pc:%llx/", regs->pc);
 	offset += scnprintf(fbuf + offset, MAX_ITEM_VAL_LEN - offset, "sp:%llx/", regs->sp);

@@ -996,7 +996,9 @@ static inline void dbg_snapshot_save_core(struct pt_regs *regs)
 		memcpy(core_reg, regs, sizeof(struct user_pt_regs));
 	}
 
+#if 0
 	dev_emerg(dss_desc.dev, "core register saved(CPU:%d)\n", cpu);
+#endif
 }
 
 static void dbg_snapshot_save_context(struct pt_regs *regs, bool stack_dump)
@@ -1015,10 +1017,15 @@ static void dbg_snapshot_save_context(struct pt_regs *regs, bool stack_dump)
 		dbg_snapshot_save_system(NULL);
 		dbg_snapshot_save_core(regs);
 		dbg_snapshot_ecc_dump(false);
+#if 0
 		dev_emerg(dss_desc.dev, "context saved(CPU:%d)\n", cpu);
+#endif
 		set_bit(cpu, cpumask_bits(&cpu_dss_context_saved_mask));
-	} else
+	}
+#if 0
+	else
 		dev_emerg(dss_desc.dev, "skip context saved(CPU:%d)\n", cpu);
+#endif
 
 	if (stack_dump)
 #if 0
@@ -1171,6 +1178,7 @@ static void show_extra_register_data(struct pt_regs *regs, int nbytes)
 	raw_spin_unlock_irqrestore(&dss_desc.ctrl_lock, flags);
 #endif
 }
+#endif
 
 static int dbg_snapshot_pre_die_handler(struct notifier_block *nb,
 				   unsigned long l, void *buf)
@@ -1182,7 +1190,9 @@ static int dbg_snapshot_pre_die_handler(struct notifier_block *nb,
 		return NOTIFY_DONE;
 
 	dbg_snapshot_save_context(regs, false);
+#if 0
 	dbg_snapshot_set_item_enable("log_kevents", false);
+#endif
 
 	return NOTIFY_DONE;
 }
@@ -1197,7 +1207,9 @@ static int dbg_snapshot_post_die_handler(struct notifier_block *nb,
 		return NOTIFY_DONE;
 
 	dbg_snapshot_backtrace(regs, buf);
+#if 0
 	show_extra_register_data(regs, 256);
+#endif
 
 	return NOTIFY_DONE;
 }
