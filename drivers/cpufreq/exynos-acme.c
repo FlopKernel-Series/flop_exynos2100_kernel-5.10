@@ -1504,6 +1504,10 @@ static ssize_t exynos_fc_clamp_store(struct kobject *kobj, struct kobj_attribute
 
 	limit = freq ? exynos_fc_resolve_clamp(domain, freq) : 0;
 	mutex_lock(&exynos_fc_lock);
+	if (throttlers_block_max()) {
+		mutex_unlock(&exynos_fc_lock);
+		return count;
+	}
 	WRITE_ONCE(domain->clamp_freq, freq);
 	WRITE_ONCE(domain->clamp_limit_freq, limit);
 	exynos_fc_refresh_domain(domain);

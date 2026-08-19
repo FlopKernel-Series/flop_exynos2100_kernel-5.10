@@ -297,7 +297,7 @@ static ssize_t throttlers_protection_store(struct kobject *kobj,
 	if (ret)
 		return ret;
 
-	if (mode < THROTTLERS_OFF || mode > THROTTLERS_MAX)
+	if (mode < THROTTLERS_OFF || mode > THROTTLERS_MIN_MAX)
 		return -EINVAL;
 
 	mutex_lock(&throttlers_mode_lock);
