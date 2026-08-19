@@ -927,6 +927,13 @@ config ANON_VMA_NAME
 	  area from being merged with adjacent virtual memory areas due to the
 	  difference in their name.
 
+config KSWAPD_CPU
+	hex "Default kswapd CPU affinity mask"
+	default 0
+	help
+	  Set the CPUs available to kswapd at boot. A mask of zero leaves the
+	  default scheduler affinity in place.
+
 # multi-gen LRU {
 config LRU_GEN
 	bool "Multi-Gen LRU"
