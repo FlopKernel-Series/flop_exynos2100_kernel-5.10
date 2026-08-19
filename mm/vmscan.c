@@ -41,6 +41,7 @@
 #include <linux/rwsem.h>
 #include <linux/delay.h>
 #include <linux/kthread.h>
+#include <linux/workqueue.h>
 #include <linux/freezer.h>
 #include <linux/memcontrol.h>
 #include <linux/delayacct.h>
@@ -6874,6 +6875,48 @@ kswapd_try_sleep:
 	return 0;
 }
 
+static DEFINE_MUTEX(kswapd_affinity_mutex);
+static cpumask_t kswapd_cpumask;
+
+static void kswapd_apply_affinity(struct task_struct *task)
+{
+	if (cpumask_intersects(&kswapd_cpumask, cpu_active_mask))
+		set_cpus_allowed_ptr(task, &kswapd_cpumask);
+}
+
+static void kswapd_update_affinity(void)
+{
+	int nid, hid;
+
+	for_each_node_state(nid, N_MEMORY) {
+		pg_data_t *pgdat = NODE_DATA(nid);
+
+		for (hid = 0; hid < MAX_KSWAPD_THREADS; hid++) {
+			if (pgdat->mkswapd[hid])
+				kswapd_apply_affinity(pgdat->mkswapd[hid]);
+		}
+	}
+}
+
+static void kswapd_restore_affinity(struct work_struct *work)
+{
+	cpus_read_lock();
+	get_online_mems();
+	mutex_lock(&kswapd_affinity_mutex);
+	kswapd_update_affinity();
+	mutex_unlock(&kswapd_affinity_mutex);
+	put_online_mems();
+	cpus_read_unlock();
+}
+
+static DECLARE_WORK(kswapd_affinity_work, kswapd_restore_affinity);
+
+static int kswapd_cpu_online(unsigned int cpu)
+{
+	schedule_work(&kswapd_affinity_work);
+	return 0;
+}
+
 static int kswapd_per_node_run(int nid, int threads)
 {
 	pg_data_t *pgdat = NODE_DATA(nid);
@@ -6885,9 +6928,11 @@ static int kswapd_per_node_run(int nid, int threads)
 			continue;
 
 		if (!hid)
-			task = kthread_run(kswapd, pgdat, "kswapd%d", nid);
+			task = kthread_create_on_node(kswapd, pgdat, nid,
+						     "kswapd%d", nid);
 		else
-			task = kthread_run(kswapd, pgdat, "kswapd%d:%d", nid, hid);
+			task = kthread_create_on_node(kswapd, pgdat, nid,
+						     "kswapd%d:%d", nid, hid);
 
 		if (IS_ERR(task)) {
 			WARN_ON(system_state < SYSTEM_RUNNING);
@@ -6896,9 +6941,13 @@ static int kswapd_per_node_run(int nid, int threads)
 			return PTR_ERR(task);
 		}
 
+		mutex_lock(&kswapd_affinity_mutex);
+		kswapd_apply_affinity(task);
 		pgdat->mkswapd[hid] = task;
-		if (!pgdat->kswapd)
+		if (!hid)
 			pgdat->kswapd = task;
+		wake_up_process(task);
+		mutex_unlock(&kswapd_affinity_mutex);
 	}
 
 	return 0;
@@ -6911,15 +6960,16 @@ static void kswapd_per_node_stop(int nid, int first)
 	int hid;
 
 	for (hid = first; hid < MAX_KSWAPD_THREADS; hid++) {
+		mutex_lock(&kswapd_affinity_mutex);
 		task = pgdat->mkswapd[hid];
-		if (!task)
-			continue;
-
-		kthread_stop(task);
 		pgdat->mkswapd[hid] = NULL;
+		if (!hid)
+			pgdat->kswapd = NULL;
+		mutex_unlock(&kswapd_affinity_mutex);
+
+		if (task)
+			kthread_stop(task);
 	}
-	if (!first)
-		pgdat->kswapd = NULL;
 }
 
 /*
@@ -7083,8 +7133,52 @@ unlock:
 
 static struct kobj_attribute kswapd_threads_attr = __ATTR_RW(kswapd_threads);
 
+static ssize_t kswapd_cpu_show(struct kobject *kobj,
+			       struct kobj_attribute *attr, char *buf)
+{
+	ssize_t len;
+
+	mutex_lock(&kswapd_affinity_mutex);
+	len = sysfs_emit(buf, "0x%*pb\n", cpumask_pr_args(&kswapd_cpumask));
+	mutex_unlock(&kswapd_affinity_mutex);
+
+	return len;
+}
+
+static ssize_t kswapd_cpu_store(struct kobject *kobj,
+				struct kobj_attribute *attr,
+				const char *buf, size_t count)
+{
+	unsigned long mask;
+	int cpu;
+
+	if (kstrtoul(buf, 0, &mask) || !mask)
+		return -EINVAL;
+
+	for_each_set_bit(cpu, &mask, BITS_PER_LONG) {
+		if (cpu >= nr_cpu_ids || !cpu_possible(cpu))
+			return -EINVAL;
+	}
+
+	cpus_read_lock();
+	get_online_mems();
+	mutex_lock(&kswapd_affinity_mutex);
+	cpumask_clear(&kswapd_cpumask);
+	for_each_set_bit(cpu, &mask, BITS_PER_LONG)
+		cpumask_set_cpu(cpu, &kswapd_cpumask);
+	kswapd_update_affinity();
+	mutex_unlock(&kswapd_affinity_mutex);
+	put_online_mems();
+	cpus_read_unlock();
+
+	return count;
+}
+
+static struct kobj_attribute kswapd_cpu_attr = __ATTR_RW(kswapd_cpu);
+
 static struct attribute *vmscan_attrs[] = {
 	&kswapd_threads_attr.attr,
+	&kswapd_cpu_attr.attr,
 	NULL,
 };
 
@@ -7097,7 +7191,8 @@ static const struct attribute_group vmscan_attr_group = {
 static int __init kswapd_init(void)
 {
 	unsigned long total_ram_mib = memblock_phys_mem_size() >> 20;
-	int nid;
+	unsigned long mask = CONFIG_KSWAPD_CPU;
+	int cpu, nid, ret;
 
 	if (!kswapd_threads_cmdline && total_ram_mib > 8000)
 		kswapd_threads = DEF_KSWAPD_THREADS_PER_NODE + 1;
@@ -7105,9 +7200,20 @@ static int __init kswapd_init(void)
 	pr_info("kswapd: %lu MiB RAM, using %d threads per node\n",
 		total_ram_mib, kswapd_threads);
 
+	for_each_set_bit(cpu, &mask, BITS_PER_LONG) {
+		if (cpu < nr_cpu_ids && cpu_possible(cpu))
+			cpumask_set_cpu(cpu, &kswapd_cpumask);
+	}
+
 	swap_setup();
 	for_each_node_state(nid, N_MEMORY)
- 		kswapd_run(nid);
+		kswapd_run(nid);
+
+	ret = cpuhp_setup_state_nocalls(CPUHP_AP_ONLINE_DYN, "mm/vmscan:online",
+				       kswapd_cpu_online, NULL);
+	if (ret < 0)
+		pr_err("vmscan: failed to register kswapd CPU hotplug callback: %d\n",
+		       ret);
 
 #ifdef CONFIG_SYSFS
 	if (sysfs_create_group(mm_kobj, &vmscan_attr_group))
