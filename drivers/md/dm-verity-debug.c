@@ -242,88 +242,90 @@ static void print_block_data(unsigned long long blocknr, unsigned char *data_to_
 int verity_handle_err_hex_debug(struct dm_verity *v, enum verity_block_type type,
         unsigned long long block, struct dm_verity_io *io, struct bvec_iter *iter)
 {
-    char verity_env[DM_VERITY_ENV_LENGTH];
-    char *envp[] = { verity_env, NULL };
-    const char *type_str = "";
-    struct dm_buffer *buf;
-    struct mapped_device *md = dm_table_get_md(v->ti->table);
-    struct bio *bio = dm_bio_from_per_bio_data(io, v->ti->per_io_data_size);
-    struct bio_vec bv;
-    u8 *data;
-    u8 *page;
+	char verity_env[DM_VERITY_ENV_LENGTH];
+	char *envp[] = { verity_env, NULL };
+	const char *type_str = "";
+	struct dm_buffer *buf;
+	struct mapped_device *md = dm_table_get_md(v->ti->table);
+	struct bio *bio = dm_bio_from_per_bio_data(io, v->ti->per_io_data_size);
+	struct bio_vec bv;
+	u8 *data;
+	u8 *page;
+	int ce;
 
-    int i;
-    char hex_str[65] = {0, };
-    /* Corruption should be visible in device status in all modes */
-    v->hash_failed = 1;
+	int i;
+	char hex_str[65] = {0, };
+	/* Corruption should be visible in device status in all modes */
+	v->hash_failed = 1;
 
-    if (v->corrupted_errs >= DM_VERITY_MAX_CORRUPTED_ERRS)
-        goto out;
+	ce = atomic_read(&v->corrupted_errs);
+	do {
+		if (ce >= DM_VERITY_MAX_CORRUPTED_ERRS)
+			goto out;
+	} while (!atomic_try_cmpxchg(&v->corrupted_errs, &ce, ce + 1));
 
-    v->corrupted_errs++;
+	switch (type) {
+		case DM_VERITY_BLOCK_TYPE_DATA:
+			type_str = "data";
+			break;
+		case DM_VERITY_BLOCK_TYPE_METADATA:
+			type_str = "metadata";
+			break;
+		default:
+			BUG();
+	}
 
-    switch (type) {
-        case DM_VERITY_BLOCK_TYPE_DATA:
-            type_str = "data";
-            break;
-        case DM_VERITY_BLOCK_TYPE_METADATA:
-            type_str = "metadata";
-            break;
-        default:
-            BUG();
-    }
+	if (empty_b_info()) {
+		pr_err("dm-verity-debug : b_info is empty !\n");
+	} else {
+		print_dmv_ctr_list();
+		print_blks_cnt(v->data_dev->name);
+		print_fc_blks_list();
+	}
 
-    if(empty_b_info()) {
-        pr_err("dm-verity-debug : b_info is empty !\n");
-    } else {
-        print_dmv_ctr_list();
-        print_blks_cnt(v->data_dev->name);
-        print_fc_blks_list();
-    }
+	DMERR("%s: %s block %llu is corrupted", v->data_dev->name, type_str, block);
 
-    DMERR("%s: %s block %llu is corrupted", v->data_dev->name, type_str, block);
+	for (i=0 ; i < v->salt_size; i++){
+		sprintf(hex_str + (i * 2), "%02x", *(v->salt + i));
+	}
+	DMERR("dm-verity salt: %s", hex_str);
 
-    for(i=0 ; i < v->salt_size; i++){
-        sprintf(hex_str + (i * 2), "%02x", *(v->salt + i));
-    }
-    DMERR("dm-verity salt: %s", hex_str);
+	if (!(strcmp(type_str, "metadata"))) {
+		data = dm_bufio_read(v->bufio, block, &buf);
+		print_block_data(0, (unsigned char *)(verity_io_real_digest(v, io)), 0, v->digest_size);
+		print_block_data(0, (unsigned char *)(verity_io_want_digest(v, io)), 0, v->digest_size);
+		print_block_data((unsigned long long)block, (unsigned char *)data, 0, PAGE_SIZE);
+	} else if (!(strcmp(type_str, "data"))) {
+		bv = bio_iter_iovec(bio, *iter);
+		page = kmap_atomic(bv.bv_page);
+		print_block_data(0, (unsigned char *)(verity_io_real_digest(v, io)), 0, v->digest_size);
+		print_block_data(0, (unsigned char *)(verity_io_want_digest(v, io)), 0, v->digest_size);
+		print_block_data((unsigned long long)block, (unsigned char *)page, 0, PAGE_SIZE);
+		kunmap_atomic(page);
+	} else {
+		DMERR("%s: %s block : Unknown block type", v->data_dev->name, type_str);
+	}
 
-    if (!(strcmp(type_str, "metadata"))) {
-        data = dm_bufio_read(v->bufio, block, &buf);
-        print_block_data(0, (unsigned char *)(verity_io_real_digest(v, io)), 0, v->digest_size);
-        print_block_data(0, (unsigned char *)(verity_io_want_digest(v, io)), 0, v->digest_size);
-        print_block_data((unsigned long long)block, (unsigned char *)data, 0, PAGE_SIZE);
-    } else if (!(strcmp(type_str, "data"))) {
-        bv = bio_iter_iovec(bio, *iter);
-        page = kmap_atomic(bv.bv_page);
-        print_block_data(0, (unsigned char *)(verity_io_real_digest(v, io)), 0, v->digest_size);
-        print_block_data(0, (unsigned char *)(verity_io_want_digest(v, io)), 0, v->digest_size);
-        print_block_data((unsigned long long)block, (unsigned char *)page, 0, PAGE_SIZE);
-        kunmap_atomic(page);
-    } else {
-        DMERR("%s: %s block : Unknown block type", v->data_dev->name, type_str);
-    }
+	panic("dmv corrupt");
 
-    panic("dmv corrupt");
+	if (ce + 1 == DM_VERITY_MAX_CORRUPTED_ERRS)
+		DMERR("%s: reached maximum errors", v->data_dev->name);
 
-    if (v->corrupted_errs == DM_VERITY_MAX_CORRUPTED_ERRS)
-        DMERR("%s: reached maximum errors", v->data_dev->name);
+	snprintf(verity_env, DM_VERITY_ENV_LENGTH, "%s=%d,%llu",
+		DM_VERITY_ENV_VAR_NAME, type, block);
 
-    snprintf(verity_env, DM_VERITY_ENV_LENGTH, "%s=%d,%llu",
-        DM_VERITY_ENV_VAR_NAME, type, block);
-
-    kobject_uevent_env(&disk_to_dev(dm_disk(md))->kobj, KOBJ_CHANGE, envp);
+	kobject_uevent_env(&disk_to_dev(dm_disk(md))->kobj, KOBJ_CHANGE, envp);
 
 out:
-    if (v->mode == DM_VERITY_MODE_LOGGING)
-        return 0;
+	if (v->mode == DM_VERITY_MODE_LOGGING)
+		return 0;
 
-    if (v->mode == DM_VERITY_MODE_RESTART) {
+	if (v->mode == DM_VERITY_MODE_RESTART) {
 #ifdef CONFIG_DM_VERITY_AVB
-        dm_verity_avb_error_handler();
+		dm_verity_avb_error_handler();
 #endif
-        kernel_restart("dm-verity device corrupted");
-    }
+		kernel_restart("dm-verity device corrupted");
+	}
 
-    return 1;
+	return 1;
 }
