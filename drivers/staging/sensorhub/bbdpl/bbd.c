@@ -783,33 +783,34 @@ ssize_t bbd_urgent_patch_read(struct file *user_filp,
 }
 
 /* Sysfs */
-static ssize_t store_sysfs_bbd_control(struct device *dev,
-	struct device_attribute *attr, const char *buf, size_t len)
+static ssize_t store_sysfs_bbd_control(struct kobject *kobj,
+	struct kobj_attribute *attr, const char *buf, size_t len)
 {
 	bbd_control(bbd_ptr, buf, strlen(buf)+1);
 	return len;
 }
 
-static ssize_t store_sysfs_lk_timeout(struct device *dev,
-	struct device_attribute *attr, const char *buf, size_t len)
+static ssize_t store_sysfs_lk_timeout(struct kobject *kobj,
+	struct kobj_attribute *attr, const char *buf, size_t len)
 {
 	int status = kstrtol(buf, 0, &bbd_ptr->lk.timeout_sec);
 
 	if (bbd_ptr->lk.timeout_sec < 10)
 		/* base timeout 10sec */
 		bbd_ptr->lk.timeout_sec = 10;
+
 	return status ? : len;
 }
 
-static ssize_t show_sysfs_lk_timeout(struct device *dev,
-	struct device_attribute *attr, char *buf)
+static ssize_t show_sysfs_lk_timeout(struct kobject *kobj,
+	struct kobj_attribute *attr, char *buf)
 {
 	return sprintf(buf, "timeout for lhd killer : %ld sec\n",
 			bbd_ptr->lk.timeout_sec);
 }
 
-static ssize_t store_sysfs_lk_enable(struct device *dev,
-	struct device_attribute *attr, const char *buf, size_t len)
+static ssize_t store_sysfs_lk_enable(struct kobject *kobj,
+	struct kobj_attribute *attr, const char *buf, size_t len)
 {
 	if (len)
 		bbd_ptr->lk.enabled = buf[0] == '0' ? false : true;
@@ -817,21 +818,24 @@ static ssize_t store_sysfs_lk_enable(struct device *dev,
 	return len;
 }
 
-static ssize_t show_sysfs_lk_enable(struct device *dev,
-	struct device_attribute *attr, char *buf)
+static ssize_t show_sysfs_lk_enable(struct kobject *kobj,
+	struct kobj_attribute *attr, char *buf)
 {
 	return sprintf(buf, "lhd killer %s\n",
 			bbd_ptr->lk.enabled ? "enabled" : "disabled");
 }
 
-static DEVICE_ATTR(bbd, 0220, NULL,	store_sysfs_bbd_control);
-static DEVICE_ATTR(lk_timeout, 0660, show_sysfs_lk_timeout, store_sysfs_lk_timeout);
-static DEVICE_ATTR(lk_enable, 0660, show_sysfs_lk_enable, store_sysfs_lk_enable);
+static struct kobj_attribute kobj_attr_bbd =
+	__ATTR(bbd, 0220, NULL, store_sysfs_bbd_control);
+static struct kobj_attribute kobj_attr_lk_timeout =
+	__ATTR(lk_timeout, 0660, show_sysfs_lk_timeout, store_sysfs_lk_timeout);
+static struct kobj_attribute kobj_attr_lk_enable =
+	__ATTR(lk_enable, 0660, show_sysfs_lk_enable, store_sysfs_lk_enable);
 
 static struct attribute *bbd_attributes[] = {
-	&dev_attr_bbd.attr,
-	&dev_attr_lk_timeout.attr,
-	&dev_attr_lk_enable.attr,
+	&kobj_attr_bbd.attr,
+	&kobj_attr_lk_timeout.attr,
+	&kobj_attr_lk_enable.attr,
 	NULL
 };
 
