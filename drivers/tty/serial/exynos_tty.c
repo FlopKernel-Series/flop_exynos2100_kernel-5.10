@@ -54,7 +54,6 @@
 #include <linux/mfd/syscon.h>
 #include <linux/regmap.h>
 #include <linux/reboot.h>
-#include <linux/ion.h>
 
 #include <asm/irq.h>
 
