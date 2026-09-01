@@ -841,7 +841,14 @@ static ssize_t set_ssp_control(struct device *dev,
 		pr_err("set light_seamless threshold = %d,%d", thd[0], thd[1]);
 #else
 		int thd = 200;
-		kstrtoint(buf + strlen(SSP_LIGHT_SEAMLESS_THD), 10, &thd);
+		int ret = kstrtoint(buf + strlen(SSP_LIGHT_SEAMLESS_THD), 10, &thd);
+
+		if (ret < 0) {
+			pr_err("[SSP]: %s - kstrtoint failed.(%d)\n", __func__, ret);
+			if (msg != NULL)
+				kfree(msg);
+			return ret;
+		}
 		
 		pr_err("set light_seamless threshold = %d", thd);
 #endif
