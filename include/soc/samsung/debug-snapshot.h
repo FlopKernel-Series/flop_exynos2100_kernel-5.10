@@ -14,7 +14,9 @@
 #ifndef DEBUG_SNAPSHOT_H
 #define DEBUG_SNAPSHOT_H
 
+#include <linux/printk.h>
 #include <dt-bindings/soc/samsung/debug-snapshot-def.h>
+
 #if IS_ENABLED(CONFIG_DEBUG_SNAPSHOT)
 #include <linux/sched/clock.h>
 
@@ -315,3 +317,26 @@ struct dbg_snapshot_helper_ops {
 	int (*run_scandump_mode)(void);
 };
 #endif
+
+/*
+ * SEC_DEBUG_AUTO_COMMENT will not be ported to this kernel tree,
+ * so pr_auto() always falls back to a plain KERN_EMERG printk.
+ * Kept here (instead of core printk.h) since it is only used by
+ * drivers/soc/samsung/exynos/.
+ */
+#if !IS_ENABLED(CONFIG_SEC_DEBUG_AUTO_COMMENT)
+/* TODO : retain the original log level */
+#define pr_auto(level, fmt, ...) \
+	printk(KERN_EMERG pr_fmt(fmt), ##__VA_ARGS__)
+#define pr_auto_disable(index) do { } while (0)
+#define pr_auto_once(index) do { } while (0)
+#define ASL1	0
+#define ASL2	0
+#define ASL3	0
+#define ASL4	0
+#define ASL5	0
+#define ASL6	0
+#define ASL7	0
+#define ASL8	0
+#define ASL9	0
+#endif /* !SEC_DEBUG_AUTO_COMMENT */

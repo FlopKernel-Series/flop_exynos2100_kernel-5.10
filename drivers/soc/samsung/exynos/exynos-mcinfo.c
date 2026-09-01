@@ -20,6 +20,8 @@
 #include <linux/slab.h>
 #include <linux/debugfs.h>
 
+#include <soc/samsung/debug-snapshot.h>
+
 struct mcinfo_data {
 	struct device	*dev;
 	void __iomem	**base;
