@@ -1,14 +1,15 @@
+#include <linux/module.h>
 #include <linux/types.h>
 #include <linux/kernel.h>
 #include <linux/platform_device.h>
-#include <soc/samsung/exynos_pm_qos.h>
 #include <linux/slab.h>
 #include <linux/sched/clock.h>
 
+#include <soc/samsung/exynos_pm_qos.h>
 #include <soc/samsung/acpm_ipc_ctrl.h>
 #include <soc/samsung/exynos-devfreq.h>
 #include <soc/samsung/exynos_debug_freq.h>
-#include <linux/module.h>
+#include <soc/samsung/debug-snapshot.h>
 
 #include "acpm_dvfs.h"
 #include "cmucal.h"

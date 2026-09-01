@@ -12,10 +12,12 @@
  * published by the Free Software Foundation.
  */
 
+#include <linux/module.h>
+
 #include <soc/samsung/exynos-pd.h>
 #include <soc/samsung/bts.h>
 #include <soc/samsung/cal-if.h>
-#include <linux/module.h>
+#include <soc/samsung/debug-snapshot.h>
 
 #if IS_ENABLED(CONFIG_SEC_DEBUG)
 #include <linux/sec_debug.h>
