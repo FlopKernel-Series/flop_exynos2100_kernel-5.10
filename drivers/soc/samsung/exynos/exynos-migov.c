@@ -1337,7 +1337,11 @@ static s32 init_domain_data(struct device_node *root,
 	if (!ret) {
 		dom->attr_group.name = domain_name[dom->id];
 		dom->attr_group.attrs = private_attrs[dom->id];
-		sysfs_create_group(migov.kobj, &dom->attr_group);
+
+		ret = sysfs_create_group(migov.kobj, &dom->attr_group);
+		if (ret)
+			pr_err("migov: Failed to create sysfs group for domain(id=%d)\n",
+				dom->id);
 	}
 
 	return 0;
