@@ -91,13 +91,18 @@ static int exynos_sci_parse_dt(struct device_node *np,
 	sci_h->handler = (void *)exynos_sci_handler;
 	strcpy(sci_h->name, "sci_h");
 
-	devm_request_irq(sci_data->dev, sci_h->irq, sci_h->handler,
+	ret = devm_request_irq(sci_data->dev, sci_h->irq, sci_h->handler,
 #ifdef MULTI_IRQ_SUPPORT_ITMON
 			IRQF_NOBALANCING | IRQF_GIC_MULTI_TARGET,
 #else
 			IRQF_NOBALANCING,
 #endif
 			sci_h->name, NULL);
+
+	if (ret) {
+		SCI_ERR("%s: Failed to request irq(%d)\n", __func__, sci_h->irq);
+		return ret;
+	}
 
 	ret = of_property_read_u32(np, "use_init_llc_region",
 					&data->use_init_llc_region);
