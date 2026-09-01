@@ -217,13 +217,27 @@ static const struct attribute_group sec_pm_cpufreq_group = {
 static void sec_pm_init_sysfs(void)
 {
 	static int init_done;
+	int ret;
 
 	if (init_done)
 		return;
 
 	pr_info("%s\n", __func__);
+
 	sec_pm_dev = sec_device_create(NULL, "sec_pm_cpufreq");
-	sysfs_create_group(&sec_pm_dev->kobj, &sec_pm_cpufreq_group);
+	if (IS_ERR(sec_pm_dev)) {
+		pr_err("%s: failed to create sec_pm_dev (%ld)\n",
+				__func__, PTR_ERR(sec_pm_dev));
+		return;
+	}
+
+	ret = sysfs_create_group(&sec_pm_dev->kobj,
+			&sec_pm_cpufreq_group);
+	if (ret) {
+		pr_err("%s: failed to create sysfs group (%d)\n",
+			__func__, ret);
+	}
+
 	init_done = 1;
 }
 
