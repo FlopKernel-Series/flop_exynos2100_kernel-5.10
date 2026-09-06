@@ -21,6 +21,17 @@
 
 #define USE_CAMERA_ACTUATOR_12BIT_POSITION
 
+#if IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
+#define USE_CAMERA_HEAP
+#define USE_CAMERA_HEAP_FOR_ALL
+#ifdef USE_CAMERA_HEAP
+#define CAMERA_HEAP_NAME		"camera"
+#define CAMERA_HEAP_NAME_LEN		6
+#define CAMERA_HEAP_UNCACHED_NAME	"camera-uncached"
+#define CAMERA_HEAP_UNCACHED_NAME_LEN	15
+#endif
+#endif
+
 #if defined(CONFIG_CAMERA_USU_V01)
 #include "is-vendor-config_usu_v01.h"
 #elif defined(CONFIG_CAMERA_USU_V02)
