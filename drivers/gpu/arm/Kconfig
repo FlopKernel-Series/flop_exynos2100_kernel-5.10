@@ -21,6 +21,8 @@
 
 menu "ARM GPU Configuration"
 
+source "drivers/gpu/arm/exynos/Kconfig"
+
 config MALI_DDK_VALHALL_R38P1
 	bool "Valhall r38p1 driver"
 	default y

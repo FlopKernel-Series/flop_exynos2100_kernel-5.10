@@ -49,10 +49,6 @@ config MALI_REAL_HW
 	depends on MALI_MIDGARD
 	def_bool !MALI_NO_MALI
 
-menu "Platform specific options"
-source "drivers/gpu/arm/exynos/Kconfig"
-endmenu
-
 config MALI_CSF_SUPPORT
 	bool "Enable Mali CSF based GPU support"
 	depends on MALI_MIDGARD=m
