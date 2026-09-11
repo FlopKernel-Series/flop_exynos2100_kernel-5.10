@@ -153,7 +153,9 @@ static void xhci_exynos_set_hc_event_deq_audio(struct xhci_hcd *xhci)
 			&g_xhci_exynos->ir_set_audio->erst_dequeue);
 }
 
-void xhci_exynos_parse_endpoint(struct xhci_hcd *xhci, struct usb_device *udev, struct usb_endpoint_descriptor *desc, struct xhci_container_ctx *ctx)
+void xhci_exynos_parse_endpoint(struct xhci_hcd *xhci, struct usb_device *udev,
+		struct usb_endpoint_descriptor *desc,
+		struct xhci_container_ctx *ctx)
 {
 	struct usb_endpoint_descriptor *d = desc;
 	int size = 0x100;
@@ -214,9 +216,8 @@ void xhci_exynos_parse_endpoint(struct xhci_hcd *xhci, struct usb_device *udev, 
 			}
 		}
 	}
-
-
 }
+
 int xhci_exynos_address_device(struct usb_hcd *hcd, struct usb_device *udev)
 {
 	struct xhci_hcd *xhci;
@@ -231,6 +232,7 @@ int xhci_exynos_address_device(struct usb_hcd *hcd, struct usb_device *udev)
 	pr_debug("%s ---", __func__);
 	return ret;
 }
+
 int xhci_exynos_add_endpoint(struct usb_hcd *hcd, struct usb_device *udev,
 		struct usb_host_endpoint *ep)
 {
@@ -278,6 +280,7 @@ int xhci_exynos_add_endpoint(struct usb_hcd *hcd, struct usb_device *udev,
 	pr_debug("%s ---", __func__);
 	return ret;
 }
+
 static int xhci_exynos_alloc_event_ring(struct xhci_hcd *xhci, gfp_t flags)
 {
 	dma_addr_t	dma;
@@ -1415,28 +1418,12 @@ static struct attribute *xhci_exynos_attrs[] = {
 ATTRIBUTE_GROUPS(xhci_exynos);
 
 #ifdef CONFIG_OF
-static const struct xhci_plat_priv xhci_plat_marvell_armada = {
-	.init_quirk = xhci_mvebu_mbus_init_quirk,
-};
-
-static const struct xhci_plat_priv xhci_plat_marvell_armada3700 = {
-	.init_quirk = xhci_mvebu_a3700_init_quirk,
-};
-
-static const struct xhci_plat_priv xhci_plat_renesas_rcar_gen2 = {
-	SET_XHCI_PLAT_PRIV_FOR_RCAR(XHCI_RCAR_FIRMWARE_NAME_V1)
-};
-
-static const struct xhci_plat_priv xhci_plat_renesas_rcar_gen3 = {
-	SET_XHCI_PLAT_PRIV_FOR_RCAR(XHCI_RCAR_FIRMWARE_NAME_V3)
-};
-
 static const struct of_device_id usb_xhci_of_match[] = {
 	{
-		.compatible = "generic-xhci",
-	}, {
-		.compatible = "xhci-platform",
-	},
+	 .compatible = "generic-xhci",
+	 }, {
+	     .compatible = "xhci-platform",
+	     },
 	{},
 };
 MODULE_DEVICE_TABLE(of, usb_xhci_of_match);
@@ -1465,6 +1452,7 @@ static void xhci_pm_runtime_init(struct device *dev)
 	init_waitqueue_head(&dev->power.wait_queue);
 }
 
+#ifdef CONFIG_SND_EXYNOS_USB_AUDIO
 static struct xhci_plat_priv_overwrite xhci_plat_vendor_overwrite;
 
 int xhci_exynos_register_vendor_ops(struct xhci_vendor_ops *vendor_ops)
@@ -1501,7 +1489,6 @@ static void xhci_vendor_cleanup(struct xhci_hcd *xhci)
 	xhci->vendor_ops = NULL;
 }
 
-#ifdef CONFIG_SND_EXYNOS_USB_AUDIO
 static struct xhci_vendor_ops ops = {
 	.vendor_init = xhci_exynos_vendor_init,
 	.vendor_cleanup = xhci_exynos_vendor_cleanup,
@@ -1688,11 +1675,11 @@ static int xhci_exynos_probe(struct platform_device *pdev)
 	g_xhci_exynos = devm_kzalloc(&pdev->dev, sizeof(struct xhci_hcd_exynos), GFP_KERNEL);
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO
 	g_hwinfo = devm_kzalloc(hcd->self.sysdev, sizeof(struct hcd_hw_info), GFP_KERNEL);
-#endif
 
 	ret = xhci_vendor_init(xhci);
 	if (ret)
 		goto put_hcd;
+#endif
 
 	if (g_xhci_exynos)
 		xhci_exynos = g_xhci_exynos;
@@ -1852,7 +1839,6 @@ static int xhci_exynos_probe(struct platform_device *pdev)
 skip_uram:
 
 	xhci_exynos->xhci_alloc = &xhci_pre_alloc;
-
 #endif
 
 	if (main_wakelock)
@@ -2051,7 +2037,9 @@ remove_hcd:
 #endif
 	usb_remove_hcd(hcd);
 
+#ifdef CONFIG_SND_EXYNOS_USB_AUDIO
 	xhci_vendor_cleanup(xhci);
+#endif
 	wakeup_source_unregister(xhci_exynos->main_wakelock);
 	wakeup_source_unregister(xhci_exynos->shared_wakelock);
 
@@ -2080,6 +2068,7 @@ static void xhci_exynos_shutdown(struct platform_device *dev)
 	platform_set_drvdata(dev, xhci_exynos);
 }
 */
+
 extern u32 otg_is_connect(void);
 static int __maybe_unused xhci_exynos_suspend(struct device *dev)
 {
@@ -2145,7 +2134,7 @@ static int __maybe_unused xhci_exynos_resume(struct device *dev)
 	return ret;
 }
 
-static const struct dev_pm_ops xhci_plat_pm_ops = {
+static const struct dev_pm_ops xhci_exynos_pm_ops = {
 	SET_SYSTEM_SLEEP_PM_OPS(xhci_exynos_suspend, xhci_exynos_resume)
 };
 
@@ -2164,7 +2153,7 @@ static struct platform_driver usb_xhci_driver = {
 	//.shutdown = xhci_exynos_shutdown,
 	.driver	= {
 		.name = "xhci-hcd-exynos",
-		.pm = &xhci_plat_pm_ops,
+		.pm = &xhci_exynos_pm_ops,
 		.of_match_table = of_match_ptr(usb_xhci_of_match),
 		.acpi_match_table = ACPI_PTR(usb_xhci_acpi_match),
 		.dev_groups = xhci_exynos_groups,
