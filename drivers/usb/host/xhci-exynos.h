@@ -16,12 +16,13 @@
  */
 #define XHCI_HUB_EVENT_TIMEOUT	(300)
 
-#define XHCI_USE_URAM_FOR_EXYNOS_AUDIO	BIT_ULL(62)
 #define XHCI_L2_SUPPORT			BIT_ULL(63)
 
 #define PORTSC_OFFSET		0x430
 
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO
+
+#define XHCI_USE_URAM_FOR_EXYNOS_AUDIO	BIT_ULL(62)
 
 /* EXYNOS uram memory map */
 #if defined(CONFIG_SOC_S5E9925)
@@ -61,9 +62,6 @@ enum usb_port_state {
 struct xhci_hcd_exynos {
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO
 	struct	xhci_intr_reg __iomem *ir_set_audio;
-#endif
-
-#ifdef CONFIG_SND_EXYNOS_USB_AUDIO
 	struct xhci_ring	*event_ring_audio;
 	struct xhci_erst	erst_audio;
 	dma_addr_t save_dma;
@@ -92,6 +90,7 @@ struct xhci_hcd_exynos {
 	struct phy		*phy_usb2;
 	struct phy		*phy_usb3;
 
+#ifdef CONFIG_SND_EXYNOS_USB_AUDIO
 	/* This flag is used to check first allocation for URAM */
 	bool			exynos_uram_ctx_alloc;
 	bool			exynos_uram_isoc_out_alloc;
@@ -99,6 +98,7 @@ struct xhci_hcd_exynos {
 	u8			*usb_audio_ctx_addr;
 	u8			*usb_audio_isoc_out_addr;
 	u8			*usb_audio_isoc_in_addr;
+#endif
 
 };
 
