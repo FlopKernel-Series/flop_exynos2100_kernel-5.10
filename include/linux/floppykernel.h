@@ -59,5 +59,6 @@ bool is_mass_storage_hack_enabled(void);
 int get_selinux_mode(void);
 int get_default_sbwc_mode(void);
 bool is_panel_legacy_mode(void);
+bool is_usb_aoffload_disabled(void);
 
 #endif /* _FLOPPYKERNEL_H */

@@ -20,6 +20,7 @@
 #include <linux/phy/phy.h>
 #include <linux/acpi.h>
 #include <linux/usb/of.h>
+#include <linux/floppykernel.h>
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO
 #include <linux/usb/exynos_usb_audio.h>
 #include <linux/types.h>
@@ -106,7 +107,12 @@ static void xhci_exynos_usb_offload_enable_event_ring(struct xhci_hcd *xhci)
 static void xhci_exynos_usb_offload_store_hw_info(struct xhci_hcd *xhci, struct usb_hcd *hcd, struct usb_device *udev)
 {
 	struct xhci_virt_device *virt_dev;
-	struct xhci_erst_entry *entry = &g_xhci_exynos->erst_audio.entries[0];
+	struct xhci_erst_entry *entry;
+
+	if (!g_hwinfo)
+		return;
+
+	entry = &g_xhci_exynos->erst_audio.entries[0];
 
 	virt_dev = xhci->devs[udev->slot_id];
 
@@ -160,6 +166,9 @@ void xhci_exynos_parse_endpoint(struct xhci_hcd *xhci, struct usb_device *udev,
 	struct usb_endpoint_descriptor *d = desc;
 	int size = 0x100;
 	unsigned ep_index;
+
+	if (!g_hwinfo)
+		return;
 
 	g_hwinfo->rawdesc_length = size;
 	ep_index = xhci_get_endpoint_index(d);
@@ -227,7 +236,8 @@ int xhci_exynos_address_device(struct usb_hcd *hcd, struct usb_device *udev)
 	ret = xhci_address_device(hcd, udev);
 	xhci = hcd_to_xhci(hcd);
 
-	xhci_exynos_usb_offload_store_hw_info(xhci, hcd, udev);
+	if (g_hwinfo)
+		xhci_exynos_usb_offload_store_hw_info(xhci, hcd, udev);
 
 	pr_debug("%s ---", __func__);
 	return ret;
@@ -240,6 +250,9 @@ int xhci_exynos_add_endpoint(struct usb_hcd *hcd, struct usb_device *udev,
 	struct xhci_hcd *xhci;
 	struct xhci_virt_device *virt_dev;
 	struct usb_endpoint_descriptor *d = &ep->desc;
+
+	if (!g_hwinfo)
+		return xhci_add_endpoint(hcd, udev, ep);
 
 	/* Check Feedback Endpoint */
 	if ((d->bmAttributes & USB_ENDPOINT_XFERTYPE_MASK) ==
@@ -884,6 +897,9 @@ int xhci_exynos_sync_dev_ctx(struct xhci_hcd *xhci, unsigned int slot_id)
 	/* Use default hwinfo in case
 	 * there are no audio devices occupied
 	 */
+	if (!g_hwinfo)
+		return 0;
+
 	virt_dev = xhci->devs[slot_id];
 	slot_ctx = xhci_get_slot_ctx(xhci, virt_dev->in_ctx);
 
@@ -1330,8 +1346,10 @@ static int xhci_exynos_setup(struct usb_hcd *hcd)
 
 	ret = xhci_gen_setup(hcd, xhci_exynos_quirks);
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO
-	pr_debug("%s: alloc_event_ring!\n", __func__);
-	xhci_exynos_alloc_event_ring(xhci, GFP_KERNEL);
+	if (!is_usb_aoffload_disabled()) {
+		pr_debug("%s: alloc_event_ring!\n", __func__);
+		xhci_exynos_alloc_event_ring(xhci, GFP_KERNEL);
+	}
 #endif
 
 #if 0
@@ -1360,9 +1378,11 @@ static int xhci_exynos_start(struct usb_hcd *hcd)
 	ret = xhci_run(hcd);
 
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO
-	xhci = hcd_to_xhci(hcd);
-	pr_debug("%s: enable_event_ring!\n", __func__);
-	xhci_exynos_usb_offload_enable_event_ring(xhci);
+	if (!is_usb_aoffload_disabled()) {
+		xhci = hcd_to_xhci(hcd);
+		pr_debug("%s: enable_event_ring!\n", __func__);
+		xhci_exynos_usb_offload_enable_event_ring(xhci);
+	}
 #endif
 	return ret;
 }
@@ -1588,9 +1608,11 @@ static int xhci_exynos_probe(struct platform_device *pdev)
 	dev_info(&pdev->dev, "XHCI PLAT START\n");
 
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO
-	xhci_exynos_register_vendor_ops(&ops);
-	pr_info("%s register ops done!\n", __func__);
-	pr_info("%s fix ep ring free!\n", __func__);
+	if (!is_usb_aoffload_disabled()) {
+		xhci_exynos_register_vendor_ops(&ops);
+		pr_info("%s register ops done!\n", __func__);
+		pr_info("%s fix ep ring free!\n", __func__);
+	}
 #endif
 	main_wakelock = wakeup_source_register(&pdev->dev, dev_name(&pdev->dev));
 	if (main_wakelock)
@@ -1680,11 +1702,13 @@ static int xhci_exynos_probe(struct platform_device *pdev)
 
 	g_xhci_exynos = devm_kzalloc(&pdev->dev, sizeof(struct xhci_hcd_exynos), GFP_KERNEL);
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO
-	g_hwinfo = devm_kzalloc(hcd->self.sysdev, sizeof(struct hcd_hw_info), GFP_KERNEL);
+	if (!is_usb_aoffload_disabled()) {
+		g_hwinfo = devm_kzalloc(hcd->self.sysdev, sizeof(struct hcd_hw_info), GFP_KERNEL);
 
-	ret = xhci_vendor_init(xhci);
-	if (ret)
-		goto put_hcd;
+		ret = xhci_vendor_init(xhci);
+		if (ret)
+			goto put_hcd;
+	}
 #endif
 
 	if (g_xhci_exynos)
@@ -1880,17 +1904,19 @@ skip_uram:
 	}
 
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO
-	ret = of_property_read_u32(parent->of_node,
-			"usb_audio_offloading", &value);
-	if (ret == 0 && value == 1) {
-		ret = exynos_usb_audio_init(parent, pdev);
-		if (ret) {
-			dev_err(&pdev->dev, "USB Audio INIT fail\n");
-			goto dealloc_usb2_hcd;
-		}
-		dev_info(&pdev->dev, "USB Audio offloading is supported\n");
-	} else
-		dev_err(&pdev->dev, "No usb offloading, err = %d\n", ret);
+	if (!is_usb_aoffload_disabled()) {
+		ret = of_property_read_u32(parent->of_node,
+				"usb_audio_offloading", &value);
+		if (ret == 0 && value == 1) {
+			ret = exynos_usb_audio_init(parent, pdev);
+			if (ret) {
+				dev_err(&pdev->dev, "USB Audio INIT fail\n");
+				goto dealloc_usb2_hcd;
+			}
+			dev_info(&pdev->dev, "USB Audio offloading is supported\n");
+		} else
+			dev_err(&pdev->dev, "No usb offloading, err = %d\n", ret);
+	}
 
 	xhci_exynos->out_dma = xhci_data.out_data_dma;
 	xhci_exynos->out_addr = xhci_data.out_data_addr;
@@ -1982,7 +2008,8 @@ static int xhci_exynos_remove(struct platform_device *dev)
 	xhci_exynos->port_set_delayed = 0;
 
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO
-	xhci_exynos->xhci_alloc->offset = 0;
+	if (xhci_exynos->xhci_alloc)
+		xhci_exynos->xhci_alloc->offset = 0;
 	dev_info(&dev->dev, "WAKE UNLOCK\n");
 #endif
 
@@ -2044,7 +2071,8 @@ remove_hcd:
 	usb_remove_hcd(hcd);
 
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO
-	xhci_vendor_cleanup(xhci);
+	if (!is_usb_aoffload_disabled())
+		xhci_vendor_cleanup(xhci);
 #endif
 	wakeup_source_unregister(xhci_exynos->main_wakelock);
 	wakeup_source_unregister(xhci_exynos->shared_wakelock);

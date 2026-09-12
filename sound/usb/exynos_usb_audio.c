@@ -21,6 +21,7 @@
 #include <linux/io.h>
 #include <linux/dma-mapping.h>
 #include <linux/completion.h>
+#include <linux/floppykernel.h>
 
 #include <sound/pcm.h>
 #include <linux/usb/exynos_usb_audio.h>
@@ -944,6 +945,12 @@ int exynos_usb_audio_init(struct device *dev, struct platform_device *pdev)
 	struct device_node *np = dev->of_node;
 	struct device_node *np_abox;
 	struct platform_device *pdev_abox;
+
+	if (is_usb_aoffload_disabled()) {
+		dev_info(dev, "USB_AUDIO_IPC : %s - USB audio offloading disabled via fkfeat\n",
+			 __func__);
+		return -ENODEV;
+	}
 
 	if (DEBUG)
 		dev_info(dev, "USB_AUDIO_IPC : %s\n", __func__);

@@ -373,6 +373,35 @@ bool is_mass_storage_hack_enabled(void)
 	return mass_storage_hack;
 }
 
+static bool usb_aoffload_disable;
+static char usb_aoffload_disable_default_arg[] = "usb_aoffload_disable=0";
+
+static int __init set_usb_aoffload_disable(char *val)
+{
+	int tmp = usb_aoffload_disable;
+
+	if (get_option(&val, &tmp))
+		usb_aoffload_disable = !!tmp;
+
+	return 0;
+}
+__setup("usb_aoffload_disable=", set_usb_aoffload_disable);
+
+static void __init apply_usb_aoffload_disable_default(void)
+{
+	char *val;
+
+	val = strchr(usb_aoffload_disable_default_arg, '=');
+	if (val)
+		set_usb_aoffload_disable(val + 1);
+}
+
+bool is_usb_aoffload_disabled(void)
+{
+	return usb_aoffload_disable;
+}
+EXPORT_SYMBOL(is_usb_aoffload_disabled);
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
@@ -1064,6 +1093,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	apply_default_sbwc_mode_default();
 	apply_panel_legacy_mode_default();
 	apply_mali_version_default();
+	apply_usb_aoffload_disable_default();
 
 	switch (get_selinux_mode()) {
 	case FK_SELINUX_MODE_ENFORCING:
@@ -1096,6 +1126,9 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 		pr_info("Workaround: MassStorageHack %s%s\n",
 			is_mass_storage_hack_enabled() ? "Enabled" : "Disabled",
 			IS_ENABLED(CONFIG_FLOPPY_MASS_STORAGE_HACK_FORCE) ? " (forced)" : "");
+
+	pr_info("Workaround: UsbAoffloadDisable %s\n",
+		is_usb_aoffload_disabled() ? "Enabled" : "Disabled");
 
 	/*
 	 * These use large bootmem allocations and must precede

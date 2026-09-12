@@ -1330,6 +1330,9 @@ static int fk_feature_get_state(u32 feature_id, u64 *value, bool *supported)
 	case FK_FEATURE_PANEL_LEGACY_MODE:
 		*value = is_panel_legacy_mode();
 		break;
+	case FK_FEATURE_USB_AOFFLOAD_DISABLE:
+		*value = is_usb_aoffload_disabled();
+		break;
 	case FK_FEATURE_MALI_VERSION:
 #ifdef CONFIG_MALI_VERSION_SELECTOR
 		memcpy(value, mali_selected_version, sizeof(mali_selected_version));
@@ -1436,6 +1439,22 @@ static int fk_feature_get_info_by_index(u32 index,
 			info->flags |= PR_FK_FEATURE_SUPPORTED;
 		return 0;
 	}
+	index--;
+	if (index == 0) {
+		bool supported;
+		int ret;
+
+		info->feature_id = FK_FEATURE_USB_AOFFLOAD_DISABLE;
+		strscpy(info->name, "usb_aoffload_disable", sizeof(info->name));
+
+		ret = fk_feature_get_state(info->feature_id, &info->value,
+					   &supported);
+		if (ret)
+			return ret;
+		if (supported)
+			info->flags |= PR_FK_FEATURE_SUPPORTED;
+		return 0;
+	}
 
 	return -ENOENT;
 }
@@ -1467,6 +1486,9 @@ static int fk_feature_get_info_by_id(u32 feature_id,
 		break;
 	case FK_FEATURE_PANEL_LEGACY_MODE:
 		strscpy(info->name, "panel_legacy_mode", sizeof(info->name));
+		break;
+	case FK_FEATURE_USB_AOFFLOAD_DISABLE:
+		strscpy(info->name, "usb_aoffload_disable", sizeof(info->name));
 		break;
 	default:
 		return 0;
