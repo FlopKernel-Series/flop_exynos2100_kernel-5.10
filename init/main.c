@@ -195,6 +195,8 @@ __setup("reset_devices", set_reset_devices);
 
 static int selinux_mode = FK_SELINUX_MODE_DEFAULT;
 static char selinux_mode_default_arg[] = "selinux_mode=0";
+static int default_sbwc_mode = FK_SBWC_MODE_FULL;
+static char default_sbwc_mode_default_arg[] = "default_sbwc_mode=0";
 
 static int __init set_selinux_mode(char *val)
 {
@@ -230,6 +232,42 @@ int get_selinux_mode(void)
 {
 	return selinux_mode;
 }
+
+static int __init set_default_sbwc_mode(char *val)
+{
+	int tmp = default_sbwc_mode;
+
+	if (get_option(&val, &tmp)) {
+		switch (tmp) {
+		case FK_SBWC_MODE_FULL:
+		case FK_SBWC_MODE_NO_SBWC:
+		case FK_SBWC_MODE_NONE:
+			default_sbwc_mode = tmp;
+			break;
+		default:
+			default_sbwc_mode = FK_SBWC_MODE_FULL;
+			break;
+		}
+	}
+
+	return 0;
+}
+__setup("default_sbwc_mode=", set_default_sbwc_mode);
+
+static void __init apply_default_sbwc_mode_default(void)
+{
+	char *val;
+
+	val = strchr(default_sbwc_mode_default_arg, '=');
+	if (val)
+		set_default_sbwc_mode(val + 1);
+}
+
+int get_default_sbwc_mode(void)
+{
+	return default_sbwc_mode;
+}
+EXPORT_SYMBOL(get_default_sbwc_mode);
 
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
@@ -918,6 +956,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 			   NULL, 0, -1, -1, NULL, set_init_arg);
 
 	apply_selinux_mode_default();
+	apply_default_sbwc_mode_default();
 
 	switch (get_selinux_mode()) {
 	case FK_SELINUX_MODE_ENFORCING:
@@ -928,6 +967,18 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 		break;
 	default:
 		pr_info("Workaround: SelinuxMode Default\n");
+		break;
+	}
+
+	switch (get_default_sbwc_mode()) {
+	case FK_SBWC_MODE_NO_SBWC:
+		pr_info("Workaround: DefaultSbwcMode SBWC disabled, SBWCL enabled\n");
+		break;
+	case FK_SBWC_MODE_NONE:
+		pr_info("Workaround: DefaultSbwcMode SBWC disabled, SBWCL disabled\n");
+		break;
+	default:
+		pr_info("Workaround: DefaultSbwcMode SBWC enabled, SBWCL enabled\n");
 		break;
 	}
 
