@@ -310,6 +310,35 @@ static void __init apply_mali_version_default(void)
 }
 EXPORT_SYMBOL(get_default_sbwc_mode);
 
+static bool panel_legacy_mode;
+static char panel_legacy_mode_default_arg[] = "panel_legacy_mode=0";
+
+static int __init set_panel_legacy_mode(char *val)
+{
+	int tmp = panel_legacy_mode;
+
+	if (get_option(&val, &tmp))
+		panel_legacy_mode = !!tmp;
+
+	return 0;
+}
+__setup("panel_legacy_mode=", set_panel_legacy_mode);
+
+static void __init apply_panel_legacy_mode_default(void)
+{
+	char *val;
+
+	val = strchr(panel_legacy_mode_default_arg, '=');
+	if (val)
+		set_panel_legacy_mode(val + 1);
+}
+
+bool is_panel_legacy_mode(void)
+{
+	return panel_legacy_mode;
+}
+EXPORT_SYMBOL(is_panel_legacy_mode);
+
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
@@ -998,6 +1027,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 
 	apply_selinux_mode_default();
 	apply_default_sbwc_mode_default();
+	apply_panel_legacy_mode_default();
 	apply_mali_version_default();
 
 	switch (get_selinux_mode()) {
@@ -1023,6 +1053,9 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 		pr_info("Workaround: DefaultSbwcMode SBWC enabled, SBWCL enabled\n");
 		break;
 	}
+
+	pr_info("Workaround: PanelLegacyMode %s\n",
+		is_panel_legacy_mode() ? "Enabled (real 60/120Hz)" : "Disabled (HW TE SKIP)");
 
 	/*
 	 * These use large bootmem allocations and must precede
