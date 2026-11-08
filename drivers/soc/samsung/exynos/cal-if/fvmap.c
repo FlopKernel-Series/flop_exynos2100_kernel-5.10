@@ -10,6 +10,7 @@
 #include <soc/samsung/cal-if.h>
 #include <linux/module.h>
 #include <linux/moduleparam.h>
+#include <linux/floppykernel.h>
 
 #include "acpm_dvfs.h"
 #include "fvmap.h"
@@ -695,7 +696,8 @@ static int fvmap_copy_from_sram(void *map_base, void __iomem *sram_base)
 		if (volt_offset_percent > -100 && volt_offset_percent < 100)
 			percent = volt_offset_percent;
 #ifdef CONFIG_SOC_EXYNOS2100_UNDERVOLT
-		if (default_uv_percent[margin_id])
+		/* Overclock modes run without undervolting to preserve safety margin. */
+		if (default_uv_percent[margin_id] && get_superfloppy_mode() < 1)
 			percent = -default_uv_percent[margin_id];
 #endif
 		if (percent) {

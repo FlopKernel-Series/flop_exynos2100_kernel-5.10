@@ -239,6 +239,58 @@ bool is_aosp_mode(void)
 EXPORT_SYMBOL(is_aosp_mode);
 #endif
 
+static signed char superfloppy_mode;
+static char superfloppy_default_arg[] = "superfloppy=0";
+DEFINE_STATIC_KEY_FALSE(superfloppy_mode_key);
+EXPORT_SYMBOL(superfloppy_mode_key);
+
+static int __init set_superfloppy_mode(char *val)
+{
+	int tmp = superfloppy_mode;
+
+	if (get_option(&val, &tmp)) {
+		/* Only the defined modes are accepted, anything else is stock. */
+		if (tmp < 0 || tmp > 3)
+			tmp = 0;
+		superfloppy_mode = (signed char)tmp;
+	}
+
+	if (superfloppy_mode >= 1)
+		static_branch_enable(&superfloppy_mode_key);
+	else
+		static_branch_disable(&superfloppy_mode_key);
+
+	return 0;
+}
+__setup("superfloppy=", set_superfloppy_mode);
+
+static void __init apply_superfloppy_default(void)
+{
+	char *val;
+
+	val = strchr(superfloppy_default_arg, '=');
+	if (val)
+		set_superfloppy_mode(val + 1);
+}
+
+bool is_superfloppy_mode(void)
+{
+	return superfloppy_mode >= 1;
+}
+EXPORT_SYMBOL(is_superfloppy_mode);
+
+signed char get_superfloppy_mode(void)
+{
+	return superfloppy_mode;
+}
+EXPORT_SYMBOL(get_superfloppy_mode);
+
+bool is_superfloppy_overclock_mode(void)
+{
+	return superfloppy_mode >= 1;
+}
+EXPORT_SYMBOL(is_superfloppy_overclock_mode);
+
 static int __init set_selinux_mode(char *val)
 {
 	int tmp = selinux_mode;
@@ -1221,12 +1273,16 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	apply_usb_sl_disable_default();
 	apply_init_protection_default();
 	apply_init_debug_default();
+	apply_superfloppy_default();
 #if !defined(CONFIG_DEFAULT_SUPPORT_AOSP)
 	apply_aosp_mode_default();
 #endif
 
 	pr_info("Workaround: aosp_mode=%s\n",
 		is_aosp_mode() ? "enabled" : "disabled");
+	pr_info("Workaround: superfloppy=%d (overclock=%s)\n",
+		get_superfloppy_mode(),
+		is_superfloppy_overclock_mode() ? "yes" : "no");
 
 	switch (get_selinux_mode()) {
 	case FK_SELINUX_MODE_ENFORCING:

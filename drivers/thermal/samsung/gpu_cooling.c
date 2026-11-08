@@ -24,6 +24,7 @@
 #include <linux/err.h>
 #include <linux/slab.h>
 #include <linux/cpu.h>
+#include <linux/floppykernel.h>
 #include <soc/samsung/gpu_cooling.h>
 #include <soc/samsung/tmu.h>
 
@@ -749,6 +750,10 @@ static struct thermal_zone_device * parse_ect_cooling_level(
 	for (i = 0; i < function->num_of_range; ++i) {
 		unsigned long max_level = 0;
 		int level;
+
+		if (is_superfloppy_overclock_mode() &&
+		    function->range_list[i].max_frequency == gpu_dvfs_get_stock_max_freq())
+			function->range_list[i].max_frequency = gpu_dvfs_get_max_cooling_freq();
 
 		temperature = function->range_list[i].lower_bound_temperature;
 		freq = function->range_list[i].max_frequency;

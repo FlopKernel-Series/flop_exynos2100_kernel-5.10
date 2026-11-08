@@ -1345,6 +1345,9 @@ static int fk_feature_get_state(u32 feature_id, u64 *value, bool *supported)
 	case FK_FEATURE_AOSP_MODE:
 		*value = is_aosp_mode();
 		break;
+	case FK_FEATURE_SUPERFLOPPY:
+		*value = get_superfloppy_mode();
+		break;
 	case FK_FEATURE_MALI_VERSION:
 #ifdef CONFIG_MALI_VERSION_SELECTOR
 		memcpy(value, mali_selected_version, sizeof(mali_selected_version));
@@ -1535,6 +1538,23 @@ static int fk_feature_get_info_by_index(u32 index,
 		return 0;
 	}
 
+	index--;
+	if (index == 0) {
+		bool supported;
+		int ret;
+
+		info->feature_id = FK_FEATURE_SUPERFLOPPY;
+		strscpy(info->name, "superfloppy", sizeof(info->name));
+
+		ret = fk_feature_get_state(info->feature_id, &info->value,
+					   &supported);
+		if (ret)
+			return ret;
+		if (supported)
+			info->flags |= PR_FK_FEATURE_SUPPORTED;
+		return 0;
+	}
+
 	return -ENOENT;
 }
 
@@ -1580,6 +1600,9 @@ static int fk_feature_get_info_by_id(u32 feature_id,
 		break;
 	case FK_FEATURE_AOSP_MODE:
 		strscpy(info->name, "aosp_mode", sizeof(info->name));
+		break;
+	case FK_FEATURE_SUPERFLOPPY:
+		strscpy(info->name, "superfloppy", sizeof(info->name));
 		break;
 	default:
 		return 0;
