@@ -888,6 +888,17 @@ static void vts_complete_firmware_request(
 		return;
 	}
 
+	if (data->firmware) {
+		release_firmware(fw);
+		return;
+	}
+
+	if (fw->size < SZ_1K) {
+		vts_dev_err(dev, "Invalid firmware (%zu bytes)\n", fw->size);
+		release_firmware(fw);
+		return;
+	}
+
 	data->firmware = fw;
 	pversion = (unsigned int *) (fw->data + VTSFW_VERSION_OFFSET);
 	data->vtsfw_version = *pversion;
@@ -897,6 +908,31 @@ static void vts_complete_firmware_request(
 	vts_dev_info(dev, "Firmware loaded at %p (%zu)\n", fw->data, fw->size);
 	vts_dev_info(dev, "Firmware version: 0x%x library version: 0x%x\n",
 		data->vtsfw_version, data->vtsdetectlib_version);
+}
+
+static int vts_request_firmware(struct platform_device *pdev, const char *fw_name)
+{
+	struct device *dev = &pdev->dev;
+	const struct firmware *fw = NULL;
+	int ret;
+
+	ret = request_firmware_direct(&fw, fw_name, dev);
+	if (ret < 0 || !fw || fw->size < SZ_1K) {
+		release_firmware(fw);
+		fw = NULL;
+		ret = request_firmware(&fw, fw_name, dev);
+	}
+	if (ret < 0) {
+		release_firmware(fw);
+		return ret;
+	}
+	if (!fw || fw->size < SZ_1K) {
+		release_firmware(fw);
+		return -EAGAIN;
+	}
+
+	vts_complete_firmware_request(fw, pdev);
+	return 0;
 }
 
 static int vts_start_recognization(struct device *dev, int start)
@@ -2681,18 +2717,11 @@ int vts_start_runtime_resume(struct device *dev, int skip_log)
 
 #if (IS_ENABLED(CONFIG_SOC_EXYNOS9830) || IS_ENABLED(CONFIG_SOC_EXYNOS2100))
 	if (!data->firmware) {
-		vts_dev_info(dev, "%s : request_firmware_direct\n",
-			__func__);
-		result = request_firmware_direct(
-			(const struct firmware **)&data->firmware,
-			"vts.bin", dev);
-
+		result = vts_request_firmware(pdev, "vts.bin");
 		if (result < 0) {
-			vts_dev_err(dev, "Failed to request_firmware_nowait\n");
-			return 0;
+			vts_dev_err(dev, "Failed to load firmware: %d\n", result);
+			return result;
 		}
-		vts_dev_info(dev, "vts_complete_firmware_request : OK\n");
-		vts_complete_firmware_request(data->firmware, pdev);
 	}
 #endif
 
@@ -3427,16 +3456,14 @@ static int vts_component_probe(struct snd_soc_component *component)
 
 #if (IS_ENABLED(CONFIG_SOC_EXYNOS9830) || IS_ENABLED(CONFIG_SOC_EXYNOS2100))
 	if (!data->firmware) {
-		vts_dev_info(dev, "%s : request_firmware_direct\n", __func__);
-		result = request_firmware_direct(
-			(const struct firmware **)&data->firmware,
-			"vts.bin", dev);
-
+		result = vts_request_firmware(pdev, "vts.bin");
 		if (result < 0) {
-			vts_dev_err(dev, "Failed to request_firmware_nowait\n");
-		} else {
-			vts_dev_info(dev, "complete_firmware_request : OK\n");
-			vts_complete_firmware_request(data->firmware, pdev);
+			result = request_firmware_nowait(THIS_MODULE, FW_ACTION_HOTPLUG,
+					"vts.bin", dev, GFP_KERNEL, pdev,
+					vts_complete_firmware_request);
+			if (result < 0)
+				vts_dev_err(dev, "Failed to request firmware: %d\n",
+						result);
 		}
 	}
 #endif
