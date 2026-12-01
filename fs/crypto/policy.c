@@ -785,7 +785,7 @@ int fscrypt_set_context(struct inode *inode, void *fs_data)
 			dd_verbose("%s - ino : %ld, policy.flag:%x, res : %d", __func__, inode->i_ino, ext_ci->ci_dd_info->policy.flags, res);
 		}
 #endif
-#ifdef CONFIG_FSCRYPT_SDP
+#if defined(CONFIG_FSCRYPT_SDP) && !defined(CONFIG_FSCRYPT_SDP_READ_ONLY)
 		if (ext_ci->ci_sdp_info) {
 			struct fscrypt_sdp_context sdp_ctx;
 			res = fscrypt_set_knox_sdp_flags(&ctx, ci);

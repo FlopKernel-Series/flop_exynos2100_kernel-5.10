@@ -53,3 +53,14 @@ config FSCRYPT_SDP
 	  Enable SDP functional to fscrypto module.
 	  This feature is supporting "Data-At-Rest" for file systems using
 	  Per-file-encryption being controlled by SDP user status.
+
+config FSCRYPT_SDP_READ_ONLY
+	bool "Make SDP read-only (disable new context creation)"
+	depends on FSCRYPT_SDP
+	default y
+	help
+	  Allow the system to read existing SDP-encrypted files but block every
+	  operation that would create or modify SDP metadata (SDP policies,
+	  sensitive/protected flags, chambers and SDP context inheritance).
+	  This keeps a kernel without full SDP support from writing SDP
+	  metadata into userdata.

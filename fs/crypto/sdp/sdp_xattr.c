@@ -72,11 +72,17 @@ static int __fscrypt_sdp_set_context(struct inode *inode, void *ctx, size_t len,
 
 int fscrypt_sdp_set_context(struct inode *inode, void *ctx, size_t len, void *fs_data)
 {
+#ifdef CONFIG_FSCRYPT_SDP_READ_ONLY
+	return 0;
+#endif
 	return __fscrypt_sdp_set_context(inode, ctx, len, true, fs_data);
 }
 
 int fscrypt_sdp_set_context_nolock(struct inode *inode, void *ctx, size_t len, void *fs_data)
 {
+#ifdef CONFIG_FSCRYPT_SDP_READ_ONLY
+	return 0;
+#endif
 	return __fscrypt_sdp_set_context(inode, ctx, len, false, fs_data);
 }
 
