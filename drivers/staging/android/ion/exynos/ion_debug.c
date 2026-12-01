@@ -16,7 +16,7 @@
 
 static const char *ion_heap_dump_type(enum ion_heap_type type)
 {
-	if (type == ION_EXYNOS_HEAP_TYPE_CARVEOUT)
+	if ((int)type == ION_EXYNOS_HEAP_TYPE_CARVEOUT)
 		return "carveout";
 
 	if (type == ION_HEAP_TYPE_DMA)
@@ -59,8 +59,8 @@ void ion_noncontig_heap_show(struct seq_file *s,
 	mutex_unlock(&exynos_heap->buffer_lock);
 }
 
-static int ion_contig_heap_compare(void *priv, struct list_head *a,
-				   struct list_head *b)
+static int ion_contig_heap_compare(void *priv, const struct list_head *a,
+				   const struct list_head *b)
 {
 	struct ion_buffer *l = container_of(a, struct ion_buffer, list);
 	struct ion_buffer *r = container_of(b, struct ion_buffer, list);
@@ -121,7 +121,7 @@ static int ion_debug_heap_show(struct seq_file *s, void *unused)
 	      heap->name, ion_heap_dump_type(heap->type), heap->id);
 
 	if (heap->type == ION_HEAP_TYPE_DMA ||
-			heap->type == ION_EXYNOS_HEAP_TYPE_CARVEOUT)
+			(int)heap->type == ION_EXYNOS_HEAP_TYPE_CARVEOUT)
 		ion_contig_heap_show(s, exynos_heap);
 	else
 		ion_noncontig_heap_show(s, exynos_heap);

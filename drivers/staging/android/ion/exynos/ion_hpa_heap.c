@@ -23,6 +23,7 @@
 #include <linux/smc.h>
 #include <linux/kmemleak.h>
 #include <linux/dma-mapping.h>
+#include <linux/dma-map-ops.h>
 #include <linux/ion_exynos_prot.h>
 #include <soc/samsung/exynos-smc.h>
 

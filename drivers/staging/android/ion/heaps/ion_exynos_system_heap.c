@@ -7,6 +7,7 @@
 
 #include <asm/page.h>
 #include <linux/dma-mapping.h>
+#include <linux/dma-map-ops.h>
 #include <linux/err.h>
 #include <linux/highmem.h>
 #include <linux/ion.h>
