@@ -107,7 +107,7 @@
 #include <asm/cacheflush.h>
 
 #if IS_BUILTIN(CONFIG_SEC_BOOTSTAT)
-#include "../drivers/staging/samsung/sec_bootstat.h"
+#include "../drivers/samsung/sec_bootstat.h"
 #endif
 
 #define CREATE_TRACE_POINTS
