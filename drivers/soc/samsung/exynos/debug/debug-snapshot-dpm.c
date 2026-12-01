@@ -1,16 +1,7 @@
+/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2013 Samsung Electronics Co., Ltd.
+ * Copyright (c) 2021 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com
- *
- * Debug-SnapShot: Debug Framework for Ramdump based debugging method
- * The original code is Exynos-Snapshot for Exynos SoC
- *
- * Author: Hosung Kim <hosung0.kim@samsung.com>
- * Author: Changki Kim <changki.kim@samsung.com>
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 as
- * published by the Free Software Foundation.
  */
 
 #include <linux/kernel.h>
@@ -19,17 +10,9 @@
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
 #include <linux/module.h>
-#include <linux/of_address.h>
-#include <linux/sched/clock.h>
-#include <linux/of_fdt.h>
 #include <linux/libfdt.h>
 
-#include <asm/stacktrace.h>
-
-#include <trace/hooks/fault.h>
-#include <trace/hooks/traps.h>
 #include <soc/samsung/debug-snapshot.h>
-
 #include "debug-snapshot-local.h"
 
 const char *dpm_policy[] = {
@@ -50,14 +33,9 @@ bool dbg_snapshot_get_dpm_status(void)
 }
 EXPORT_SYMBOL(dbg_snapshot_get_dpm_status);
 
-bool dbg_snapshot_get_enabled_debug_kinfo(void)
+void dbg_snapshot_do_dpm(struct pt_regs *regs)
 {
-	return dss_dpm.enabled_debug_kinfo;
-}
-EXPORT_SYMBOL(dbg_snapshot_get_enabled_debug_kinfo);
-
-void dbg_snapshot_do_dpm(struct pt_regs *regs, unsigned int esr)
-{
+	unsigned int esr = read_sysreg(esr_el1);
 	unsigned int val = 0;
 	unsigned int policy = GO_DEFAULT_ID;
 
@@ -113,101 +91,9 @@ void dbg_snapshot_do_dpm(struct pt_regs *regs, unsigned int esr)
 		dbg_snapshot_do_dpm_policy(policy);
 	}
 }
+EXPORT_SYMBOL_GPL(dbg_snapshot_do_dpm);
 
-/* trace/hooks/fault.h */
-static void dbg_snapshot_do_dpm_die_kernel_fault(void *data, struct pt_regs *regs,
-						 unsigned int esr, unsigned long addr,
-						 const char *msg)
-{
-	dbg_snapshot_do_dpm(regs, esr);
-}
-
-static void dbg_snapshot_do_dpm_do_sea(void *data, struct pt_regs *regs, unsigned int esr,
-				       unsigned long addr, const char *msg)
-{
-	dbg_snapshot_do_dpm(regs, esr);
-}
-
-static void dbg_snapshot_do_dpm_do_mem_abort(void *data, struct pt_regs *regs,
-					     unsigned int esr, unsigned long addr, const char *msg)
-{
-	dbg_snapshot_do_dpm(regs, esr);
-}
-
-static void dbg_snapshot_do_dpm_do_sp_pc_abort(void *data, struct pt_regs *regs,
-					       unsigned int esr, unsigned long addr, bool user)
-{
-	dbg_snapshot_do_dpm(regs, esr);
-}
-
-/* trace/hooks/traps.h */
-static void dbg_snapshot_do_dpm_do_undefinstr(void *data, struct pt_regs *regs, bool user)
-{
-	unsigned int esr = read_sysreg(esr_el1);
-
-	dbg_snapshot_do_dpm(regs, esr);
-}
-
-static void dbg_snapshot_do_dpm_bad_mode(void *data, struct pt_regs *regs, unsigned int esr,
-					 int reason)
-{
-	dbg_snapshot_do_dpm(regs, esr);
-}
-
-static void dbg_snapshot_do_dpm_do_serror(void *data, struct pt_regs *regs, unsigned int esr)
-{
-	dbg_snapshot_do_dpm(regs, esr);
-}
-
-static void register_dbg_snapshot_do_dpm_vendor_hooks(void)
-{
-	static bool hook_registered;
-
-	if (hook_registered)
-		return;
-
-	/* trace/hooks/fault.h */
-	if (register_trace_android_rvh_die_kernel_fault(dbg_snapshot_do_dpm_die_kernel_fault
-						       , NULL)) {
-		pr_err("dpm: register die_kernel_fault hook failed\n");
-		return;
-	}
-
-	if (register_trace_android_rvh_do_sea(dbg_snapshot_do_dpm_do_sea, NULL)) {
-		pr_err("dpm: register do_sea hook failed\n");
-		return;
-	}
-
-	if (register_trace_android_rvh_do_mem_abort(dbg_snapshot_do_dpm_do_mem_abort, NULL)) {
-		pr_err("dpm: register do_mem_abort hook failed\n");
-		return;
-	}
-
-	if (register_trace_android_rvh_do_sp_pc_abort(dbg_snapshot_do_dpm_do_sp_pc_abort, NULL)) {
-		pr_err("dpm: register do_sp_pc_abort hook failed\n");
-		return;
-	}
-
-	/* trace/hooks/traps.h */
-	if (register_trace_android_rvh_do_undefinstr(dbg_snapshot_do_dpm_do_undefinstr, NULL)) {
-		pr_err("dpm: register do_undefinstr failed\n");
-		return;
-	}
-
-	if (register_trace_android_rvh_bad_mode(dbg_snapshot_do_dpm_bad_mode, NULL)) {
-		pr_err("dpm: register bad_mode hook failed\n");
-		return;
-	}
-
-	if (register_trace_android_rvh_arm64_serror_panic(dbg_snapshot_do_dpm_do_serror, NULL)) {
-		pr_err("dpm: register arm64_serror_panic hook failed\n");
-		return;
-	}
-
-	hook_registered = true;
-}
-
-static void __init dbg_snapshot_dt_scan_dpm_feature(struct device_node *node)
+static void dbg_snapshot_dt_scan_dpm_feature(struct device_node *node)
 {
 	struct device_node *item;
 	unsigned int val;
@@ -256,27 +142,14 @@ static void __init dbg_snapshot_dt_scan_dpm_feature(struct device_node *node)
 			goto exit_dss;
 		}
 
-		dbg_snapshot_set_enable_log_item(method, true);
-	}
-
-	item = of_find_node_by_name(node, "debug-kinfo");
-	if (!item) {
-		pr_info("dpm: No such debug-kinfo node, [debug-kinfo] disabled\n");
-		goto exit_dss;
-	}
-
-	if (of_property_read_u32(item, "enabled", &val)) {
-		pr_info("dpm: No such enabled of debug-kinfo, [debug-kinfo] disabled\n");
-	} else {
-		dss_dpm.enabled_debug_kinfo = val;
-		pr_info("dpm: debug-kinfo is %sabled\n", val ? "en" : "dis");
+		dbg_snapshot_set_policy_log_item(method, true);
 	}
 
 exit_dss:
 	return;
 }
 
-static void __init dbg_snapshot_dt_scan_dpm_policy(struct device_node *node)
+static void dbg_snapshot_dt_scan_dpm_policy(struct device_node *node)
 {
 	struct device_node *item;
 	unsigned int val;
@@ -341,7 +214,7 @@ static void __init dbg_snapshot_dt_scan_dpm_policy(struct device_node *node)
 	}
 }
 
-int __init dbg_snapshot_dt_scan_dpm(void)
+int dbg_snapshot_dt_scan_dpm(void)
 {
 	struct device_node *root, *next;
 	unsigned int val;
@@ -350,8 +223,10 @@ int __init dbg_snapshot_dt_scan_dpm(void)
 			sizeof(struct dbg_snapshot_dpm));
 
 	root = of_find_node_by_name(NULL, "dpm");
-	if (!root)
+	if (!root) {
+		pr_err("dpm: no such dpm node!\n");
 		return -ENODEV;
+	}
 
 	dss_dpm.enabled = true;
 
@@ -394,6 +269,4 @@ void dbg_snapshot_init_dpm(void)
 	val = dbg_snapshot_get_dpm_none_dump_mode();
 	if (val > 0)
 		dss_dpm.dump_mode_none = 1;
-
-	register_dbg_snapshot_do_dpm_vendor_hooks();
 }

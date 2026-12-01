@@ -6,7 +6,8 @@ obj-$(CONFIG_DEBUG_SNAPSHOT)	:= dss.o
 dss-y	+= debug-snapshot.o \
 		debug-snapshot-log.o \
 		debug-snapshot-utils.o \
-		debug-snapshot-dpm.o cache.o
+		debug-snapshot-dpm.o \
+		debug-snapshot-pmsg.o cache.o
 
 obj-$(CONFIG_DEBUG_SNAPSHOT_BUILT_IN)	+= debug-snapshot-built.o
 obj-$(CONFIG_DEBUG_SNAPSHOT_DEBUG_KINFO)	+= debug-snapshot-debug-kinfo.o

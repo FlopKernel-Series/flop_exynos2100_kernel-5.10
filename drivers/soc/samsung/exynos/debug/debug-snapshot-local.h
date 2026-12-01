@@ -1,45 +1,28 @@
+/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2013 Samsung Electronics Co., Ltd.
+ * Copyright (c) 2021 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com
- *
- * Debug-SnapShot: Debug Framework for Ramdump based debugging method
- * The original code is Exynos-Snapshot for Exynos SoC
- *
- * Author: Hosung Kim <hosung0.kim@samsung.com>
- * Author: Changki Kim <changki.kim@samsung.com>
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 as
- * published by the Free Software Foundation.
  */
 
 #ifndef DEBUG_SNAPSHOT_LOCAL_H
 #define DEBUG_SNAPSHOT_LOCAL_H
-#include <linux/device.h>
 #include <soc/samsung/debug-snapshot-log.h>
 #include <dt-bindings/soc/samsung/debug-snapshot-def.h>
-
-struct dbg_snapshot_param {
-	void *dss_log_misc;
-	void *dss_items;
-	void *dss_log_items;
-	void *dss_log;
-	void *hook_func;
-};
 
 struct dbg_snapshot_info {
 	size_t size;
 	size_t vaddr;
 	size_t paddr;
-	unsigned int enabled;
+	bool enabled;
 };
 
 struct dbg_snapshot_base {
 	size_t size;
 	size_t vaddr;
 	size_t paddr;
-	unsigned int enabled;
-	struct dbg_snapshot_param *param;
+	int magic;
+	int version;
+	bool enabled;
 };
 
 struct dbg_snapshot_item {
@@ -53,6 +36,9 @@ struct dbg_snapshot_item {
 struct dbg_snapshot_log_item {
 	char *name;
 	struct dbg_snapshot_info entry;
+	int arr_num;
+	int log_num;
+	bool policy;
 };
 
 struct dbg_snapshot_desc {
@@ -60,6 +46,11 @@ struct dbg_snapshot_desc {
 	raw_spinlock_t ctrl_lock;
 	int sjtag_status;
 	bool panic_to_wdt;
+	bool last_kmsg;
+	unsigned int hold_key;
+	unsigned int trigger_key;
+	unsigned int scratch_offset;
+	unsigned int scratch_bit;
 };
 
 struct dbg_snapshot_dpm {
@@ -69,7 +60,6 @@ struct dbg_snapshot_dpm {
 	unsigned int dump_mode;
 	int dump_mode_none;
 	bool dump_mode_file;
-	bool enabled_debug_kinfo;
 
 	unsigned int pre_log;
 	unsigned int p_el1_da;
@@ -80,64 +70,54 @@ struct dbg_snapshot_dpm {
 	unsigned int p_el1_serror;
 };
 
-struct local_printk_info {
-	u64	seq;
-	u64	ts_nsec;
-	u16	text_len;
-	u8	facility;
-	u8	flags:5;
-	u8	level:3;
-	u32	caller_id;
-#ifdef CONFIG_PRINTK_PROCESS
-	char	process[16];
-	int	pid;
-	u8	cpu;
-	u8	in_interrupt;
-#endif
-	struct dev_printk_info	dev_info;
+struct dbg_snapshot_backtrace_data {
+	u64 paddr;
+	char *vaddr;
+	size_t size;
+	u64 curr_idx;
+	bool stop_logging;
 };
 
-struct local_printk_record {
-	struct local_printk_info *info;
-	char	*text_buf;
-	unsigned int	text_buf_size;
-};
-
-#define DSS_HOOK_PREFIX_MAX	72
-#define DSS_HOOK_LOG_LINE_MAX	(1024 - DSS_HOOK_PREFIX_MAX)
-
-void dbg_snapshot_register_vh_log(void);
 extern void dbg_snapshot_init_log(void);
 extern void dbg_snapshot_init_dpm(void);
-extern void dbg_snapshot_init_utils(void);
-extern void dbg_snapshot_start_log(void);
+extern void dbg_snapshot_init_utils(struct device *dev);
+extern void dbg_snapshot_init_pmsg(void);
 extern int dbg_snapshot_dt_scan_dpm(void);
 extern int dbg_snapshot_get_enable(void);
+extern void dbg_snapshot_output(void);
+extern void dbg_snapshot_log_output(void);
+extern void dbg_snapshot_hook_logger(const char *buf, size_t size, unsigned int id);
 extern void __iomem *dbg_snapshot_get_header_vaddr(void);
 extern unsigned long dbg_snapshot_get_header_paddr(void);
 extern void dbg_snapshot_scratch_reg(unsigned int val);
 extern void dbg_snapshot_print_log_report(void);
 extern void dbg_snapshot_set_debug_test_buffer_addr(u64 paddr, unsigned int cpu);
-extern unsigned int dbg_snapshot_get_debug_test_buffer_addr(unsigned int cpu);
-extern unsigned long dbg_snapshot_get_last_pc(unsigned int cpu);
-extern unsigned long dbg_snapshot_get_last_pc_paddr(void);
+extern u64 dbg_snapshot_get_debug_test_buffer_addr(unsigned int cpu);
 extern void dbg_snapshot_set_qd_entry(unsigned long address);
 extern int dbg_snapshot_get_num_items(void);
 extern int dbg_snapshot_log_get_num_items(void);
+extern struct dbg_snapshot_item *dbg_snapshot_get_item(const char *name);
 extern void *dbg_snapshot_get_item_by_index(int index);
 extern void *dbg_snapshot_log_get_item_by_index(int index);
-extern void dbg_snapshot_set_enable_log_item(const char *name, int en);
+extern void dbg_snapshot_set_policy_log_item(const char *name, bool en);
 extern int dbg_snapshot_get_dpm_none_dump_mode(void);
 extern void dbg_snapshot_set_dpm_none_dump_mode(unsigned int mode);
 extern void cache_flush_all(void);
-extern void dbg_snapshot_hook_logger(const char *buf, size_t size, unsigned int id);
 
-extern struct dbg_snapshot_log *dss_log;
+
+#if IS_ENABLED(CONFIG_TRACE_MMIO_ACCESS)
+#define register_rwmmio_write(a, b)	register_trace_rwmmio_write(a, b)
+#define register_rwmmio_read(a, b)	register_trace_rwmmio_read(a, b)
+#define register_rwmmio_post_read(a, b)	register_trace_rwmmio_post_read(a, b)
+#else
+#define register_rwmmio_write(a, b)	do { } while (0)
+#define register_rwmmio_read(a, b)	do { } while (0)
+#define register_rwmmio_post_read(a, b)	do { } while (0)
+#endif
+
+extern struct dbg_snapshot_kevents dss_kevents;
 extern struct dbg_snapshot_desc dss_desc;
-extern struct dbg_snapshot_item dss_items[];
 extern struct dbg_snapshot_dpm dss_dpm;
-extern struct dbg_snapshot_log_item dss_log_items[];
-extern struct dbg_snapshot_log_misc dss_log_misc;
 
 /*  Size domain */
 #define DSS_KEEP_HEADER_SZ		(SZ_256 * 3)
@@ -164,6 +144,8 @@ extern struct dbg_snapshot_log_misc dss_log_misc;
 #define DSS_SIGN_LOCKUP			0xDEADBEEF
 #define DSS_SIGN_MAGIC			(0xDB9 << 16)
 #define DSS_BOOT_CNT_MAGIC		0xFACEDB90
+#define DSS_BACKTRACE_MAGIC		0x0DB90DB9
+#define DSS_KEVENTS_MINI_MAGIC		0x0109512E
 
 /*  Specific Address Information */
 #define DSS_OFFSET_SCRATCH		(0x100)
@@ -178,11 +160,16 @@ extern struct dbg_snapshot_log_misc dss_log_misc;
 #define DSS_OFFSET_KERNEL_BOOT_CNT	(0x21C)
 #define DSS_OFFSET_MEMLOG_BL_BASE	DSS_MEMLOG_BL_BASE /* 0x290 */
 #define DSS_OFFSET_MEMLOG_BL_MAGIC	(DSS_MEMLOG_BL_BASE + 0x8) /*0x298 */
+#define DSS_OFFSET_BACKTRACE_MAGIC	(0x2A0)
+#define DSS_OFFSET_BACKTRACE_CPU	(0x2A4)
+#define DSS_OFFSET_BACKTRACE_PADDR	(0x2A8)
+#define DSS_OFFSET_BACKTRACE_SIZE	(0x2B0)
+#define DSS_OFFSET_VERSION		(0x2B8)
+#define DSS_OFFSET_KEVENTS_MINI_MAGIC	(0x2BC)
 #define DSS_OFFSET_EMERGENCY_REASON	(0x300)
 #define DSS_OFFSET_WDT_CALLER		(0x310)
 #define DSS_OFFSET_CORE_POWER_STAT	(0x400)
 #define DSS_OFFSET_PANIC_STAT		(0x500)
-#define DSS_OFFSET_CORE_LAST_PC		(0x600)
 #define DSS_OFFSET_QD_ENTRY		(0x660)
 
 /* DSS_BASE + 0x700 -- 0x8FF is reserved */

@@ -107,3 +107,9 @@
 #define DPM_P_EL1_INV                   "el1_inv"
 #define DPM_P_EL1_SERROR                "el1_serror"
 #endif
+
+#define DSS_ITEM_BACKTRACE		"log_backtrace"
+
+#define DSS_LOG_REG			"reg_log"
+#define GO_HALT				"halt"
+#define GO_HALT_ID			6

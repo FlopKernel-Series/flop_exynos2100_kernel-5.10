@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * debug-snapshot-debug-kinfo.c - use DPM to enable/disable kernel information backup
+ * debug-snapshot-debug-kinfo.c - prepare memory for the debug-kinfo driver
  *
  * Copyright 2020 Google LLC
+ * Copyright (c) 2021 Samsung Electronics Co., Ltd.
+ *		http://www.samsung.com
  */
 
 #include <linux/platform_device.h>
@@ -11,11 +13,11 @@
 #include <linux/module.h>
 #include <linux/of_address.h>
 #include <linux/of_reserved_mem.h>
+
+#include <asm/pgtable.h>
 #include <generated/utsrelease.h>
-
 #include <soc/samsung/debug-snapshot.h>
-
-#include "../../../../staging/android/debug_kinfo.h"
+#include "../../../../drivers/staging/android/debug_kinfo.h"
 
 struct vendor_kernel_info {
 	/* For linux banner */
@@ -51,29 +53,21 @@ static int debug_snapshot_debug_kinfo_probe(struct platform_device *pdev)
 	phys_addr_t base, size, offset;
 	unsigned int num_pages;
 	unsigned long flags = VM_NO_GUARD | VM_MAP;
-	pgprot_t prot = __pgprot(PROT_NORMAL_NC);
 	struct page **pages;
 	void *vaddr;
 	struct vendor_kernel_all_info *all_info;
 	struct vendor_kernel_info *info;
 
-	/* Introduce DPM to disable the feature for production */
-	if (!dbg_snapshot_get_dpm_status())
-		return -EPROBE_DEFER;
-
-	if (!dbg_snapshot_get_enabled_debug_kinfo())
-		return 0;
-
 	mem_region = of_parse_phandle(pdev->dev.of_node, "memory-region", 0);
 	if (!mem_region) {
-		dev_err(&pdev->dev, "no such memory-region\n");
+		dev_warn(&pdev->dev, "no such memory-region\n");
 		return 0;
 	}
 
 	rmem = of_reserved_mem_lookup(mem_region);
 	if (!rmem) {
-		dev_err(&pdev->dev, "no such reserved mem of node %pOF\n",
-				dev_of_node(&pdev->dev));
+		dev_warn(&pdev->dev, "no such reserved mem of node name %s\n",
+				&pdev->dev.of_node->name);
 		return 0;
 	}
 
@@ -81,9 +75,10 @@ static int debug_snapshot_debug_kinfo_probe(struct platform_device *pdev)
 	size = rmem->size;
 	offset = size / 2;
 
-	if (!base || !size || offset < sizeof(struct kernel_all_info) ||
-	    (size - offset) < sizeof(struct vendor_kernel_all_info)) {
-		dev_err(&pdev->dev, "unexpected reserved memory\n");
+	if (!base || !size || (size - offset) < sizeof(struct vendor_kernel_all_info)) {
+		dev_warn(&pdev->dev,
+			"unexpected reserved memory(base[%pa], size [%pa])\n",
+			&base, &size);
 		return 0;
 	}
 
@@ -97,10 +92,10 @@ static int debug_snapshot_debug_kinfo_probe(struct platform_device *pdev)
 		base += PAGE_SIZE;
 	}
 
-	vaddr = vmap(pages, num_pages, flags, prot);
+	vaddr = vmap(pages, num_pages, flags, pgprot_writecombine(PAGE_KERNEL));
 	kfree(pages);
 	if (!vaddr) {
-		dev_err(&pdev->dev, "paddr:%pap page_size:0x%pap failed to vmap\n",
+		dev_warn(&pdev->dev, "paddr:%pa page_size:%pa failed to vmap\n",
 				&rmem->base, &rmem->size);
 		return 0;
 	}
@@ -119,7 +114,7 @@ static int debug_snapshot_debug_kinfo_probe(struct platform_device *pdev)
 }
 
 static const struct of_device_id debug_snapshot_debug_kinfo_of_match[] = {
-	{ .compatible	= "google,debug-snapshot-debug-kinfo" },
+	{ .compatible	= "samsung,debug-snapshot-debug-kinfo" },
 	{},
 };
 MODULE_DEVICE_TABLE(of, debug_snapshot_debug_kinfo_of_match);
@@ -133,6 +128,5 @@ static struct platform_driver debug_snapshot_debug_kinfo_driver = {
 };
 module_platform_driver(debug_snapshot_debug_kinfo_driver);
 
-MODULE_AUTHOR("Jone Chou <jonechou@google.com>");
 MODULE_DESCRIPTION("Debug Snapshot Debug Kinfo");
 MODULE_LICENSE("GPL v2");

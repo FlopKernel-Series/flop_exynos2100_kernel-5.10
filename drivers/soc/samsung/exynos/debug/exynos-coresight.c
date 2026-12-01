@@ -22,7 +22,7 @@
 
 #include <soc/samsung/debug-snapshot.h>
 #include <soc/samsung/exynos-pmu-if.h>
-#include "core_regs.h"
+#include "coresight_regs.h"
 
 #define SYS_READ(reg, val)	asm volatile("mrs %0, " #reg : "=r" (val))
 #define SYS_WRITE(reg, val)	asm volatile("msr " #reg ", %0" :: "r" (val))
@@ -36,12 +36,12 @@
 #define DBG_BW_REG_MAX_SIZE	(24)
 #define OS_LOCK_FLAG		(DBG_REG_MAX_SIZE - 1)
 #define ITERATION		5
-#define CORE_CNT		CONFIG_VENDOR_NR_CPUS
+#define CORE_CNT		8
 #define MSB_PADDING		(0xFFFFFF0000000000)
 #define MSB_MASKING		(0x0000FF0000000000)
 
 struct exynos_coresight_info {
- 	struct device *dev;
+	struct device *dev;
 	void __iomem *dbg_base[CORE_CNT];
 	void __iomem *cti_base[CORE_CNT];
 	void __iomem *pmu_base[CORE_CNT];
@@ -147,6 +147,9 @@ static int exynos_cs_get_pc(int cpu, int iter)
 	case ARM_CPU_PART_CORTEX_A77:
 	case ARM_CPU_PART_CORTEX_A78:
 	case ARM_CPU_PART_CORTEX_X1:
+	case ARM_CPU_PART_KLEIN:
+	case ARM_CPU_PART_MATTERHORN:
+	case ARM_CPU_PART_MATTERHORN_ELP:
 		DBG_UNLOCK(dbg_base);
 		dbg_os_unlock(dbg_base);
 		DBG_UNLOCK(pmu_base);
@@ -186,7 +189,7 @@ static int exynos_cs_lockup_handler(struct notifier_block *nb,
 
 	pr_auto(ASL5, "CPU[%d] saved pc value\n", *cpu);
 	for (iter = 0; iter < ITERATION; iter++) {
-#if IS_ENABLED(CONFIG_EXYNOS_PMU)
+#if IS_ENABLED(CONFIG_EXYNOS_PMU_IF)
 		if (!exynos_cpu.power_state(*cpu))
 			continue;
 #endif
@@ -227,7 +230,7 @@ static int exynos_cs_panic_handler(struct notifier_block *np,
 			exynos_cs_pc[cpu][iter].pc = 0;
 			if (cpu == curr_cpu)
 				continue;
-#if IS_ENABLED(CONFIG_EXYNOS_PMU)
+#if IS_ENABLED(CONFIG_EXYNOS_PMU_IF)
 			if (!exynos_cpu.power_state(cpu))
 				continue;
 #endif
@@ -314,6 +317,7 @@ int exynos_cs_stop_cpus(void)
 
 	return 0;
 }
+EXPORT_SYMBOL(exynos_cs_stop_cpus);
 
 static int exynos_cs_suspend_cpu(unsigned int cpu)
 {
@@ -515,6 +519,7 @@ static int exynos_cs_parsing_dt(struct device_node *np)
 		dev_err(ecs_info->dev, "failed gpr_base ioremap\n");
 		return -ENOMEM;
 	}
+
 	ret = of_property_read_u32(np, "dbgack-mask", &val);
 	if (ret) {
 		dev_info(ecs_info->dev, "no such dbgack-mask\n");
@@ -578,7 +583,7 @@ static int exynos_coresight_probe(struct platform_device *pdev)
 
 	atomic_notifier_chain_register(&panic_notifier_list,
 			&exynos_cs_panic_nb);
-	dbg_snapshot_register_debug_ops(exynos_cs_stop_cpus, NULL, NULL);
+	dbg_snapshot_register_debug_ops(exynos_cs_stop_cpus, NULL, NULL, NULL);
 	dev_info(&pdev->dev, "%s Successful\n", __func__);
 	goto done;
 err:
