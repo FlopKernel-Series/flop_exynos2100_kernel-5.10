@@ -1,10 +1,7 @@
+ /* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2018 Samsung Electronics Co., Ltd.
+ * Copyright (c) 2021 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 as
- * published by the Free Software Foundation.
  */
 
 #include <linux/io.h>
@@ -26,10 +23,8 @@
 #include <soc/samsung/exynos-adv-tracer-ipc.h>
 #include <soc/samsung/exynos-pmu-if.h>
 
-static struct adv_tracer_info *exynos_adv_tracer = NULL;
+static struct adv_tracer_info *exynos_ati;
 static struct adv_tracer_ipc_main *adv_tracer_ipc;
-static unsigned int pmu_dbgcore_config = 0;
-static unsigned int pmu_dbgcore_status = 0;
 
 static void adv_tracer_ipc_read_buffer(void *dest, const void *src,
 		unsigned int len)
@@ -120,7 +115,7 @@ static void adv_tracer_interrupt_gen(unsigned int id)
 
 int adv_tracer_ipc_send_data(unsigned int id, struct adv_tracer_ipc_cmd *cmd)
 {
-	struct adv_tracer_ipc_ch *channel = NULL;
+	struct adv_tracer_ipc_ch *channel;
 	int ret;
 
 	if (id >= EAT_MAX_CHANNEL && IS_ERR(cmd))
@@ -141,7 +136,7 @@ int adv_tracer_ipc_send_data(unsigned int id, struct adv_tracer_ipc_cmd *cmd)
 	ret = wait_for_completion_interruptible_timeout(&channel->wait,
 			msecs_to_jiffies(1000));
 	if (!ret) {
-		pr_err("%s: %d channel timeout error\n", __func__, id);
+		dev_err(exynos_ati->dev, "%d channel timeout error\n", id);
 		return -EBUSY;
 	}
 	memcpy(cmd, channel->cmd, sizeof(unsigned int) * channel->len);
@@ -153,7 +148,7 @@ int adv_tracer_ipc_send_data_polling_timeout(unsigned int id,
 		struct adv_tracer_ipc_cmd *cmd, unsigned long tmout_ns)
 {
 	struct adv_tracer_ipc_ch *channel = NULL;
-	ktime_t timeout, now;
+	u64 timeout, now;
 	struct adv_tracer_ipc_cmd _cmd;
 
 	if (id >= EAT_MAX_CHANNEL && IS_ERR(cmd))
@@ -171,15 +166,16 @@ int adv_tracer_ipc_send_data_polling_timeout(unsigned int id,
 	adv_tracer_interrupt_gen(channel->id);
 	spin_unlock(&channel->ch_lock);
 
-	timeout = ktime_add_ns(ktime_get(), tmout_ns);
+	timeout = local_clock() + tmout_ns;
+	now = local_clock();
 	do {
-		now = ktime_get();
+		now = local_clock();
 		adv_tracer_ipc_read_buffer(&_cmd.buffer[0],
 				channel->buff_regs, 1);
-	} while (!(_cmd.cmd_raw.response || ktime_after(now, timeout)));
+	} while (!_cmd.cmd_raw.response && (timeout > now));
 
 	if (!_cmd.cmd_raw.response) {
-		pr_err("%s: %d channel timeout error\n", __func__, id);
+		dev_err(exynos_ati->dev, "%d channel timeout error\n", id);
 		return -EBUSY;
 	}
 	adv_tracer_ipc_read_buffer(cmd->buffer, channel->buff_regs, channel->len);
@@ -249,7 +245,7 @@ struct adv_tracer_ipc_ch *adv_tracer_ipc_get_channel(unsigned int id)
 
 	ipc_channel = &adv_tracer_ipc->channel[id];
 	if (IS_ERR(ipc_channel)) {
-		pr_err("%s: %d channel is not allocated\n", __func__, id);
+		dev_err(exynos_ati->dev, "%d channel is not allocated\n", id);
 		ipc_channel = NULL;
 	}
 out:
@@ -257,35 +253,34 @@ out:
 }
 EXPORT_SYMBOL(adv_tracer_ipc_get_channel);
 
-static int adv_tracer_ipc_channel_init(unsigned int id,
-		unsigned int offset,
-		unsigned int len,
-		ipc_callback handler,
-		char *name)
+static int adv_tracer_ipc_channel_init(unsigned int id, unsigned int offset,
+				       unsigned int len, ipc_callback handler,
+				       char *name)
 {
 	struct adv_tracer_ipc_ch *channel = &adv_tracer_ipc->channel[id];
 
-	if (!channel->used) {
-		channel->id = id;
-		channel->offset = offset;
-		channel->len = len;
-		strncpy(channel->id_name, name, sizeof(unsigned int) - 1);
-
-		/* channel->buff_regs -> shared buffer by owns */
-		channel->buff_regs =
-			(void __iomem *)(adv_tracer_ipc->mailbox_base + offset);
-		channel->cmd = devm_kzalloc(adv_tracer_ipc->dev,
-				sizeof(struct adv_tracer_ipc_cmd), GFP_KERNEL);
-		channel->ipc_callback = handler;
-
-		if (IS_ERR(channel->cmd))
-			return PTR_ERR(channel->cmd);
-
-		channel->used = true;
-	} else {
-		pr_err("[EAT] %d channel is already reserved\n", id);
+	if (channel->used) {
+		dev_err(exynos_ati->dev, "%d channel is already reserved(%s)\n",
+				id, channel->id_name);
 		return -1;
 	}
+	channel->id = id;
+	channel->offset = offset;
+	channel->len = len;
+	strncpy(channel->id_name, name, sizeof(unsigned int) - 1);
+	channel->id_name[3] = '\0';
+
+	/* channel->buff_regs -> shared buffer by owns */
+	channel->buff_regs =
+		(void __iomem *)(adv_tracer_ipc->mailbox_base + offset);
+	channel->cmd = devm_kzalloc(adv_tracer_ipc->dev,
+			sizeof(struct adv_tracer_ipc_cmd), GFP_KERNEL);
+	channel->ipc_callback = handler;
+
+	if (IS_ERR(channel->cmd))
+		return PTR_ERR(channel->cmd);
+
+	channel->used = true;
 	return 0;
 }
 
@@ -295,13 +290,13 @@ int adv_tracer_ipc_release_channel(unsigned int id)
 	int ret;
 
 	if (!adv_tracer_ipc->channel[id].used) {
-		pr_err("%s: %d channel is unsed\n", __func__, id);
+		dev_err(exynos_ati->dev, "%d channel is unused\n", id);
 		return -1;
 	}
 
 	cmd = adv_tracer_ipc_get_channel_cmd(EAT_FRM_CHANNEL);
 	if (!cmd) {
-		pr_err("%s: %d channel is failed to release\n", __func__, id);
+		dev_err(exynos_ati->dev, "%d channel is failed to release\n", id);
 		return -EIO;
 	}
 
@@ -310,7 +305,7 @@ int adv_tracer_ipc_release_channel(unsigned int id)
 
 	ret = adv_tracer_ipc_send_data(EAT_FRM_CHANNEL, cmd);
 	if (ret < 0) {
-		pr_err("%s: %d channel is failed to release\n", __func__, id);
+		dev_err(exynos_ati->dev, "%d channel is failed to release\n", id);
 		return ret;
 	}
 
@@ -334,6 +329,26 @@ void adv_tracer_ipc_release_channel_by_name(const char *name)
 }
 EXPORT_SYMBOL(adv_tracer_ipc_release_channel_by_name);
 
+int adv_tracer_ipc_ramhold_ctrl(bool en, bool clear)
+{
+	struct adv_tracer_ipc_cmd cmd;
+	int ret = 0;
+
+	cmd.cmd_raw.cmd = EAT_IPC_CMD_RAMHOLD_CTRL;
+	cmd.buffer[1] = en;
+	cmd.buffer[2] = clear;
+	ret = adv_tracer_ipc_send_data_polling_timeout(EAT_FRM_CHANNEL,
+			&cmd, EAT_IPC_TIMEOUT);
+	if (ret < 0)
+		goto end;
+
+	if (en != cmd.buffer[1])
+		return -EINVAL;
+end:
+	return ret;
+}
+EXPORT_SYMBOL_GPL(adv_tracer_ipc_ramhold_ctrl);
+
 int adv_tracer_ipc_request_channel(struct device_node *np,
 		ipc_callback handler,
 		unsigned int *id,
@@ -353,7 +368,6 @@ int adv_tracer_ipc_request_channel(struct device_node *np,
 		return -ENOENT;
 
 	plugin_len = be32_to_cpup(prop);
-
 	plugin_name = of_get_property(np, "plugin-name", NULL);
 	if (!plugin_name)
 		return -ENOENT;
@@ -364,20 +378,20 @@ int adv_tracer_ipc_request_channel(struct device_node *np,
 
 	ret = adv_tracer_ipc_send_data(EAT_FRM_CHANNEL, &cmd);
 	if (ret) {
-		pr_err("%s: %d channel is failed to request\n",
-				__func__, EAT_FRM_CHANNEL);
+		dev_err(exynos_ati->dev, "%d channel is failed to request\n",
+				EAT_FRM_CHANNEL);
 		return -ENODEV;
 	}
 
-	*id = cmd.buffer[3];
-	offset = SR(cmd.buffer[2]);
 	*len = cmd.buffer[1];
-
+	offset = SR(cmd.buffer[2]);
+	*id = cmd.buffer[3];
 	ret = adv_tracer_ipc_channel_init(*id, offset, *len, handler,
 			(char *)plugin_name);
 	if (ret) {
-		pr_err("%s: %d channel is failed to init\n",
-				__func__, *id);
+		dev_err(exynos_ati->dev,
+				"%d channel is failed to init for %s(%d)\n",
+				*id, plugin_name, ret);
 		return -ENODEV;
 	}
 
@@ -391,49 +405,29 @@ static void adv_tracer_ipc_channel_clear(void)
 
 	channel = &adv_tracer_ipc->channel[EAT_FRM_CHANNEL];
 	channel->cmd->cmd_raw.cmd = EAT_IPC_CMD_CH_CLEAR;
+	channel->cmd->cmd_raw.one_way = 1;
 	adv_tracer_ipc_write_buffer(channel->buff_regs, channel->cmd, 1);
 	adv_tracer_interrupt_gen(EAT_FRM_CHANNEL);
-}
-
-static void adv_tracer_ipc_dbgc_panic(void)
-{
-	u32 val = 0;
-	adv_tracer_ipc->recovery = true;
-	if (!pmu_dbgcore_config || !pmu_dbgcore_status) {
-		dev_err(adv_tracer_ipc->dev, "pmu offset no data\n");
-		return;
-	}
-	exynos_pmu_update(pmu_dbgcore_config, 1, 0);
-	dev_emerg(adv_tracer_ipc->dev, "DBGC power off for recovery.\n");
-	exynos_pmu_update(pmu_dbgcore_config, 1, 1);
-	mdelay(10);
-	exynos_pmu_read(pmu_dbgcore_status, &val);
-	if (!val) {
-		dev_err(adv_tracer_ipc->dev, "DBGC abnormal state!\n");
-		panic("DBGC abnormal state!");
-	}
 }
 
 static void adv_tracer_ipc_callback(struct adv_tracer_ipc_cmd *cmd,
 		unsigned int len)
 {
 	switch(cmd->cmd_raw.cmd) {
-		case EAT_IPC_CMD_BOOT_DBGC:
-			dev_info(adv_tracer_ipc->dev, "DBGC Boot!(cnt:%d)\n",
-					cmd->buffer[1]);
-			break;
-		case EAT_IPC_CMD_EXCEPTION_DBGC:
-			dev_err(adv_tracer_ipc->dev,
-					"DBGC occurred exception! "
-					"(SP: 0x%x, LR:0x%x, PC:0x%x)\n",
-					cmd->buffer[1], cmd->buffer[2], cmd->buffer[3]);
-			if (adv_tracer_ipc->recovery)
-				panic("DBGC failed recovery!");
-			adv_tracer_ipc_dbgc_panic();
-			adv_tracer_ipc->recovery = true;
-			break;
-		default:
-			break;
+	case EAT_IPC_CMD_BOOT_DBGC:
+		dev_info(adv_tracer_ipc->dev, "DBGC Boot!(cnt:%d)\n", cmd->buffer[1]);
+		adv_tracer_ipc->exception_cnt--;
+		break;
+	case EAT_IPC_CMD_EXCEPTION_DBGC:
+		dev_err(adv_tracer_ipc->dev,
+				"DBGC occurred exception! (SP: 0x%x, LR:0x%x, PC:0x%x)\n",
+				cmd->buffer[1], cmd->buffer[2], cmd->buffer[3]);
+		adv_tracer_ipc->exception_cnt++;
+		if (adv_tracer_ipc->exception_cnt >= 3)
+			dbg_snapshot_expire_watchdog();
+		break;
+	default:
+		break;
 	}
 }
 
@@ -442,8 +436,10 @@ static int adv_tracer_ipc_channel_probe(void)
 	int i, ret;
 
 	adv_tracer_ipc->num_channels = EAT_MAX_CHANNEL;
-	adv_tracer_ipc->channel = devm_kzalloc(adv_tracer_ipc->dev,
-			sizeof(struct adv_tracer_ipc_ch) * adv_tracer_ipc->num_channels, GFP_KERNEL);
+	adv_tracer_ipc->channel = devm_kcalloc(adv_tracer_ipc->dev,
+			adv_tracer_ipc->num_channels,
+			sizeof(struct adv_tracer_ipc_ch),
+			GFP_KERNEL);
 
 	if (IS_ERR(adv_tracer_ipc->channel))
 		return PTR_ERR(adv_tracer_ipc->channel);
@@ -456,8 +452,8 @@ static int adv_tracer_ipc_channel_probe(void)
 	ret = adv_tracer_ipc_channel_init(EAT_FRM_CHANNEL, SR(16), 4,
 			adv_tracer_ipc_callback, FRAMEWORK_NAME);
 	if (ret) {
-		pr_err("%s: failed to register Framework channel\n", __func__);
-		return -EIO;
+		dev_err(exynos_ati->dev, "failed to register framework channel\n", ret);
+		return ret;
 	}
 
 	adv_tracer_ipc_channel_clear();
@@ -466,7 +462,6 @@ static int adv_tracer_ipc_channel_probe(void)
 
 static int adv_tracer_ipc_init(struct platform_device *pdev)
 {
-	struct device_node *node = pdev->dev.of_node;
 	int ret = 0;
 
 	adv_tracer_ipc = devm_kzalloc(&pdev->dev,
@@ -477,7 +472,6 @@ static int adv_tracer_ipc_init(struct platform_device *pdev)
 
 	/* Mailbox interrupt, AP -- Debug Core */
 	adv_tracer_ipc->irq = platform_get_irq(pdev, 0);
-	adv_tracer_ipc->recovery = false;
 
 	/* Mailbox base register */
 	adv_tracer_ipc->mailbox_base = devm_platform_ioremap_resource(pdev, 0);
@@ -501,14 +495,6 @@ static int adv_tracer_ipc_init(struct platform_device *pdev)
 		dev_err(&pdev->dev, "failed to register channel: %d\n", ret);
 		return ret;
 	}
-	ret = of_property_read_u32(node, "pmu_dbgcore_config",
-			&pmu_dbgcore_config);
-	if (ret)
-		dev_err(&pdev->dev, "pmu_dbgcore_config is no data\n");
-	ret = of_property_read_u32(node, "pmu_dbgcore_status",
-			&pmu_dbgcore_status);
-	if (ret)
-		dev_err(&pdev->dev, "pmu_dbgcore_status is no data\n");
 
 	dev_info(&pdev->dev, "%s successful.\n", __func__);
 	return ret;
@@ -529,7 +515,7 @@ static int adv_tracer_probe(struct platform_device *pdev)
 	if (adv_tracer_ipc_init(pdev))
 		goto out;
 
-	exynos_adv_tracer = adv_tracer;
+	exynos_ati = adv_tracer;
 
 	dev_info(&pdev->dev, "%s successful.\n", __func__);
 out:

@@ -1,13 +1,7 @@
+/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2013 Samsung Electronics Co., Ltd.
+ * Copyright (c) 2021 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com
- *
- * Debug-SnapShot: Debug Framework for Ramdump based debugging method
- * The original code is Exynos-Snapshot for Exynos SoC
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 as
- * published by the Free Software Foundation.
  */
 
 #include <linux/kernel.h>
@@ -22,318 +16,240 @@
 #include <linux/irq.h>
 #include <linux/irqdesc.h>
 
-#ifdef CONFIG_SEC_DEBUG
-#include <linux/sec_debug.h>
-#endif
-
 #include <asm/stacktrace.h>
 #include <soc/samsung/debug-snapshot.h>
 #include "debug-snapshot-local.h"
 
 #include <trace/events/power.h>
-#include <trace/events/sched.h>
+#include <trace/events/timer.h>
 #include <trace/events/workqueue.h>
-#include <trace/hooks/logbuf.h>
+#include <trace/events/irq.h>
+#include <trace/events/sched.h>
+#include <trace/events/rwmmio.h>
 
 struct dbg_snapshot_log_item dss_log_items[] = {
-	[DSS_LOG_TASK_ID]	= {DSS_LOG_TASK,	{0, 0, 0, true}, },
-	[DSS_LOG_WORK_ID]	= {DSS_LOG_WORK,	{0, 0, 0, true}, },
-	[DSS_LOG_CPUIDLE_ID]	= {DSS_LOG_CPUIDLE,	{0, 0, 0, false}, },
-	[DSS_LOG_SUSPEND_ID]	= {DSS_LOG_SUSPEND,	{0, 0, 0, false}, },
-	[DSS_LOG_IRQ_ID]	= {DSS_LOG_IRQ,		{0, 0, 0, false}, },
-	[DSS_LOG_SPINLOCK_ID]	= {DSS_LOG_SPINLOCK,	{0, 0, 0, false}, },
-	[DSS_LOG_HRTIMER_ID]	= {DSS_LOG_HRTIMER,	{0, 0, 0, false}, },
-	[DSS_LOG_CLK_ID]	= {DSS_LOG_CLK,		{0, 0, 0, false}, },
-	[DSS_LOG_PMU_ID]	= {DSS_LOG_PMU,		{0, 0, 0, false}, },
-	[DSS_LOG_FREQ_ID]	= {DSS_LOG_FREQ,	{0, 0, 0, false}, },
-	[DSS_LOG_DM_ID]		= {DSS_LOG_DM,		{0, 0, 0, false}, },
-	[DSS_LOG_REGULATOR_ID]	= {DSS_LOG_REGULATOR,	{0, 0, 0, false}, },
-	[DSS_LOG_THERMAL_ID]	= {DSS_LOG_THERMAL,	{0, 0, 0, false}, },
-	[DSS_LOG_ACPM_ID]	= {DSS_LOG_ACPM,	{0, 0, 0, false}, },
-	[DSS_LOG_PRINTK_ID]	= {DSS_LOG_PRINTK,	{0, 0, 0, false}, },
+	[DSS_LOG_TASK_ID]	= {DSS_LOG_TASK,	{0, 0, 0, false}, 0, false},
+	[DSS_LOG_WORK_ID]	= {DSS_LOG_WORK,	{0, 0, 0, false}, 0, false},
+	[DSS_LOG_CPUIDLE_ID]	= {DSS_LOG_CPUIDLE,	{0, 0, 0, false}, 0, false},
+	[DSS_LOG_SUSPEND_ID]	= {DSS_LOG_SUSPEND,	{0, 0, 0, false}, 0, false},
+	[DSS_LOG_IRQ_ID]	= {DSS_LOG_IRQ,		{0, 0, 0, false}, 0, false},
+	[DSS_LOG_HRTIMER_ID]	= {DSS_LOG_HRTIMER,	{0, 0, 0, false}, 0, false},
+	[DSS_LOG_REG_ID]	= {DSS_LOG_REG,		{0, 0, 0, false}, 0, false},
+	[DSS_LOG_CLK_ID]	= {DSS_LOG_CLK,		{0, 0, 0, false}, 0, false},
+	[DSS_LOG_PMU_ID]	= {DSS_LOG_PMU,		{0, 0, 0, false}, 0, false},
+	[DSS_LOG_FREQ_ID]	= {DSS_LOG_FREQ,	{0, 0, 0, false}, 0, false},
+	[DSS_LOG_DM_ID]		= {DSS_LOG_DM,		{0, 0, 0, false}, 0, false},
+	[DSS_LOG_REGULATOR_ID]	= {DSS_LOG_REGULATOR,	{0, 0, 0, false}, 0, false},
+	[DSS_LOG_THERMAL_ID]	= {DSS_LOG_THERMAL,	{0, 0, 0, false}, 0, false},
+	[DSS_LOG_ACPM_ID]	= {DSS_LOG_ACPM,	{0, 0, 0, false}, 0, false},
+	[DSS_LOG_PRINTK_ID]	= {DSS_LOG_PRINTK,	{0, 0, 0, false}, 0, false},
 };
 
-/*  Internal interface variable */
 struct dbg_snapshot_log_misc dss_log_misc;
-static char dss_freq_name[DSS_FREQ_MAX_SIZE][DSS_FREQ_MAX_NAME_SIZE];
+static char dss_freq_name[SZ_32][SZ_8];
 static unsigned int dss_freq_size = 0;
 
+struct dbg_snapshot_log_item *dbg_snapshot_get_log_item(char *name)
+{
+	struct dbg_snapshot_log_item *log_item;
+	int i;
+
+	if (!name)
+		return NULL;
+
+	for (i = 0; i < ARRAY_SIZE(dss_log_items); i++) {
+		log_item = &dss_log_items[i];
+		if (log_item->name && !strcmp(log_item->name, name)) {
+			return log_item;
+		}
+	}
+
+	return NULL;
+}
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_log_item);
+
 #define dss_get_log(item)						\
+long dss_get_sizeof_##item##_log(void) {				\
+	return sizeof(struct item##_log);				\
+}									\
+EXPORT_SYMBOL_GPL(dss_get_sizeof_##item##_log);				\
 long dss_get_len_##item##_log(void) {					\
-	return ARRAY_SIZE(dss_log->item);				\
+	return (long)dbg_snapshot_get_log_item(#item"_log")->log_num;	\
 }									\
-EXPORT_SYMBOL(dss_get_len_##item##_log);				\
+EXPORT_SYMBOL_GPL(dss_get_len_##item##_log);				\
 long dss_get_last_##item##_log_idx(void) {				\
-	return (atomic_read(&dss_log_misc.item##_log_idx) - 1) &	\
-			(dss_get_len_##item##_log() - 1);		\
+	return (atomic_read(&dss_log_misc.item##_log_idx) - 1) %	\
+			dss_get_len_##item##_log();			\
 }									\
-EXPORT_SYMBOL(dss_get_last_##item##_log_idx);				\
+EXPORT_SYMBOL_GPL(dss_get_last_##item##_log_idx);			\
 long dss_get_first_##item##_log_idx(void) {				\
-	return atomic_read(&dss_log_misc.item##_log_idx) &		\
-			(dss_get_len_##item##_log() - 1);		\
+	int v = atomic_read(&dss_log_misc.item##_log_idx);		\
+	return v < dss_get_len_##item##_log() ? 0 :			\
+			v % dss_get_len_##item##_log();			\
 }									\
-EXPORT_SYMBOL(dss_get_first_##item##_log_idx);				\
+EXPORT_SYMBOL_GPL(dss_get_first_##item##_log_idx);			\
 struct item##_log *dss_get_last_##item##_log(void) {			\
-	return &dss_log->item[dss_get_last_##item##_log_idx()];		\
+	struct item##_log *entry = (struct item##_log *)		\
+		dbg_snapshot_get_log_item(#item"_log")->entry.vaddr;	\
+	return &entry[dss_get_last_##item##_log_idx()];			\
 }									\
-EXPORT_SYMBOL(dss_get_last_##item##_log);				\
+EXPORT_SYMBOL_GPL(dss_get_last_##item##_log);				\
+unsigned long dss_get_last_paddr_##item##_log(void) {			\
+	long last_idx = dss_get_last_##item##_log_idx();		\
+	struct dbg_snapshot_log_item *log_item = 			\
+			dbg_snapshot_get_log_item(#item"_log");		\
+	return log_item ? log_item->entry.paddr +			\
+			(last_idx * sizeof(struct item##_log)) : 0;	\
+}									\
+EXPORT_SYMBOL_GPL(dss_get_last_paddr_##item##_log);			\
 struct item##_log *dss_get_first_##item##_log(void) {			\
-	return &dss_log->item[dss_get_first_##item##_log_idx()];	\
+	struct item##_log *entry = (struct item##_log *)		\
+		dbg_snapshot_get_log_item(#item"_log")->entry.vaddr;	\
+	return &entry[dss_get_first_##item##_log_idx()];		\
 }									\
-EXPORT_SYMBOL(dss_get_first_##item##_log);				\
+EXPORT_SYMBOL_GPL(dss_get_first_##item##_log);				\
 struct item##_log *dss_get_##item##_log_by_idx(int idx) {		\
+	struct item##_log *entry = (struct item##_log *)		\
+		dbg_snapshot_get_log_item(#item"_log")->entry.vaddr;	\
 	if (idx < 0 || idx >= dss_get_len_##item##_log())		\
 		return NULL;						\
-	return &dss_log->item[idx];					\
+	return &entry[idx];						\
 }									\
-EXPORT_SYMBOL(dss_get_##item##_log_by_idx);				\
+EXPORT_SYMBOL_GPL(dss_get_##item##_log_by_idx);				\
 struct item##_log *dss_get_##item##_log_iter(int idx) {			\
-	if (idx < 0)							\
-		idx = dss_get_len_##item##_log() - abs(idx);		\
-	if (idx >= dss_get_len_##item##_log())				\
-		idx -= dss_get_len_##item##_log();			\
-	return &dss_log->item[idx];					\
+	struct item##_log *entry = (struct item##_log *)		\
+		dbg_snapshot_get_log_item(#item"_log")->entry.vaddr;	\
+	if (!(idx % dss_get_len_##item##_log()))			\
+		idx = 0;							\
+	else if (idx < 0)						\
+		idx = dss_get_len_##item##_log() -			\
+			(abs(idx) % dss_get_len_##item##_log());	\
+	else								\
+		idx = idx % dss_get_len_##item##_log();			\
+	return &entry[idx];						\
 }									\
-EXPORT_SYMBOL(dss_get_##item##_log_iter);				\
+EXPORT_SYMBOL_GPL(dss_get_##item##_log_iter);				\
 unsigned long dss_get_vaddr_##item##_log(void) {			\
-	return (unsigned long)dss_log->item;				\
+	return (unsigned long)						\
+		dbg_snapshot_get_log_item(#item"_log")->entry.vaddr;	\
 }									\
-EXPORT_SYMBOL(dss_get_vaddr_##item##_log)
-
+EXPORT_SYMBOL_GPL(dss_get_vaddr_##item##_log)
 
 #define dss_get_log_by_cpu(item)					\
-long dss_get_len_##item##_log(void) {					\
-	return ARRAY_SIZE(dss_log->item);				\
+long dss_get_sizeof_##item##_log(void) {				\
+	return sizeof(struct item##_log);				\
 }									\
-EXPORT_SYMBOL(dss_get_len_##item##_log);				\
+EXPORT_SYMBOL_GPL(dss_get_sizeof_##item##_log);				\
+long dss_get_len_##item##_log(void) {					\
+	return (long)dbg_snapshot_get_log_item(#item"_log")->arr_num;	\
+}									\
+EXPORT_SYMBOL_GPL(dss_get_len_##item##_log);				\
 long dss_get_len_##item##_log_by_cpu(int cpu) {				\
 	if (cpu < 0 || cpu >= dss_get_len_##item##_log())		\
 		return -EINVAL;						\
-	return ARRAY_SIZE(dss_log->item[cpu]);				\
+	return (long)dbg_snapshot_get_log_item(#item"_log")->log_num;	\
 }									\
-EXPORT_SYMBOL(dss_get_len_##item##_log_by_cpu);				\
+EXPORT_SYMBOL_GPL(dss_get_len_##item##_log_by_cpu);			\
 long dss_get_last_##item##_log_idx(int cpu) {				\
 	if (cpu < 0 || cpu >= dss_get_len_##item##_log())		\
 		return -EINVAL;						\
-	return (atomic_read(&dss_log_misc.item##_log_idx[cpu]) - 1) &	\
-			(dss_get_len_##item##_log_by_cpu(cpu) - 1);	\
+	return (atomic_read(&dss_log_misc.item##_log_idx[cpu]) - 1) %	\
+			dss_get_len_##item##_log_by_cpu(cpu);		\
 }									\
-EXPORT_SYMBOL(dss_get_last_##item##_log_idx);				\
+EXPORT_SYMBOL_GPL(dss_get_last_##item##_log_idx);			\
 long dss_get_first_##item##_log_idx(int cpu) {				\
+	int v = atomic_read(&dss_log_misc.item##_log_idx[cpu]);		\
 	if (cpu < 0 || cpu >= dss_get_len_##item##_log())		\
 		return -EINVAL;						\
-	return atomic_read(&dss_log_misc.item##_log_idx[cpu]) &		\
-			(dss_get_len_##item##_log_by_cpu(cpu) - 1);	\
+	return v < dss_get_len_##item##_log_by_cpu(cpu) ? 0 :		\
+		v % dss_get_len_##item##_log_by_cpu(cpu);		\
 }									\
-EXPORT_SYMBOL(dss_get_first_##item##_log_idx);				\
+EXPORT_SYMBOL_GPL(dss_get_first_##item##_log_idx);			\
 struct item##_log *dss_get_last_##item##_log(int cpu) {			\
+	struct item##_log *entry = (struct item##_log *)		\
+		dbg_snapshot_get_log_item(#item"_log")->entry.vaddr;	\
 	if (cpu < 0 || cpu >= dss_get_len_##item##_log())		\
 		return NULL;						\
-	return &dss_log->item[cpu][dss_get_last_##item##_log_idx(cpu)];	\
+	entry = &entry[dss_get_len_##item##_log_by_cpu(cpu) * cpu];	\
+	return &entry[dss_get_last_##item##_log_idx(cpu)];		\
 }									\
-EXPORT_SYMBOL(dss_get_last_##item##_log);				\
+EXPORT_SYMBOL_GPL(dss_get_last_##item##_log);				\
 struct item##_log *dss_get_first_##item##_log(int cpu) {		\
+	struct item##_log *entry = (struct item##_log *)		\
+		dbg_snapshot_get_log_item(#item"_log")->entry.vaddr;	\
 	if (cpu < 0 || cpu >= dss_get_len_##item##_log())		\
 		return NULL;						\
-	return &dss_log->item[cpu][dss_get_first_##item##_log_idx(cpu)];\
+	entry = &entry[dss_get_len_##item##_log_by_cpu(cpu) * cpu];	\
+	return &entry[dss_get_first_##item##_log_idx(cpu)];		\
 }									\
-EXPORT_SYMBOL(dss_get_first_##item##_log);				\
+EXPORT_SYMBOL_GPL(dss_get_first_##item##_log);				\
+unsigned long dss_get_last_paddr_##item##_log(int cpu) {		\
+	long last_idx = dss_get_last_##item##_log_idx(cpu);		\
+	struct dbg_snapshot_log_item *log_item = 			\
+			dbg_snapshot_get_log_item(#item"_log");		\
+	last_idx += cpu * dss_get_len_##item##_log_by_cpu(cpu);		\
+	return log_item ? log_item->entry.paddr +			\
+			(last_idx * dss_get_sizeof_##item##_log()) : 0;	\
+}									\
+EXPORT_SYMBOL_GPL(dss_get_last_paddr_##item##_log);			\
 struct item##_log *dss_get_##item##_log_by_idx(int cpu, int idx) {	\
+	struct item##_log *entry = (struct item##_log *)		\
+		dbg_snapshot_get_log_item(#item"_log")->entry.vaddr;	\
 	if (cpu < 0 || cpu >= dss_get_len_##item##_log())		\
 		return NULL;						\
 	if (idx < 0 || idx >= dss_get_len_##item##_log_by_cpu(cpu))	\
 		return NULL;						\
-	return &dss_log->item[cpu][idx];				\
+	entry = &entry[dss_get_len_##item##_log_by_cpu(cpu) * cpu];	\
+	return &entry[idx];						\
 }									\
-EXPORT_SYMBOL(dss_get_##item##_log_by_idx);				\
+EXPORT_SYMBOL_GPL(dss_get_##item##_log_by_idx);				\
 struct item##_log *dss_get_##item##_log_by_cpu_iter(int cpu, int idx) {	\
+	struct item##_log *entry = (struct item##_log *)		\
+		dbg_snapshot_get_log_item(#item"_log")->entry.vaddr;	\
 	if (cpu < 0 || cpu >= dss_get_len_##item##_log())		\
 		return NULL;						\
-	if (idx < 0)							\
-		idx = dss_get_len_##item##_log_by_cpu(cpu) - abs(idx);	\
-	if (idx >= dss_get_len_##item##_log_by_cpu(cpu))		\
-		idx -= dss_get_len_##item##_log_by_cpu(cpu);		\
-	return &dss_log->item[cpu][idx];				\
+	entry = &entry[dss_get_len_##item##_log_by_cpu(cpu) * cpu];	\
+	if (!(idx % dss_get_len_##item##_log_by_cpu(cpu)))		\
+		idx = 0;						\
+	else if (idx < 0)						\
+		idx = dss_get_len_##item##_log_by_cpu(cpu) -		\
+		(abs(idx) % dss_get_len_##item##_log_by_cpu(cpu));	\
+	else								\
+		idx = idx % dss_get_len_##item##_log_by_cpu(cpu);	\
+	return &entry[idx];						\
 }									\
-EXPORT_SYMBOL(dss_get_##item##_log_by_cpu_iter);			\
+EXPORT_SYMBOL_GPL(dss_get_##item##_log_by_cpu_iter);			\
 unsigned long dss_get_vaddr_##item##_log_by_cpu(int cpu) {		\
+	struct item##_log *entry = (struct item##_log *)		\
+		dbg_snapshot_get_log_item(#item"_log")->entry.vaddr;	\
 	if (cpu < 0 || cpu >= dss_get_len_##item##_log())		\
 		return 0;						\
-	return (unsigned long)dss_log->item[cpu];			\
+	entry = &entry[dss_get_len_##item##_log_by_cpu(cpu) * cpu];	\
+	return (unsigned long)entry;					\
 }									\
-EXPORT_SYMBOL(dss_get_vaddr_##item##_log_by_cpu)
+EXPORT_SYMBOL_GPL(dss_get_vaddr_##item##_log_by_cpu)
 
+#ifdef CONFIG_DEBUG_SNAPSHOT_API
 dss_get_log_by_cpu(task);
 dss_get_log_by_cpu(work);
 dss_get_log_by_cpu(cpuidle);
 dss_get_log_by_cpu(freq);
 dss_get_log(suspend);
 dss_get_log_by_cpu(irq);
-dss_get_log_by_cpu(spinlock);
 dss_get_log_by_cpu(hrtimer);
+dss_get_log_by_cpu(reg);
 dss_get_log(clk);
 dss_get_log(pmu);
 dss_get_log(dm);
 dss_get_log(regulator);
-dss_get_log(thermal);
 dss_get_log(acpm);
 dss_get_log(print);
-
-#define log_item_set_filed(id, log_name)				\
-		log_item = &dss_log_items[DSS_LOG_##id##_ID];		\
-		log_item->entry.vaddr = (size_t)(&dss_log->log_name[0]);\
-		log_item->entry.paddr = item->entry.paddr +		\
-					((size_t)&dss_log->log_name[0] -\
-					(size_t)&dss_log->task[0]);	\
-		log_item->entry.size = sizeof(dss_log->log_name);	\
-		if (!log_item->entry.paddr || !log_item->entry.vaddr	\
-				|| !log_item->entry.size)		\
-			log_item->entry.enabled = false;
-
-#if IS_ENABLED(CONFIG_SEC_DEBUG_BASE)
-#include <linux/bitfield.h>
-
-static unsigned long __get_par_to_addr(u64 par, unsigned long vaddr)
-{
-	u64 tmp, rpar;
-
-	tmp = (u64)vaddr & (0xfff);
-	rpar = ((par & ~(0xfffUL << 52)) & ~(0xfff));
-	rpar = rpar | tmp;
-
-	return rpar;
-}
-
-static unsigned long secdbg_base_get_pa_from_mmu(unsigned long vaddr)
-{
-	unsigned long flags;
-	u64 par, dfsc;
-
-	local_irq_save(flags);
-	asm volatile("at s1e1r, %0" :: "r" (vaddr));
-	isb();
-	par = read_sysreg(par_el1);
-	local_irq_restore(flags);
-
-	if (par & SYS_PAR_EL1_F) {
-		dfsc = FIELD_GET(SYS_PAR_EL1_FST, par);
-		pr_err("failed to get v:0x%lx, p:0x%lx, fsc:0x%lx\n",
-			vaddr, par, dfsc);
-		return 0;
-	}
-
-	return __get_par_to_addr(par, vaddr);
-}
-
-#define _OFFSET_MISC_IDX(member)	\
-	(offsetof(typeof(dss_log_misc), member))
-
-static unsigned long secdbg_base_get_kevent_index_addr(int type)
-{
-	unsigned long paddr;
-
-	paddr = secdbg_base_get_pa_from_mmu((unsigned long)&dss_log_misc);
-	if (!paddr)
-		return 0;
-
-	switch (type) {
-	case DSS_KEVENT_TASK:
-		return paddr + _OFFSET_MISC_IDX(task_log_idx);
-
-	case DSS_KEVENT_WORK:
-		return paddr + _OFFSET_MISC_IDX(work_log_idx);
-
-	case DSS_KEVENT_IRQ:
-		return paddr + _OFFSET_MISC_IDX(irq_log_idx);
-
-	case DSS_KEVENT_FREQ:
-		return paddr + _OFFSET_MISC_IDX(freq_log_idx);
-
-	case DSS_KEVENT_IDLE:
-		return paddr + _OFFSET_MISC_IDX(cpuidle_log_idx);
-
-	case DSS_KEVENT_THRM:
-		return paddr + _OFFSET_MISC_IDX(thermal_log_idx);
-
-	case DSS_KEVENT_ACPM:
-		return paddr + _OFFSET_MISC_IDX(acpm_log_idx);
-
-	default:
-		return 0;
-	}
-}
-
-void secdbg_base_get_kevent_info(struct ess_info_offset *p, int type)
-{
-	unsigned long kevent_base_va = (unsigned long)(dss_log->task);
-	unsigned long kevent_base_pa = dss_items[DSS_ITEM_KEVENTS_ID].entry.paddr;
-
-	switch (type) {
-	case DSS_KEVENT_TASK:
-		p->base = kevent_base_pa + (unsigned long)(dss_log->task) - kevent_base_va;
-		p->nr = ARRAY_SIZE(dss_log->task[0]);
-		p->size = sizeof(struct task_log);
-		p->per_core = 1;
-		break;
-
-	case DSS_KEVENT_WORK:
-		p->base = kevent_base_pa + (unsigned long)(dss_log->work) - kevent_base_va;
-		p->nr = ARRAY_SIZE(dss_log->work[0]);
-		p->size = sizeof(struct work_log);
-		p->per_core = 1;
-		break;
-
-	case DSS_KEVENT_IRQ:
-		p->base = kevent_base_pa + (unsigned long)(dss_log->irq) - kevent_base_va;
-		p->nr = ARRAY_SIZE(dss_log->irq[0]);
-		p->size = sizeof(struct irq_log);
-		p->per_core = 1;
-		break;
-
-	case DSS_KEVENT_FREQ:
-		p->base = kevent_base_pa + (unsigned long)(dss_log->freq) - kevent_base_va;
-		p->nr = ARRAY_SIZE(dss_log->freq[0]);
-		p->size = sizeof(struct freq_log);
-		p->per_core = ARRAY_SIZE(dss_log->freq);
-		break;
-
-	case DSS_KEVENT_IDLE:
-		p->base = kevent_base_pa + (unsigned long)(dss_log->cpuidle) - kevent_base_va;
-		p->nr = ARRAY_SIZE(dss_log->cpuidle[0]);
-		p->size = sizeof(struct cpuidle_log);
-		p->per_core = 1;
-		break;
-
-	case DSS_KEVENT_THRM:
-		p->base = kevent_base_pa + (unsigned long)(dss_log->thermal) - kevent_base_va;
-		p->nr = ARRAY_SIZE(dss_log->thermal);
-		p->size = sizeof(struct thermal_log);
-		p->per_core = 0;
-		break;
-
-	case DSS_KEVENT_ACPM:
-		p->base = kevent_base_pa + (unsigned long)(dss_log->acpm) - kevent_base_va;
-		p->nr = ARRAY_SIZE(dss_log->acpm);
-		p->size = sizeof(struct acpm_log);
-		p->per_core = 0;
-		break;
-
-	default:
-		p->base = 0;
-		p->nr = 0;
-		p->size = 0;
-		p->per_core = 0;
-		break;
-	}
-
-	p->last = secdbg_base_get_kevent_index_addr(type);
-}
-EXPORT_SYMBOL_GPL(secdbg_base_get_kevent_info);
 #endif
+dss_get_log(thermal);
 
 static inline bool dbg_snapshot_is_log_item_enabled(int id)
 {
-	bool item_enabled = dss_items[DSS_ITEM_KEVENTS_ID].entry.enabled;
+	bool item_enabled = dbg_snapshot_get_item_enable(DSS_ITEM_KEVENTS);
 	bool log_enabled = dss_log_items[id].entry.enabled;
 
 	return dbg_snapshot_get_enable() && item_enabled && log_enabled;
@@ -346,13 +262,13 @@ void *dbg_snapshot_log_get_item_by_index(int index)
 
 	return  &dss_log_items[index];
 }
-EXPORT_SYMBOL(dbg_snapshot_log_get_item_by_index);
+EXPORT_SYMBOL_GPL(dbg_snapshot_log_get_item_by_index);
 
 int dbg_snapshot_log_get_num_items(void)
 {
 	return ARRAY_SIZE(dss_log_items);
 }
-EXPORT_SYMBOL(dbg_snapshot_log_get_num_items);
+EXPORT_SYMBOL_GPL(dbg_snapshot_log_get_num_items);
 
 int dbg_snapshot_get_freq_idx(const char *name)
 {
@@ -365,7 +281,17 @@ int dbg_snapshot_get_freq_idx(const char *name)
 
 	return -EFAULT;
 }
-EXPORT_SYMBOL(dbg_snapshot_get_freq_idx);
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_freq_idx);
+
+char *dbg_snapshot_get_freq_name(int idx, char *dest, size_t dest_size)
+{
+	if (idx >= dss_freq_size || sizeof(dss_freq_name[0]) > dest_size)
+		return NULL;
+
+	strncpy(dest, dss_freq_name[idx], sizeof(dss_freq_name[0]));
+	return dest;
+}
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_freq_name);
 
 void dbg_snapshot_log_output(void)
 {
@@ -383,7 +309,7 @@ void dbg_snapshot_log_output(void)
 	}
 }
 
-void __init dbg_snapshot_set_enable_log_item(const char *name, int en)
+void dbg_snapshot_set_policy_log_item(const char *name, bool en)
 {
 	struct dbg_snapshot_log_item *log_item;
 	int i;
@@ -391,29 +317,218 @@ void __init dbg_snapshot_set_enable_log_item(const char *name, int en)
 	if (!name)
 		return;
 
-	for (i = 0; i < ARRAY_SIZE(dss_log_items); i++) {
+	for (i = 0; i < (int)ARRAY_SIZE(dss_log_items); i++) {
 		log_item = &dss_log_items[i];
-		if (log_item->name &&
-				!strncmp(log_item->name, name, strlen(name))) {
-			log_item->entry.enabled = en;
-			pr_info("log item - %s is %sabled\n", name, en ? "en" : "dis");
+		if (log_item->name && !strcmp(log_item->name, name)) {
+			log_item->policy = en;
+			pr_info("log item policy - %s is %sabled\n", name, en ? "en" : "dis");
 			break;
 		}
 	}
 }
 
+static bool dbg_snapshot_get_enable_log_item(const char *name)
+{
+	struct dbg_snapshot_log_item *log_item;
+	int i;
+
+	if (!name)
+		return false;
+
+	for (i = 0; i < ARRAY_SIZE(dss_log_items); i++) {
+		log_item = &dss_log_items[i];
+		if (log_item->name &&
+				!strncmp(log_item->name, name, strlen(name))) {
+			return log_item->entry.enabled;
+		}
+	}
+
+	return false;
+}
+
+static void dbg_snapshot_task(int cpu, struct task_struct *task)
+{
+	unsigned long idx;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_TASK_ID];
+	struct task_log *entry = (struct task_log *)log_item->entry.vaddr;
+
+	idx = (atomic_fetch_inc(&dss_log_misc.task_log_idx[cpu]) % log_item->log_num) +
+								(cpu * log_item->log_num);
+	entry[idx].time = local_clock();
+	entry[idx].task = task;
+	entry[idx].pid = task_pid_nr(task);
+	strncpy(entry[idx].task_comm, task->comm, TASK_COMM_LEN - 1);
+}
+
+static void dbg_snapshot_sched_switch(void *ignore, bool preempt,
+				      struct task_struct *prev,
+				      struct task_struct *next)
+{
+	dbg_snapshot_task(raw_smp_processor_id(), next);
+}
+
+static void dbg_snapshot_work(work_func_t fn, int en)
+{
+	unsigned long idx;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_WORK_ID];
+	struct work_log *entry = (struct work_log *)log_item->entry.vaddr;
+	int cpu = raw_smp_processor_id();
+
+	idx = (atomic_fetch_inc(&dss_log_misc.work_log_idx[cpu]) % log_item->log_num) +
+								(cpu * log_item->log_num);
+	entry[idx].time = local_clock();
+	entry[idx].fn = fn;
+	entry[idx].en = en;
+}
+
+static void dbg_snapshot_wq_start(void *ignore, struct work_struct *work)
+{
+	dbg_snapshot_work(work->func, DSS_FLAG_IN);
+}
+
+static void dbg_snapshot_wq_end(void *ignore, struct work_struct *work,
+				work_func_t func)
+{
+	dbg_snapshot_work(func, DSS_FLAG_OUT);
+}
+
+void dbg_snapshot_cpuidle(char *modes, unsigned int state, s64 diff, int en)
+{
+	unsigned long idx;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_CPUIDLE_ID];
+	struct cpuidle_log *entry = (struct cpuidle_log *)log_item->entry.vaddr;
+	int cpu = raw_smp_processor_id();
+
+	if (!dbg_snapshot_is_log_item_enabled(DSS_LOG_CPUIDLE_ID))
+		return;
+
+	idx = (atomic_fetch_inc(&dss_log_misc.cpuidle_log_idx[cpu]) % log_item->log_num) +
+									(cpu * log_item->log_num);
+	entry[idx].time = cpu_clock(cpu);
+	entry[idx].modes = modes;
+	entry[idx].state = state;
+	entry[idx].num_online_cpus = num_online_cpus();
+	entry[idx].delta = (int)diff;
+	entry[idx].en = en;
+}
+EXPORT_SYMBOL_GPL(dbg_snapshot_cpuidle);
+
+static void dbg_snapshot_irq(int irq, void *fn, int en)
+{
+	unsigned long idx;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_IRQ_ID];
+	struct irq_log *entry = (struct irq_log *)log_item->entry.vaddr;
+	unsigned long flags = arch_local_irq_save();
+	int cpu = raw_smp_processor_id();
+
+	idx = (atomic_fetch_inc(&dss_log_misc.irq_log_idx[cpu]) % log_item->log_num) +
+								(cpu * log_item->log_num);
+	entry[idx].time = local_clock();
+	entry[idx].irq = irq;
+	entry[idx].fn = fn;
+	entry[idx].desc = irq_to_desc(irq);
+	entry[idx].en = en;
+
+	arch_local_irq_restore(flags);
+}
+
+static void dbg_snapshot_irq_entry(void *ignore, int irq,
+				   struct irqaction *action)
+{
+	dbg_snapshot_irq(irq, action->handler, DSS_FLAG_IN);
+}
+
+static void dbg_snapshot_irq_exit(void *ignore, int irq,
+				   struct irqaction *action, int ret)
+{
+	dbg_snapshot_irq(irq, action->handler, DSS_FLAG_OUT);
+}
+
+static void dbg_snapshot_hrtimer(struct hrtimer *timer, s64 now,
+				 void *fn, int en)
+{
+	unsigned long idx;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_HRTIMER_ID];
+	struct hrtimer_log *entry = (struct hrtimer_log *)log_item->entry.vaddr;
+	int cpu = raw_smp_processor_id();
+
+	idx = (atomic_fetch_inc(&dss_log_misc.hrtimer_log_idx[cpu]) % log_item->log_num) +
+									(cpu * log_item->log_num);
+	entry[idx].time = local_clock();
+	entry[idx].now = now;
+	entry[idx].timer = timer;
+	entry[idx].fn = fn;
+	entry[idx].en = en;
+}
+
+static void dbg_snapshot_hrtimer_entry(void *ignore, struct hrtimer *timer,
+				       ktime_t *now)
+{
+	dbg_snapshot_hrtimer(timer, *now, timer->function, DSS_FLAG_IN);
+}
+
+static void dbg_snapshot_hrtimer_exit(void *ignore, struct hrtimer *timer)
+{
+	dbg_snapshot_hrtimer(timer, 0, timer->function, DSS_FLAG_OUT);
+}
+
+__maybe_unused static void dbg_snapshot_reg(unsigned char io_type,
+					unsigned int data_type,
+					unsigned long long val, void *addr,
+					unsigned long fn)
+{
+	unsigned long idx;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_REG_ID];
+	struct reg_log *entry = (struct reg_log *)log_item->entry.vaddr;
+	int cpu = raw_smp_processor_id();
+
+	idx = (atomic_fetch_inc(&dss_log_misc.reg_log_idx[cpu]) % log_item->log_num) +
+								(cpu * log_item->log_num);
+	entry[idx].time = local_clock();
+	entry[idx].io_type = io_type;
+	entry[idx].data_type = data_type;
+	entry[idx].val = val;
+	entry[idx].addr = addr;
+	entry[idx].caller = (void *)fn;
+}
+
+__maybe_unused static void dbg_snapshot_reg_write(void *ignore,
+						unsigned long fn,
+						u64 val, u8 width,
+						volatile void __iomem *addr)
+{
+	dbg_snapshot_reg('w', width, val, (void *)addr, fn);
+}
+
+__maybe_unused static void dbg_snapshot_reg_read(void *ignore,
+					unsigned long fn, u8 width,
+					const volatile void __iomem *addr)
+{
+	dbg_snapshot_reg('r', width, 0, (void *)addr, fn);
+}
+
+__maybe_unused static void dbg_snapshot_reg_post_read(void *ignore,
+					unsigned long fn, u64 val, u8 width,
+					const volatile void __iomem *addr)
+{
+	dbg_snapshot_reg('R', width, val, (void *)addr, fn);
+}
+
 static void dbg_snapshot_suspend(const char *log, struct device *dev,
 				int event, int en)
 {
-	unsigned long i = atomic_fetch_inc(&dss_log_misc.suspend_log_idx) %
-		ARRAY_SIZE(dss_log->suspend);
+	unsigned long idx;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_SUSPEND_ID];
+	struct suspend_log *entry = (struct suspend_log *)log_item->entry.vaddr;
 
-	dss_log->suspend[i].time = local_clock();
-	dss_log->suspend[i].log = log ? log : NULL;
-	dss_log->suspend[i].event = event;
-	dss_log->suspend[i].dev = dev ? dev_name(dev) : "";
-	dss_log->suspend[i].core = raw_smp_processor_id();
-	dss_log->suspend[i].en = en;
+	idx = atomic_fetch_inc(&dss_log_misc.suspend_log_idx) % log_item->log_num;
+
+	entry[idx].time = local_clock();
+	entry[idx].log = log ? log : NULL;
+	entry[idx].event = event;
+	entry[idx].dev = dev ? dev_name(dev) : "";
+	entry[idx].core = raw_smp_processor_id();
+	entry[idx].en = en;
 }
 
 static void dbg_snapshot_suspend_resume(void *ignore, const char *action,
@@ -435,158 +550,95 @@ static void dbg_snapshot_dev_pm_cb_end(void *ignore, struct device *dev,
 	dbg_snapshot_suspend(NULL, dev, error, DSS_FLAG_OUT);
 }
 
-static void dbg_snapshot_task(int cpu, struct task_struct *v_task)
-{
-	unsigned long i;
-
-	if (!dbg_snapshot_is_log_item_enabled(DSS_LOG_TASK_ID))
-		return;
-
-	i = atomic_fetch_inc(&dss_log_misc.task_log_idx[cpu]) %
-			     ARRAY_SIZE(dss_log->task[0]);
-	dss_log->task[cpu][i].time = cpu_clock(cpu);
-	dss_log->task[cpu][i].task = v_task;
-	dss_log->task[cpu][i].pid = v_task->pid;
-	strncpy(dss_log->task[cpu][i].task_comm, v_task->comm, TASK_COMM_LEN - 1);
-}
-
-static void dbg_snapshot_sched_switch(void *ignore, bool preempt,
-	struct task_struct *prev, struct task_struct *next)
-{
-	dbg_snapshot_task(raw_smp_processor_id(), next);
-}
-
-void dbg_snapshot_work(work_func_t fn, int en)
-{
-	int cpu = raw_smp_processor_id();
-	unsigned long i;
-
-	if (!dbg_snapshot_is_log_item_enabled(DSS_LOG_WORK_ID))
-		return;
-
-	i = atomic_fetch_inc(&dss_log_misc.work_log_idx[cpu]) %
-			     ARRAY_SIZE(dss_log->work[0]);
-	dss_log->work[cpu][i].time = cpu_clock(cpu);
-	dss_log->work[cpu][i].fn = fn;
-	dss_log->work[cpu][i].en = en;
-}
-
-static void dbg_snapshot_wq_start(void *ignore, struct work_struct *work)
-{
-	dbg_snapshot_work(work->func, DSS_FLAG_IN);
-}
-
-static void dbg_snapshot_wq_end(void *ignore, struct work_struct *work,
-				work_func_t func)
-{
-	dbg_snapshot_work(func, DSS_FLAG_OUT);
-}
-
-void dbg_snapshot_cpuidle_mod(char *modes, unsigned int state, s64 diff, int en)
-{
-	int cpu = raw_smp_processor_id();
-	unsigned int i;
-
-	if (!dbg_snapshot_is_log_item_enabled(DSS_LOG_CPUIDLE_ID))
-		return;
-
-	i = atomic_fetch_inc(&dss_log_misc.cpuidle_log_idx[cpu]) %
-		ARRAY_SIZE(dss_log->cpuidle[0]);
-	dss_log->cpuidle[cpu][i].time = local_clock();
-	dss_log->cpuidle[cpu][i].modes = modes;
-	dss_log->cpuidle[cpu][i].state = state;
-	dss_log->cpuidle[cpu][i].num_online_cpus = num_online_cpus();
-	dss_log->cpuidle[cpu][i].delta = (int)diff;
-	dss_log->cpuidle[cpu][i].en = en;
-}
-EXPORT_SYMBOL(dbg_snapshot_cpuidle_mod);
-
 void dbg_snapshot_regulator(unsigned long long timestamp, char* f_name,
 			unsigned int addr, unsigned int volt,
 			unsigned int rvolt, int en)
 {
-	unsigned long i;
-	int ret = 0;
+	unsigned long idx;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_REGULATOR_ID];
+	struct regulator_log *entry = (struct regulator_log *)log_item->entry.vaddr;
 
 	if (!dbg_snapshot_is_log_item_enabled(DSS_LOG_REGULATOR_ID))
 		return;
 
-	i = atomic_fetch_inc(&dss_log_misc.regulator_log_idx) %
-		ARRAY_SIZE(dss_log->regulator);
+	idx = atomic_fetch_inc(&dss_log_misc.regulator_log_idx) % log_item->log_num;
 
-	dss_log->regulator[i].time = local_clock();
-	dss_log->regulator[i].cpu = raw_smp_processor_id();
-	dss_log->regulator[i].acpm_time = timestamp;
-	ret = strscpy(dss_log->regulator[i].name, f_name, sizeof(dss_log->regulator[i].name));
-	if (ret)
-		dss_log->regulator[i].name[sizeof(dss_log->regulator[i].name) - 1] = '\0';
-	dss_log->regulator[i].reg = addr;
-	dss_log->regulator[i].en = en;
-	dss_log->regulator[i].voltage = volt;
-	dss_log->regulator[i].raw_volt = rvolt;
+	entry[idx].time = local_clock();
+	entry[idx].cpu = raw_smp_processor_id();
+	entry[idx].acpm_time = timestamp;
+	strncpy(entry[idx].name, f_name, min_t(size_t, strlen(f_name), SZ_16 - 1));
+	entry[idx].reg = addr;
+	entry[idx].en = en;
+	entry[idx].voltage = volt;
+	entry[idx].raw_volt = rvolt;
 }
-EXPORT_SYMBOL(dbg_snapshot_regulator);
+EXPORT_SYMBOL_GPL(dbg_snapshot_regulator);
 
 void dbg_snapshot_thermal(void *data, unsigned int temp, char *name,
-			unsigned int max_cooling)
+			unsigned long long max_cooling)
 {
-	unsigned long i;
+	unsigned long idx;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_THERMAL_ID];
+	struct thermal_log *entry = (struct thermal_log *)log_item->entry.vaddr;
 
 	if (!dbg_snapshot_is_log_item_enabled(DSS_LOG_THERMAL_ID))
 		return;
 
-	i = atomic_fetch_inc(&dss_log_misc.thermal_log_idx) %
-		ARRAY_SIZE(dss_log->thermal);
+	idx = atomic_fetch_inc(&dss_log_misc.thermal_log_idx) % log_item->log_num;
 
-	dss_log->thermal[i].time = local_clock();
-	dss_log->thermal[i].cpu = raw_smp_processor_id();
-	dss_log->thermal[i].data = (struct exynos_tmu_data *)data;
-	dss_log->thermal[i].temp = temp;
-	dss_log->thermal[i].cooling_device = name;
-	dss_log->thermal[i].cooling_state = max_cooling;
+	entry[idx].time = local_clock();
+	entry[idx].cpu = raw_smp_processor_id();
+	entry[idx].data = (struct exynos_tmu_data *)data;
+	entry[idx].temp = temp;
+	entry[idx].cooling_device = name;
+	entry[idx].cooling_state = max_cooling;
 
 }
-EXPORT_SYMBOL(dbg_snapshot_thermal);
+EXPORT_SYMBOL_GPL(dbg_snapshot_thermal);
 
 void dbg_snapshot_clk(void *clock, const char *func_name, unsigned long arg, int mode)
 {
-	unsigned long i;
+	unsigned long idx;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_CLK_ID];
+	struct clk_log *entry = (struct clk_log *)log_item->entry.vaddr;
 
 	if (!dbg_snapshot_is_log_item_enabled(DSS_LOG_CLK_ID))
 		return;
 
-	i = atomic_fetch_inc(&dss_log_misc.clk_log_idx) %
-		ARRAY_SIZE(dss_log->clk);
+	idx = atomic_fetch_inc(&dss_log_misc.clk_log_idx) % log_item->log_num;
 
-	dss_log->clk[i].time = local_clock();
-	dss_log->clk[i].mode = mode;
-	dss_log->clk[i].arg = arg;
-	dss_log->clk[i].clk = (struct clk_hw *)clock;
-	dss_log->clk[i].f_name = func_name;
+	entry[idx].time = local_clock();
+	entry[idx].mode = mode;
+	entry[idx].arg = arg;
+	entry[idx].clk = (struct clk_hw *)clock;
+	entry[idx].f_name = func_name;
 }
-EXPORT_SYMBOL(dbg_snapshot_clk);
+EXPORT_SYMBOL_GPL(dbg_snapshot_clk);
 
 void dbg_snapshot_pmu(int id, const char *func_name, int mode)
 {
-	unsigned long i;
+	unsigned long idx;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_PMU_ID];
+	struct pmu_log *entry = (struct pmu_log *)log_item->entry.vaddr;
 
 	if (!dbg_snapshot_is_log_item_enabled(DSS_LOG_PMU_ID))
 		return;
 
-	i = atomic_fetch_inc(&dss_log_misc.pmu_log_idx) %
-		ARRAY_SIZE(dss_log->pmu);
+	idx = atomic_fetch_inc(&dss_log_misc.pmu_log_idx) % log_item->log_num;
 
-	dss_log->pmu[i].time = local_clock();
-	dss_log->pmu[i].mode = mode;
-	dss_log->pmu[i].id = id;
-	dss_log->pmu[i].f_name = func_name;
+	entry[idx].time = local_clock();
+	entry[idx].mode = mode;
+	entry[idx].id = id;
+	entry[idx].f_name = func_name;
 }
-EXPORT_SYMBOL(dbg_snapshot_pmu);
+EXPORT_SYMBOL_GPL(dbg_snapshot_pmu);
 
 void dbg_snapshot_freq(int type, unsigned int old_freq,
 			unsigned int target_freq, int en)
 {
-	unsigned long i;
+	unsigned long idx;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_FREQ_ID];
+	struct freq_log *entry = (struct freq_log *)log_item->entry.vaddr;
 
 	if (unlikely(type < 0 || type > dss_freq_size))
 		return;
@@ -594,82 +646,82 @@ void dbg_snapshot_freq(int type, unsigned int old_freq,
 	if (!dbg_snapshot_is_log_item_enabled(DSS_LOG_FREQ_ID))
 		return;
 
-	i = atomic_fetch_inc(&dss_log_misc.freq_log_idx[type]) %
-		ARRAY_SIZE(dss_log->freq[0]);
+	idx = (atomic_fetch_inc(&dss_log_misc.freq_log_idx[type]) % log_item->log_num) +
+								(type * log_item->log_num);
 
-	dss_log->freq[type][i].time = local_clock();
-	dss_log->freq[type][i].cpu = raw_smp_processor_id();
-	dss_log->freq[type][i].old_freq = old_freq;
-	dss_log->freq[type][i].target_freq = target_freq;
-	dss_log->freq[type][i].en = en;
+	entry[idx].time = local_clock();
+	entry[idx].cpu = raw_smp_processor_id();
+	entry[idx].old_freq = old_freq;
+	entry[idx].target_freq = target_freq;
+	entry[idx].en = en;
 }
-EXPORT_SYMBOL(dbg_snapshot_freq);
+EXPORT_SYMBOL_GPL(dbg_snapshot_freq);
 
 void dbg_snapshot_dm(int type, unsigned int min, unsigned int max,
 			s32 wait_t, s32 t)
 {
-	unsigned long i;
+	unsigned long idx;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_DM_ID];
+	struct dm_log *entry = (struct dm_log *)log_item->entry.vaddr;
 
 	if (!dbg_snapshot_is_log_item_enabled(DSS_LOG_DM_ID))
 		return;
 
-	i = atomic_fetch_inc(&dss_log_misc.dm_log_idx) %
-		ARRAY_SIZE(dss_log->dm);
+	idx = atomic_fetch_inc(&dss_log_misc.dm_log_idx) % log_item->log_num;
 
-	dss_log->dm[i].time = local_clock();
-	dss_log->dm[i].cpu = raw_smp_processor_id();
-	dss_log->dm[i].dm_num = type;
-	dss_log->dm[i].min_freq = min;
-	dss_log->dm[i].max_freq = max;
-	dss_log->dm[i].wait_dmt = wait_t;
-	dss_log->dm[i].do_dmt = t;
+	entry[idx].time = local_clock();
+	entry[idx].cpu = raw_smp_processor_id();
+	entry[idx].dm_num = type;
+	entry[idx].min_freq = min;
+	entry[idx].max_freq = max;
+	entry[idx].wait_dmt = wait_t;
+	entry[idx].do_dmt = t;
 }
-EXPORT_SYMBOL(dbg_snapshot_dm);
+EXPORT_SYMBOL_GPL(dbg_snapshot_dm);
 
 void dbg_snapshot_acpm(unsigned long long timestamp, const char *log,
 			unsigned int data)
 {
-	unsigned long i;
-	int len;
+	unsigned long idx;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_ACPM_ID];
+	struct acpm_log *entry = (struct acpm_log *)log_item->entry.vaddr;
 
 	if (!dbg_snapshot_is_log_item_enabled(DSS_LOG_ACPM_ID))
 		return;
 
-	i = atomic_fetch_inc(&dss_log_misc.acpm_log_idx) %
-		ARRAY_SIZE(dss_log->acpm);
+	idx = atomic_fetch_inc(&dss_log_misc.acpm_log_idx) % log_item->log_num;
 
-	len = min((int)strlen(log), 8);
-	dss_log->acpm[i].time = local_clock();
-	dss_log->acpm[i].acpm_time = timestamp;
-	strncpy(dss_log->acpm[i].log, log, len);
-	dss_log->acpm[i].log[len] = '\0';
-	dss_log->acpm[i].data = data;
+	entry[idx].time = local_clock();
+	entry[idx].acpm_time = timestamp;
+	strncpy(entry[idx].log, log, min_t(size_t, strlen(log), 8));
+	entry[idx].data = data;
 }
-EXPORT_SYMBOL(dbg_snapshot_acpm);
+EXPORT_SYMBOL_GPL(dbg_snapshot_acpm);
 
 void dbg_snapshot_printk(const char *fmt, ...)
 {
-	unsigned long i;
 	va_list args;
+	unsigned long idx;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_PRINTK_ID];
+	struct print_log *entry = (struct print_log *)log_item->entry.vaddr;
 
 	if (!dbg_snapshot_is_log_item_enabled(DSS_LOG_PRINTK_ID))
 		return;
 
-	i = atomic_fetch_inc(&dss_log_misc.print_log_idx) %
-		ARRAY_SIZE(dss_log->print);
+	idx = atomic_fetch_inc(&dss_log_misc.print_log_idx) % log_item->log_num;
 
 	va_start(args, fmt);
-	vsnprintf(dss_log->print[i].log, sizeof(dss_log->print[i].log),
-			fmt, args);
+	vsnprintf(entry[idx].log, sizeof(entry[idx].log), fmt, args);
 	va_end(args);
 
-	dss_log->print[i].time = local_clock();
-	dss_log->print[i].cpu = raw_smp_processor_id();
+	entry[idx].time = local_clock();
+	entry[idx].cpu = raw_smp_processor_id();
 }
-EXPORT_SYMBOL(dbg_snapshot_printk);
+EXPORT_SYMBOL_GPL(dbg_snapshot_printk);
 
 static inline void dbg_snapshot_get_sec(unsigned long long ts,
-					unsigned long *sec, unsigned long *msec)
+					unsigned long *sec,
+					unsigned long *msec)
 {
 	*sec = ts / NSEC_PER_SEC;
 	*msec = (ts % NSEC_PER_SEC) / USEC_PER_MSEC;
@@ -677,38 +729,42 @@ static inline void dbg_snapshot_get_sec(unsigned long long ts,
 
 static void dbg_snapshot_print_last_irq(int cpu)
 {
-	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_IRQ_ID];
 	unsigned long idx, sec, msec;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_IRQ_ID];
+	struct irq_log *entry = (struct irq_log *)log_item->entry.vaddr;
 
 	if (!log_item->entry.enabled)
 		return;
 
-	idx = dss_get_last_irq_log_idx(cpu);
-	dbg_snapshot_get_sec(dss_log->irq[cpu][idx].time, &sec, &msec);
+	idx = ((atomic_read(&dss_log_misc.irq_log_idx[cpu]) - 1) % log_item->log_num) +
+								(cpu * log_item->log_num);
+	dbg_snapshot_get_sec(entry[idx].time, &sec, &msec);
 
 	pr_info("%-12s: [%4ld] %10lu.%06lu sec, %10s: %pS, %8s: %8d, %10s: %2d, %s\n",
-			">>> irq", idx, sec, msec,
-			"handler", dss_log->irq[cpu][idx].fn,
-			"irq", dss_log->irq[cpu][idx].irq,
-			"en", dss_log->irq[cpu][idx].en,
-			(dss_log->irq[cpu][idx].en == 1) ? "[Missmatch]" : "");
+			">>> irq", idx % log_item->log_num, sec, msec,
+			"handler", entry[idx].fn,
+			"irq", entry[idx].irq,
+			"en", entry[idx].en,
+			(entry[idx].en == 1) ? "[Mismatch]" : "");
 }
 
 static void dbg_snapshot_print_last_task(int cpu)
 {
-	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_TASK_ID];
 	unsigned long idx, sec, msec;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_TASK_ID];
+	struct task_log *entry = (struct task_log *)log_item->entry.vaddr;
 	struct task_struct *task;
 
 	if (!log_item->entry.enabled)
 		return;
 
-	idx = dss_get_last_task_log_idx(cpu);
-	dbg_snapshot_get_sec(dss_log->task[cpu][idx].time, &sec, &msec);
-	task = dss_log->task[cpu][idx].task;
+	idx = ((atomic_read(&dss_log_misc.task_log_idx[cpu]) - 1) % log_item->log_num) +
+								(cpu * log_item->log_num);
+	dbg_snapshot_get_sec(entry[idx].time, &sec, &msec);
+	task = entry[idx].task;
 
 	pr_info("%-12s: [%4lu] %10lu.%06lu sec, %10s: %-16s, %8s: 0x%-16px, %10s: %16llu\n",
-			">>> task", idx, sec, msec,
+			">>> task", idx % log_item->log_num, sec, msec,
 			"task_comm", (task) ? task->comm : "NULL",
 			"task", task,
 			"exec_start", (task) ? task->se.exec_start : 0);
@@ -716,60 +772,52 @@ static void dbg_snapshot_print_last_task(int cpu)
 
 static void dbg_snapshot_print_last_work(int cpu)
 {
-	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_WORK_ID];
 	unsigned long idx, sec, msec;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_WORK_ID];
+	struct work_log *entry = (struct work_log *)log_item->entry.vaddr;
 
 	if (!log_item->entry.enabled)
 		return;
 
-	idx = dss_get_last_work_log_idx(cpu);
-	dbg_snapshot_get_sec(dss_log->work[cpu][idx].time, &sec, &msec);
+	idx = ((atomic_read(&dss_log_misc.work_log_idx[cpu]) - 1) % log_item->log_num) +
+								(cpu * log_item->log_num);
+	dbg_snapshot_get_sec(entry[idx].time, &sec, &msec);
 
 	pr_info("%-12s: [%4lu] %10lu.%06lu sec, %10s: %pS, %3s: %3d %s\n",
-			">>> work", idx, sec, msec,
-			"work_fn", dss_log->work[cpu][idx].fn,
-			"en", dss_log->work[cpu][idx].en,
-			(dss_log->work[cpu][idx].en == 1) ? "[Missmatch]" : "");
+			">>> work", idx % log_item->log_num, sec, msec,
+			"work_fn", entry[idx].fn,
+			"en", entry[idx].en,
+			(entry[idx].en == 1) ? "[Mismatch]" : "");
 }
 
 static void dbg_snapshot_print_last_cpuidle(int cpu)
 {
-	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_CPUIDLE_ID];
 	unsigned long idx, sec, msec;
+	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_CPUIDLE_ID];
+	struct cpuidle_log *entry = (struct cpuidle_log *)log_item->entry.vaddr;
 
 	if (!log_item->entry.enabled)
 		return;
 
-	idx = dss_get_last_cpuidle_log_idx(cpu);
-	dbg_snapshot_get_sec(dss_log->cpuidle[cpu][idx].time, &sec, &msec);
+	idx = ((atomic_read(&dss_log_misc.cpuidle_log_idx[cpu]) - 1) % log_item->log_num) +
+									(cpu * log_item->log_num);
+	dbg_snapshot_get_sec(entry[idx].time, &sec, &msec);
 
 	pr_info("%-12s: [%4lu] %10lu.%06lu sec, %10s: %s, %6s: %2d, %10s: %10d"
 			", %12s: %2d, %3s: %3d %s\n",
-			">>> cpuidle", idx, sec, msec,
-			"modes", dss_log->cpuidle[cpu][idx].modes,
-			"state", dss_log->cpuidle[cpu][idx].state,
-			"stay time", dss_log->cpuidle[cpu][idx].delta,
-			"online_cpus", dss_log->cpuidle[cpu][idx].num_online_cpus,
-			"en", dss_log->cpuidle[cpu][idx].en,
-			(dss_log->cpuidle[cpu][idx].en == 1) ? "[Missmatch]" : "");
+			">>> cpuidle", idx % log_item->log_num, sec, msec,
+			"modes", entry[idx].modes,
+			"state", entry[idx].state,
+			"stay time", entry[idx].delta,
+			"online_cpus", entry[idx].num_online_cpus,
+			"en", entry[idx].en,
+			(entry[idx].en == 1) ? "[Mismatch]" : "");
 }
 
 static void dbg_snapshot_print_lastinfo(void)
 {
 	int cpu;
 
-	if (!dss_log)
-		return;
-
-	if (dss_log_items[DSS_LOG_TASK_ID].entry.enabled ||
-	    dss_log_items[DSS_LOG_WORK_ID].entry.enabled ||
-	    dss_log_items[DSS_LOG_IRQ_ID].entry.enabled ||
-	    dss_log_items[DSS_LOG_CPUIDLE_ID].entry.enabled)
-		goto print_last_info;
-
-	return;
-
-print_last_info:
 	pr_info("<last info>\n");
 	for (cpu = 0; cpu < DSS_NR_CPUS; cpu++) {
 		pr_info("CPU ID: %d ----------------------------------\n", cpu);
@@ -782,29 +830,33 @@ print_last_info:
 
 static void dbg_snapshot_print_freqinfo(void)
 {
+	unsigned int i;
 	struct dbg_snapshot_log_item *log_item = &dss_log_items[DSS_LOG_FREQ_ID];
-	unsigned long i, idx, sec, msec;
-	unsigned long old_freq, target_freq;
+	struct freq_log *entry = (struct freq_log *)log_item->entry.vaddr;
 
 	if (!log_item->entry.enabled)
 		return;
 
 	pr_info("\n<last freq info>\n");
 	for (i = 0; i < dss_freq_size; i++) {
+		unsigned long idx, sec, msec;
+		unsigned long old_freq, target_freq;
+
 		if (!atomic_read(&dss_log_misc.freq_log_idx[i])) {
 			pr_info("%10s: no infomation\n", dss_freq_name[i]);
 			continue;
 		}
-		idx = dss_get_last_freq_log_idx(i);
-		dbg_snapshot_get_sec(dss_log->freq[i][idx].time, &sec, &msec);
-		old_freq = dss_log->freq[i][idx].old_freq;
-		target_freq = dss_log->freq[i][idx].target_freq;
+		idx = ((atomic_read(&dss_log_misc.freq_log_idx[i]) - 1) % log_item->log_num) +
+									(i * log_item->log_num);
+		dbg_snapshot_get_sec(entry[idx].time, &sec, &msec);
+		old_freq = entry[idx].old_freq;
+		target_freq = entry[idx].target_freq;
 		pr_info("%10s[%4lu]: %10lu.%06lu sec, %12s: %5luMhz, %12s: %5luMhz, %3s: %d %s\n",
-				dss_freq_name[i], idx, sec, msec,
+				dss_freq_name[i], idx % log_item->log_num, sec, msec,
 				"old_freq", old_freq / 1000,
 				"target_freq", target_freq / 1000,
-				"en", dss_log->freq[i][idx].en,
-				(dss_log->freq[i][idx].en == 1) ? "[Missmatch]" : "");
+				"en", entry[idx].en,
+				(entry[idx].en == 1) ? "[Mismatch]" : "");
 	}
 }
 
@@ -828,16 +880,12 @@ static void dbg_snapshot_print_irq(void)
 	pr_info("----------------------------------------------------------\n");
 
 	for_each_irq_nr(i) {
-		struct irq_data *data;
-		struct irq_desc *desc;
+		struct irq_desc *desc = irq_to_desc(i);
 		unsigned int irq_stat = 0;
 		const char *name;
 
-		data = irq_get_irq_data(i);
-		if (!data)
+		if (!desc)
 			continue;
-
-		desc = irq_data_to_desc(data);
 
 		for_each_possible_cpu(cpu)
 			irq_stat += *per_cpu_ptr(desc->kstat_irqs, cpu);
@@ -868,189 +916,124 @@ void dbg_snapshot_print_log_report(void)
 	pr_info("==========================================================\n");
 }
 
-#if IS_ENABLED(CONFIG_SEC_PM_LOG)
-#include <linux/proc_fs.h>
+#define _log_item_set_field(log_item, item, dss_log_ptr, log_name)			\
+	log_item->entry.vaddr = (size_t)(dss_log_ptr->log_name);			\
+	log_item->entry.paddr = item->entry.paddr +					\
+		(size_t)(dss_log_ptr->log_name) - (size_t)(dss_log_ptr);		\
+	log_item->entry.size = sizeof(dss_log_ptr->log_name);				\
+											\
+	if (!log_item->entry.paddr || !log_item->entry.vaddr ||				\
+			!log_item->entry.size || !log_item->policy)			\
+		log_item->entry.enabled = false;					\
+	else										\
+		log_item->entry.enabled = true
 
-static unsigned long curr_thermal_log_idx;
+#define log_item_set_array_field(dss_log_type, id, log_name)				\
+{											\
+	struct dbg_snapshot_log_item *log_item;						\
+	struct dbg_snapshot_item *item = dbg_snapshot_get_item(DSS_ITEM_KEVENTS);	\
+	dss_log_type *dss_log_ptr = (dss_log_type *)item->entry.vaddr;			\
+											\
+	log_item = &dss_log_items[DSS_LOG_##id##_ID];					\
+	_log_item_set_field(log_item, item, dss_log_ptr, log_name);			\
+	log_item->arr_num = (int)ARRAY_SIZE(dss_log_ptr->log_name);			\
+	log_item->log_num = (int)ARRAY_SIZE(dss_log_ptr->log_name[0]);			\
+}
 
-static int thermal_log_seq_show(struct seq_file *m, void *v)
+#define log_item_set_field(dss_log_type, id, log_name)					\
+{											\
+	struct dbg_snapshot_log_item *log_item;						\
+	struct dbg_snapshot_item *item = dbg_snapshot_get_item(DSS_ITEM_KEVENTS);	\
+	dss_log_type *dss_log_ptr = (dss_log_type *)item->entry.vaddr;			\
+											\
+	log_item = &dss_log_items[DSS_LOG_##id##_ID];					\
+	_log_item_set_field(log_item, item, dss_log_ptr, log_name);			\
+	log_item->log_num = (int)ARRAY_SIZE(dss_log_ptr->log_name);			\
+}
+
+static void dbg_snapshot_set_log_item_field(void)
 {
-	unsigned long idx, size = ARRAY_SIZE(dss_log->thermal);
-	unsigned long rem_nsec;
-	u64 ts;
-	int i = *(loff_t *)v;
-
-	if (!dbg_snapshot_is_log_item_enabled(DSS_LOG_THERMAL_ID))
-		return 0;
-
-	if (i >= size)
-		return 0;
-
-	if (i == 0) {
-		curr_thermal_log_idx =
-			atomic_read(&dss_log_misc.thermal_log_idx) - 1;
-
-		seq_puts(m, "time\t\t\ttemperature\tcooling_device\t\tmax_frequency\n");
+	switch (dss_kevents.type) {
+	case eDSS_LOG_TYPE_DEFAULT:
+		log_item_set_array_field(struct dbg_snapshot_log, TASK, task);
+		log_item_set_array_field(struct dbg_snapshot_log, WORK, work);
+		log_item_set_array_field(struct dbg_snapshot_log, CPUIDLE, cpuidle);
+		log_item_set_field(struct dbg_snapshot_log, SUSPEND, suspend);
+		log_item_set_array_field(struct dbg_snapshot_log, IRQ, irq);
+		log_item_set_field(struct dbg_snapshot_log, CLK, clk);
+		log_item_set_field(struct dbg_snapshot_log, PMU, pmu);
+		log_item_set_array_field(struct dbg_snapshot_log, FREQ, freq);
+		log_item_set_field(struct dbg_snapshot_log, DM, dm);
+		log_item_set_array_field(struct dbg_snapshot_log, HRTIMER, hrtimer);
+		log_item_set_array_field(struct dbg_snapshot_log, REG, reg);
+		log_item_set_field(struct dbg_snapshot_log, REGULATOR, regulator);
+		log_item_set_field(struct dbg_snapshot_log, THERMAL, thermal);
+		log_item_set_field(struct dbg_snapshot_log, ACPM, acpm);
+		log_item_set_field(struct dbg_snapshot_log, PRINTK, print);
+		break;
+	case eDSS_LOG_TYPE_MINIMIZED:
+		log_item_set_array_field(struct dbg_snapshot_log_minimized, TASK, task);
+		log_item_set_array_field(struct dbg_snapshot_log_minimized, WORK, work);
+		log_item_set_array_field(struct dbg_snapshot_log_minimized, CPUIDLE, cpuidle);
+		log_item_set_array_field(struct dbg_snapshot_log_minimized, IRQ, irq);
+		log_item_set_array_field(struct dbg_snapshot_log_minimized, FREQ, freq);
+		break;
+	default:
+		break;
 	}
-
-	idx = curr_thermal_log_idx;
-
-	idx &= size - 1;
-
-	ts = dss_log->thermal[idx].time;
-	if (!ts)
-		return 0;
-
-	rem_nsec = do_div(ts, NSEC_PER_SEC);
-
-	seq_printf(m, "[%8lu.%06lu]\t%-12u\t%-16s\t%u\n",
-			(unsigned long)ts, rem_nsec / NSEC_PER_USEC,
-			dss_log->thermal[idx].temp,
-			dss_log->thermal[idx].cooling_device,
-			dss_log->thermal[idx].cooling_state);
-
-	curr_thermal_log_idx--;
-
-	return 0;
 }
 
-static void *thermal_log_seq_start(struct seq_file *f, loff_t *pos)
+static bool is_valid_dss_log_type(enum dbg_snapshot_log_type type)
 {
-	unsigned long size = ARRAY_SIZE(dss_log->thermal);
-
-	if (*pos)
-		curr_thermal_log_idx++;
-
-	return (*pos < size) ? pos : NULL;
-}
-
-static void *thermal_log_seq_next(struct seq_file *f, void *v, loff_t *pos)
-{
-	unsigned long size = ARRAY_SIZE(dss_log->thermal);
-
-	(*pos)++;
-	if (*pos >= size)
-		return NULL;
-
-	return pos;
-}
-
-static void thermal_log_seq_stop(struct seq_file *f, void *v)
-{
-	/* Nothing to do */
-}
-
-static const struct seq_operations thermal_log_fops = {
-	.start = thermal_log_seq_start,
-	.next  = thermal_log_seq_next,
-	.stop  = thermal_log_seq_stop,
-	.show  = thermal_log_seq_show,
-};
-
-void dbg_snapshot_log_procfs_init(struct proc_dir_entry *parent)
-{
-	if (!parent) {
-		pr_err("%s: parent is NULL\n", __func__);
-		return;
-	}
-
-	proc_create_seq("thermal_log", 0, parent, &thermal_log_fops);
-}
-EXPORT_SYMBOL_GPL(dbg_snapshot_log_procfs_init);
-#endif /* CONFIG_SEC_PM_LOG */
-
-static void disable_all_log_itmes(void)
-{
-	int i;
-
-	for (i = 0; i < (int)ARRAY_SIZE(dss_log_items); i++)
-		dss_log_items[i].entry.enabled = 0;
-}
-
-static void dss_vh_logbuf(void *unused, struct printk_ringbuffer *rb,
-		struct printk_record *r)
-{
-	struct local_printk_record *mr = (struct local_printk_record *)r;
-	char buf[DSS_HOOK_LOG_LINE_MAX + DSS_HOOK_PREFIX_MAX];
-	size_t len;
-
-	if (!mr || !mr->info || !mr->text_buf)
-		return;
-
-	len = scnprintf(buf, sizeof(buf), "[%5llu.%06llu] %.*s\n",
-			mr->info->ts_nsec / 1000000000,
-			(mr->info->ts_nsec % 1000000000) / 1000,
-			mr->info->text_len, mr->text_buf);
-
-	if (!len)
-		return;
-
-	dbg_snapshot_hook_logger(buf, len, DSS_ITEM_KERNEL_ID);
-	dbg_snapshot_hook_logger(buf, len, DSS_ITEM_FIRST_ID);
-
-	if (mr->info->level <= LOGLEVEL_ERR)
-		dbg_snapshot_hook_logger(buf, len, DSS_ITEM_FATAL_ID);
+	if (type == eDSS_LOG_TYPE_DEFAULT || type == eDSS_LOG_TYPE_MINIMIZED)
+		return true;
+	return false;
 }
 
 void dbg_snapshot_init_log(void)
 {
-	struct dbg_snapshot_item *item = &dss_items[DSS_ITEM_KEVENTS_ID];
-	struct dbg_snapshot_log_item *log_item;
-
-	if (!item->entry.enabled || !item->entry.size) {
-		disable_all_log_itmes();
-		return;
-	}
-
-	log_item_set_filed(TASK, task);
-	log_item_set_filed(WORK, work);
-	log_item_set_filed(CPUIDLE, cpuidle);
-	log_item_set_filed(IRQ, irq);
-	log_item_set_filed(SPINLOCK, spinlock);
-	log_item_set_filed(HRTIMER, hrtimer);
-	log_item_set_filed(FREQ, freq);
-	log_item_set_filed(SUSPEND, suspend);
-	log_item_set_filed(CLK, clk);
-	log_item_set_filed(PMU, pmu);
-	log_item_set_filed(DM, dm);
-	log_item_set_filed(REGULATOR, regulator);
-	log_item_set_filed(THERMAL, thermal);
-	log_item_set_filed(ACPM, acpm);
-	log_item_set_filed(PRINTK, print);
-}
-
-void dbg_snapshot_register_vh_log(void)
-{
-	if (dss_log_items[DSS_LOG_TASK_ID].entry.enabled) {
-		if (register_trace_sched_switch(dbg_snapshot_sched_switch, NULL))
-			pr_err("dss task log VH register failed\n");
-	}
-
-	if (dss_log_items[DSS_LOG_WORK_ID].entry.enabled) {
-		if (register_trace_workqueue_execute_start(dbg_snapshot_wq_start, NULL))
-			pr_err("dss wq start log VH register failed\n");
-
-		if (register_trace_workqueue_execute_end(dbg_snapshot_wq_end, NULL))
-			pr_err("dss wq end log VH register failed\n");
-	}
-
-	if (register_trace_android_vh_logbuf(dss_vh_logbuf, NULL))
-		pr_err("dss logbuf VH register failed\n");
-}
-
-void dbg_snapshot_start_log(void)
-{
+	struct device_node *np = dss_desc.dev->of_node;
 	struct property *prop;
 	const char *str;
 	unsigned int i = 0;
 
-	struct device_node *np = dss_desc.dev->of_node;
+	if (!dbg_snapshot_get_item_enable(DSS_ITEM_KEVENTS)) {
+		dev_err(dss_desc.dev, "DSS logging is disabled.\n");
+		return;
+	}
 
-	if (dbg_snapshot_is_log_item_enabled(DSS_LOG_SUSPEND_ID)) {
+	if (!is_valid_dss_log_type(dss_kevents.type)) {
+		dev_err(dss_desc.dev, "DSS logging type is invalid(%d)\n", dss_kevents.type);
+		return;
+	}
+	dbg_snapshot_set_log_item_field();
+
+	if (dbg_snapshot_get_enable_log_item(DSS_LOG_TASK))
+		register_trace_sched_switch(dbg_snapshot_sched_switch, NULL);
+
+	if (dbg_snapshot_get_enable_log_item(DSS_LOG_WORK)) {
+		register_trace_workqueue_execute_start(dbg_snapshot_wq_start, NULL);
+		register_trace_workqueue_execute_end(dbg_snapshot_wq_end, NULL);
+	}
+	if (dbg_snapshot_get_enable_log_item(DSS_LOG_IRQ)) {
+		register_trace_irq_handler_entry(dbg_snapshot_irq_entry, NULL);
+		register_trace_irq_handler_exit(dbg_snapshot_irq_exit, NULL);
+	}
+	if (dbg_snapshot_get_enable_log_item(DSS_LOG_HRTIMER)) {
+		register_trace_hrtimer_expire_entry(dbg_snapshot_hrtimer_entry, NULL);
+		register_trace_hrtimer_expire_exit(dbg_snapshot_hrtimer_exit, NULL);
+	}
+	if (dbg_snapshot_get_enable_log_item(DSS_LOG_SUSPEND)) {
 		register_trace_suspend_resume(dbg_snapshot_suspend_resume, NULL);
 		register_trace_device_pm_callback_start(dbg_snapshot_dev_pm_cb_start, NULL);
 		register_trace_device_pm_callback_end(dbg_snapshot_dev_pm_cb_end, NULL);
 	}
+	if (dbg_snapshot_get_enable_log_item(DSS_LOG_REG)) {
+		register_rwmmio_write(dbg_snapshot_reg_write, NULL);
+		register_rwmmio_read(dbg_snapshot_reg_read, NULL);
+		register_rwmmio_post_read(dbg_snapshot_reg_post_read, NULL);
+	}
+
 	dss_freq_size = of_property_count_strings(np, "freq_names");
 	of_property_for_each_string(np, "freq_names", prop, str) {
 		strncpy(dss_freq_name[i++], str, strlen(str));

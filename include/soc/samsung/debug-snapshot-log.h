@@ -56,17 +56,6 @@ struct irq_log {
 	int en;
 };
 
-struct spinlock_log {
-	unsigned long long time;
-	unsigned long long jiffies;
-	raw_spinlock_t *lock;
-	u8 locked;
-	u8 pending;
-	u16 tail;
-	int en;
-	void *caller[DSS_CALLSTACK_MAX_NUM];
-};
-
 struct clk_log {
 	unsigned long long time;
 	struct clk_hw *clk;
@@ -125,7 +114,7 @@ struct thermal_log {
 	unsigned int temp;
 	struct exynos_tmu_data *data;
 	char *cooling_device;
-	unsigned int cooling_state;
+	unsigned long long cooling_state;
 };
 
 struct acpm_log {
@@ -141,22 +130,53 @@ struct print_log {
 	char log[DSS_LOG_STRING_LEN];
 };
 
+struct reg_log {
+	unsigned long long time;
+	unsigned char io_type;
+	unsigned int data_type;
+	unsigned long long val;
+	void *addr;
+	void *caller;
+};
+
 struct dbg_snapshot_log {
 	struct task_log task[DSS_NR_CPUS][DSS_LOG_MAX_NUM];
 	struct work_log work[DSS_NR_CPUS][DSS_LOG_MAX_NUM];
 	struct cpuidle_log cpuidle[DSS_NR_CPUS][DSS_LOG_MAX_NUM];
 	struct suspend_log suspend[DSS_LOG_MAX_NUM * 2];
 	struct irq_log irq[DSS_NR_CPUS][DSS_LOG_MAX_NUM * 4];
-	struct spinlock_log spinlock[DSS_NR_CPUS][DSS_LOG_MAX_NUM];
 	struct clk_log clk[DSS_LOG_MAX_NUM];
 	struct pmu_log pmu[DSS_LOG_MAX_NUM];
 	struct freq_log freq[DSS_DOMAIN_NUM][DSS_LOG_MAX_NUM / 2];
 	struct dm_log dm[DSS_LOG_MAX_NUM];
 	struct hrtimer_log hrtimer[DSS_NR_CPUS][DSS_LOG_MAX_NUM];
+	struct reg_log reg[DSS_NR_CPUS][DSS_LOG_MAX_NUM * 2];
 	struct regulator_log regulator[DSS_LOG_MAX_NUM];
 	struct thermal_log thermal[DSS_LOG_MAX_NUM];
 	struct acpm_log acpm[DSS_LOG_MAX_NUM];
-	struct print_log print[DSS_LOG_MAX_NUM * 2];
+	struct print_log print[DSS_LOG_MAX_NUM];
+};
+
+struct dbg_snapshot_log_minimized {
+	struct task_log task[DSS_NR_CPUS][256];
+	struct work_log work[DSS_NR_CPUS][256];
+	struct cpuidle_log cpuidle[DSS_NR_CPUS][16];
+	struct irq_log irq[DSS_NR_CPUS][1024];
+	struct freq_log freq[DSS_DOMAIN_NUM][128];
+};
+
+enum dbg_snapshot_log_type {
+	eDSS_LOG_TYPE_NONE,
+	eDSS_LOG_TYPE_DEFAULT,
+	eDSS_LOG_TYPE_MINIMIZED,
+};
+
+struct dbg_snapshot_kevents {
+	enum dbg_snapshot_log_type type;
+	union {
+		struct dbg_snapshot_log *default_log;
+		struct dbg_snapshot_log_minimized *minimized_log;
+	};
 };
 
 struct dbg_snapshot_log_misc {
@@ -165,22 +185,15 @@ struct dbg_snapshot_log_misc {
 	atomic_t cpuidle_log_idx[DSS_NR_CPUS];
 	atomic_t suspend_log_idx;
 	atomic_t irq_log_idx[DSS_NR_CPUS];
-	atomic_t spinlock_log_idx[DSS_NR_CPUS];
 	atomic_t hrtimer_log_idx[DSS_NR_CPUS];
+	atomic_t reg_log_idx[DSS_NR_CPUS];
 	atomic_t clk_log_idx;
 	atomic_t pmu_log_idx;
-	atomic_t freq_log_idx[SZ_32];
+	atomic_t freq_log_idx[DSS_DOMAIN_NUM];
 	atomic_t dm_log_idx;
 	atomic_t regulator_log_idx;
 	atomic_t thermal_log_idx;
 	atomic_t print_log_idx;
 	atomic_t acpm_log_idx;
 };
-
-#include <linux/proc_fs.h>
-#if IS_ENABLED(CONFIG_DEBUG_SNAPSHOT) && IS_ENABLED(CONFIG_SEC_PM_LOG)
-extern void dbg_snapshot_log_procfs_init(struct proc_dir_entry *parent);
-#else
-static void dbg_snapshot_log_procfs_init(struct proc_dir_entry *parent) {}
-#endif
 #endif

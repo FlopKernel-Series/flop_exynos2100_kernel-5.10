@@ -1,12 +1,7 @@
+/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2019 Samsung Electronics Co., Ltd.
+ * Copyright (c) 2021 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com
- *
- * Debug-SnapShot: Debug Framework for Ramdump based debugging method
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 as
- * published by the Free Software Foundation.
  */
 
 #include <asm/io.h>
@@ -20,8 +15,6 @@
 
 #include <soc/samsung/debug-snapshot.h>
 #include "debug-snapshot-local.h"
-
-#define SAVE_PANIC_BACKTRACE
 
 #define DSS_QD_MAX_NUM_ENTRIES		(48)
 #define DSS_QD_MAX_NAME_LENGTH		(16)
@@ -51,18 +44,6 @@ struct dbg_snapshot_qd_table {
 	u32				version;
 };
 
-struct dbg_snapshot_panic_backtrace {
-	u64 paddr;
-	char *vaddr;
-	size_t size;
-	u64 curr_idx;
-	bool stop_logging;
-};
-
-#ifdef SAVE_PANIC_BACKTRACE
-/*  Panic core's backtrace logging  */
-static struct dbg_snapshot_panic_backtrace dss_panic_backtrace;
-#endif
 static struct dbg_snapshot_qd_table dss_qd_table;
 static DEFINE_SPINLOCK(qd_lock);
 static struct device *qdump_dev = NULL;
@@ -127,117 +108,6 @@ int dbg_snapshot_qd_add_region(void *v_entry, u32 attr)
 }
 EXPORT_SYMBOL(dbg_snapshot_qd_add_region);
 
-#ifdef SAVE_PANIC_BACKTRACE
-void register_panic_backtrace(void)
-{
-	struct dbg_snapshot_qd_region entry;
-	void *vaddr;
-	u64 paddr;
-	size_t size = SZ_4K * 2;
-
-	vaddr = devm_kzalloc(qdump_dev, size, GFP_KERNEL);
-	if (!vaddr) {
-		dev_err(qdump_dev, "backtrace: fail to alloc memory\n");
-		return;
-	}
-	paddr = (u64)(virt_to_phys)(vaddr);
-
-	dev_info(qdump_dev, "backtrace: alloc success "
-			"paddr:0x%llx vaddr:%p size:%zx\n",
-			paddr, vaddr, size);
-	dss_panic_backtrace.paddr = paddr;
-	dss_panic_backtrace.vaddr = (char *)vaddr;
-	dss_panic_backtrace.size = size;
-	dss_panic_backtrace.curr_idx = 0;
-	dss_panic_backtrace.stop_logging = false;
-
-	scnprintf(entry.name, sizeof(entry.name) - 1, "last_backtrace");
-	scnprintf(entry.struct_name, sizeof(entry.name) - 1, "last_backtrace");
-	entry.virt_addr = (u64)dss_panic_backtrace.vaddr;
-	entry.phys_addr = (u64)dss_panic_backtrace.paddr;
-	entry.size = (u64)dss_panic_backtrace.size;
-	dbg_snapshot_qd_add_region(&entry,
-			DSS_QD_ATTR_LOG | DSS_QD_ATTR_SKIP_ENCRYPT);
-}
-EXPORT_SYMBOL(register_panic_backtrace);
-
-void dbg_snapshot_panic_backtrace_stop(void)
-{
-	size_t size;
-	u64 curr_idx;
-	char *vaddr;
-
-	size = dss_panic_backtrace.size;
-	curr_idx = dss_panic_backtrace.curr_idx;
-	vaddr = (char *)dss_panic_backtrace.vaddr;
-
-	if (vaddr == NULL || dss_panic_backtrace.stop_logging)
-		return;
-
-	curr_idx += snprintf(vaddr + curr_idx, size - curr_idx,
-			     "[<ffffffffffffffff>] 0xffffffffffffffff\n");
-	curr_idx += snprintf(vaddr + curr_idx, size - curr_idx,
-			     "$** *** *** *** *** *** *** *** "
-			     "Fatal *** *** *** *** *** *** *** **$\n");
-	dss_panic_backtrace.curr_idx = curr_idx;
-	dss_panic_backtrace.stop_logging = true;
-}
-EXPORT_SYMBOL(dbg_snapshot_panic_backtrace_stop);
-
-void dbg_snapshot_panic_backtrace_log(int cpu, unsigned long where)
-{
-	size_t size;
-	u64 curr_idx;
-	char *vaddr;
-	static int skip_cnt = 5;
-
-	size = dss_panic_backtrace.size;
-	curr_idx = dss_panic_backtrace.curr_idx;
-	vaddr = (char *)dss_panic_backtrace.vaddr;
-
-	if (!vaddr || dss_panic_backtrace.stop_logging)
-		return;
-
-	if (!curr_idx) {
-		u64 tv_kernel;
-		unsigned long rem_nsec;
-
-		tv_kernel = local_clock();
-		rem_nsec = do_div(tv_kernel, 1000000000);
-		curr_idx += snprintf(vaddr + curr_idx, size - curr_idx,
-				     "$** *** *** *** *** *** *** *** "
-				     "Fatal *** *** *** *** *** *** *** **$\n");
-		curr_idx += snprintf(vaddr + curr_idx, size - curr_idx,
-				     "Exception Log Time:[Thu Jan 1 00:00:00 CST 2019][%lu.%06lu]\n",
-				     tv_kernel, rem_nsec / 1000);
-		curr_idx += snprintf(vaddr + curr_idx, size - curr_idx,
-				     "Exception Class: Kernel (KE)\n\n");
-		curr_idx += snprintf(vaddr + curr_idx, size - curr_idx,
-				     "PC is at [<ffffffffffffffff>] "
-				     "dummy+0x00/0x00\n");
-		curr_idx += snprintf(vaddr + curr_idx, size - curr_idx,
-				     "LR is at [<ffffffffffffffff>] "
-				     "dummy+0x00/0x00\n\n");
-		curr_idx += snprintf(vaddr + curr_idx, size - curr_idx,
-				     "Current Executing Process:\n"
-				     "[CPU, %d][%s, %d]\n\n",
-				     raw_smp_processor_id(),
-				     current->comm, current->pid);
-		curr_idx += snprintf(vaddr + curr_idx, size - curr_idx,
-				"Backtrace:\n");
-	}
-
-	if (skip_cnt > 0) {
-		skip_cnt--;
-		return;
-	}
-	curr_idx += snprintf(vaddr + curr_idx, size - curr_idx,
-			     "[<%p>] %pS\n", (void *)where, (void *)where);
-	dss_panic_backtrace.curr_idx = curr_idx;
-}
-EXPORT_SYMBOL(dbg_snapshot_panic_backtrace_log);
-#endif
-
 bool dbg_snapshot_qd_enable(void)
 {
 	bool ret = false;
@@ -248,43 +118,6 @@ bool dbg_snapshot_qd_enable(void)
 	return ret;
 }
 EXPORT_SYMBOL(dbg_snapshot_qd_enable);
-
-void dbg_snapshot_qd_dump_stack(u64 sp)
-{
-	struct dbg_snapshot_qd_region ksp_entry, ktsk_entry;
-	u32 cpu = raw_smp_processor_id();
-
-	if (!qdump_dev)
-		return;
-
-	if (is_idle_task(current)) {
-		dev_info(qdump_dev, "CPU%d TASK/STACK didn't needed in idle\n",
-				cpu);
-		return;
-	}
-
-	if (sp < KIMAGE_VADDR || sp > -256UL)
-		sp = current_stack_pointer;
-
-	sp &= ~(THREAD_SIZE - 1);
-	scnprintf(ksp_entry.name, sizeof(ksp_entry.name), "KSTACK%d", cpu);
-	ksp_entry.struct_name[0] = '\0';
-	ksp_entry.virt_addr = sp;
-	ksp_entry.phys_addr = virt_to_phys((uintptr_t *)sp);
-	ksp_entry.size = THREAD_SIZE;
-	if (dbg_snapshot_qd_add_region(&ksp_entry, DSS_QD_ATTR_STACK))
-		dev_err(qdump_dev, "failed to add stack of cpu %d\n", cpu);
-
-	scnprintf(ktsk_entry.name, sizeof(ktsk_entry.name), "KTASK%d", cpu);
-	strlcpy(ktsk_entry.struct_name, "task_struct",
-			sizeof(ktsk_entry.struct_name));
-	ktsk_entry.virt_addr = (u64)current;
-	ktsk_entry.phys_addr = virt_to_phys((uintptr_t *)current);
-	ktsk_entry.size = sizeof(struct task_struct);
-	if (dbg_snapshot_qd_add_region(&ktsk_entry, DSS_QD_ATTR_STRUCT))
-		dev_err(qdump_dev, "failed to add current task %d\n", cpu);
-}
-EXPORT_SYMBOL(dbg_snapshot_qd_dump_stack);
 
 static void register_dss_log_item(void)
 {
@@ -341,72 +174,6 @@ static void register_dss_item(void)
 	}
 }
 
-static void register_log_buf(void)
-{
-#if 0
-	char **log_bufp;
-	uint32_t *log_buf_lenp;
-	struct dbg_snapshot_qd_region qd_entry;
-
-	log_bufp = (char **)kallsyms_lookup_name("log_buf");
-	log_buf_lenp = (uint32_t *)kallsyms_lookup_name("log_buf_len");
-	if (!log_bufp || !log_buf_lenp) {
-		dev_err(qdump_dev, "Unable to find log_buf by kallsyms!\n");
-		return;
-	}
-
-	strlcpy(qd_entry.name, "KLOGBUF", sizeof(qd_entry.name));
-	qd_entry.virt_addr = (uintptr_t) (*log_bufp);
-	qd_entry.phys_addr = virt_to_phys(*log_bufp);
-	qd_entry.struct_name[0] = '\0';
-	qd_entry.size = *log_buf_lenp;
-	if (dbg_snapshot_qd_add_region(&qd_entry, DSS_QD_ATTR_LOG))
-		dev_err(qdump_dev, "Failed to add logbuf\n");
-#endif
-}
-
-static void register_kernel_sections(void)
-{
-#if 0
-	unsigned long per_cpu_start, per_cpu_end;
-	unsigned long bss_stop, sdata;
-	struct dbg_snapshot_qd_region ksec_entry;
-	char *data_name = "KDATABSS";
-	size_t static_size;
-	void __percpu *base;
-	unsigned int cpu;
-
-	per_cpu_start = kallsyms_lookup_name("__per_cpu_start");
-	per_cpu_end = kallsyms_lookup_name("__per_cpu_start");
-	bss_stop = kallsyms_lookup_name("__bss_stop");
-	sdata = kallsyms_lookup_name("_sdata");
-	static_size = per_cpu_end - per_cpu_start;
-	base = (void __percpu *)per_cpu_start;
-
-	strlcpy(ksec_entry.name, data_name, sizeof(ksec_entry.name));
-	ksec_entry.virt_addr = sdata;
-	ksec_entry.phys_addr = virt_to_phys((void *)sdata);
-	ksec_entry.struct_name[0] = '\0';
-	ksec_entry.size = roundup((bss_stop - sdata), 4);
-	if (dbg_snapshot_qd_add_region(&ksec_entry, DSS_QD_ATTR_SYMBOL))
-		dev_err(qdump_dev, "Failed to add data section\n");
-
-	for_each_possible_cpu(cpu) {
-		void *start = per_cpu_ptr(base, cpu);
-
-		memset(&ksec_entry, 0, sizeof(ksec_entry));
-		scnprintf(ksec_entry.name, sizeof(ksec_entry.name),
-			"KSPERCPU%d", cpu);
-		ksec_entry.virt_addr = (uintptr_t)start;
-		ksec_entry.phys_addr = virt_to_phys(start);
-		ksec_entry.struct_name[0] = '\0';
-		ksec_entry.size = static_size;
-		if (dbg_snapshot_qd_add_region(&ksec_entry, DSS_QD_ATTR_SYMBOL))
-			dev_err(qdump_dev, "Failed to add percpu section\n");
-	}
-#endif
-}
-
 static void dbg_snapshot_qd_list_dump(void)
 {
 	struct dbg_snapshot_qd_region *entry;
@@ -434,6 +201,10 @@ static void dbg_snapshot_qd_list_dump(void)
 
 static int dbg_snapshot_qd_probe(struct platform_device *pdev)
 {
+	/* Need to wait for checking whether quick-dump is enabled or not */
+	if (!dbg_snapshot_get_enable())
+		return -EPROBE_DEFER;
+
 	if (dss_dpm.dump_mode != QUICK_DUMP) {
 		dev_err(&pdev->dev, "No Quick dump mode\n");
 		return -ENODEV;
@@ -454,12 +225,8 @@ static int dbg_snapshot_qd_probe(struct platform_device *pdev)
 
 	dev_info(&pdev->dev, "Success to initialization\n");
 
-	register_log_buf();
-	register_kernel_sections();
 	register_dss_item();
 	register_dss_log_item();
-	register_panic_backtrace();
-
 
 	dbg_snapshot_qd_list_dump();
 

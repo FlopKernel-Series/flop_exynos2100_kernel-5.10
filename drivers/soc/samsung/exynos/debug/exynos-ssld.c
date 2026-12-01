@@ -42,6 +42,8 @@ struct ssld_descriptor {
 	struct s2r_trace_info last_info;
 	struct notifier_block pre_s2r_lockup_detector_pm_nb;
 	struct notifier_block post_s2r_lockup_detector_pm_nb;
+	size_t panic_msg_offset;
+	char panic_msg[1024];
 };
 
 static unsigned int threshold = 25;
@@ -155,29 +157,47 @@ static int post_s2r_lockup_detector_pm_notifier(struct notifier_block *notifier,
 	return NOTIFY_OK;
 }
 
+static void print_log_to_buffer(struct ssld_descriptor *desc, const char *fmt, ...)
+{
+	va_list args;
+
+	if (desc->panic_msg_offset >= (sizeof(desc->panic_msg) - 1)) {
+		pr_emerg("%s: buffer is full\n", __func__);
+		return;
+	}
+
+	va_start(args, fmt);
+	desc->panic_msg_offset += vscnprintf(desc->panic_msg + desc->panic_msg_offset,
+						sizeof(desc->panic_msg) - desc->panic_msg_offset,
+						fmt, args);
+	va_end(args);
+}
+
 static void print_last_suspend_resume_info(struct ssld_descriptor *desc)
 {
 	struct s2r_trace_info *info = &desc->last_info;
 
 	if (info->start) {
 		if (!!info->dev) {
-			dev_emerg(info->dev, "**** DPM device timeout ****\n");
-			dev_emerg(info->dev, "time = %lu nsec | pm_ops(%s, %d)\n",
-									info->time,
-									info->pm_ops,
-									info->event);
+			print_log_to_buffer(desc, "DPM dev timeout[%s/%s],",
+						dev_driver_string(info->dev), dev_name(info->dev));
+			print_log_to_buffer(desc, "time = %lu usec|pm_ops(%s, %d)",
+						info->time / 1000, info->pm_ops, info->event);
 		} else {
-			pr_emerg("**** suspend/resume timeout ****\n");
-			pr_emerg("time = %lu nsec | action(%s, %d)\n", info->time,
-								info->action, info->val);
+			print_log_to_buffer(desc, "S2R timeout,");
+			print_log_to_buffer(desc, "time = %lu usec|action(%s, %d)",
+						info->time / 1000, info->action, info->val);
 		}
 	} else {
-		if (!!info->dev)
-			dev_emerg(info->dev, "last DPM info(%d) time = %lu nsec\n",
-								info->error, info->time);
-		else
-			pr_emerg("last pm info(%s, %d) time = %lu nsec\n", info->action,
-								info->val, info->time);
+		print_log_to_buffer(desc, "Not DPM callback,");
+		if (!!info->dev) {
+			print_log_to_buffer(desc, "last DPM dev[%s/%s](%d) time = %lu usec",
+						dev_driver_string(info->dev), dev_name(info->dev),
+						info->error, info->time / 1000);
+		} else {
+			print_log_to_buffer(desc, "last pm info(%s, %d) time = %lu usec",
+						info->action, info->val, info->time / 1000);
+		}
 	}
 }
 
@@ -188,21 +208,23 @@ static void s2r_lockup_detector_handler(struct timer_list *t)
 	if (desc->s2r_stage > ePM_RUNNING && desc->s2r_stage < ePM_POST_SUSPEND) {
 		struct ssld_notifier_data nb_data;
 
+		pr_emerg("Suspend/Resume hang between %s and %s\n",
+					desc->s2r_stage_name[desc->s2r_stage],
+					desc->s2r_stage_name[desc->s2r_stage + 1]);
 		pr_emerg("curr jiffies(%lu) pm_prepare_jiffies (%lu) expires jiffies(%lu)\n",
 					jiffies, desc->pm_prepare_jiffies, t->expires);
-		pr_emerg("Suspend leading process = [%s, %d] delayed about %d sec\n",
-					desc->s2r_leading_tsk->comm, desc->s2r_leading_tsk->pid,
-					sec_from_saved_jiffies(desc->pm_prepare_jiffies));
+		pr_emerg("Suspend/Resume hang detected\n");
+		print_log_to_buffer(desc, "SSLD:");
 		print_last_suspend_resume_info(desc);
+		print_log_to_buffer(desc, "[%s, %d]",
+					desc->s2r_leading_tsk->comm, desc->s2r_leading_tsk->pid);
 
 		nb_data.s2r_leading_tsk = desc->s2r_leading_tsk;
 		nb_data.last_info = &desc->last_info;
 		nb_data.pm_prepare_jiffies = desc->pm_prepare_jiffies;
 		atomic_notifier_call_chain(&ssld_notifier_list, 0, &nb_data);
 
-		panic("Suspend/Resume hang between %s and %s",
-					desc->s2r_stage_name[desc->s2r_stage],
-					desc->s2r_stage_name[desc->s2r_stage + 1]);
+		panic("%s", desc->panic_msg);
 	}
 }
 

@@ -35,6 +35,7 @@ enum ehld_ipc_cmd {
 	eEHLD_IPC_CMD_LOCKUP_DETECT_SW,
 	eEHLD_IPC_CMD_LOCKUP_DETECT_HW,
 	eEHLD_IPC_CMD_SET_INIT_VAL,
+	eEHLD_IPC_CMD_SEND_CMD,
 };
 
 struct plugin_ehld_info {
@@ -49,7 +50,7 @@ int adv_tracer_ehld_get_enable(void)
 	int ret = 0;
 
 	cmd.cmd_raw.cmd = eEHLD_IPC_CMD_GET_ENABLE;
-	ret = adv_tracer_ipc_send_data(plugin_ehld.ehld_dev->id,
+	ret = adv_tracer_ipc_send_data_polling(plugin_ehld.ehld_dev->id,
 					(struct adv_tracer_ipc_cmd *)&cmd);
 	if (ret < 0) {
 		pr_info("ehld-ipc: cannot get enable\n");
@@ -63,20 +64,22 @@ int adv_tracer_ehld_get_enable(void)
 	return plugin_ehld.enable;
 }
 
-int adv_tracer_ehld_set_enable(int en)
+int adv_tracer_ehld_set_enable(int en, bool log)
 {
 	struct adv_tracer_ipc_cmd cmd;
 	int ret = 0;
 
 	cmd.cmd_raw.cmd = eEHLD_IPC_CMD_SET_ENABLE;
 	cmd.buffer[1] = en;
-	ret = adv_tracer_ipc_send_data(plugin_ehld.ehld_dev->id, &cmd);
+	ret = adv_tracer_ipc_send_data_polling(plugin_ehld.ehld_dev->id, &cmd);
 	if (ret < 0) {
 		pr_err("ehld-ipc: cannot enable setting\n");
 		return ret;
 	}
 	plugin_ehld.enable = en;
-	pr_info("ehld-ipc: set EHLD to %sabled\n",
+
+	if (log)
+		pr_info("ehld-ipc: set EHLD to %sabled\n",
 			plugin_ehld.enable ? "en" : "dis");
 	return 0;
 }
@@ -102,6 +105,35 @@ int adv_tracer_ehld_set_init_val(u32 interval, u32 count, u32 cpu_mask)
 	plugin_ehld.interval = interval;
 
 	pr_info("ehld-ipc: set interval to %u ms\n", interval);
+
+	return 0;
+}
+
+int adv_tracer_ehld_send_cmd(u32 ccmd, u32 val1, u32 val2, u32 ns_time, bool async)
+{
+	struct adv_tracer_ipc_cmd cmd;
+	int ret = 0;
+
+	cmd.cmd_raw.cmd = eEHLD_IPC_CMD_SEND_CMD;
+	cmd.buffer[1] = ccmd;
+	cmd.buffer[2] = val1;
+	cmd.buffer[3] = val2;
+
+	if (ns_time) {
+		ret = adv_tracer_ipc_send_data_polling_timeout
+				(plugin_ehld.ehld_dev->id, &cmd, ns_time);
+	} else {
+		if (async)
+			ret = adv_tracer_ipc_send_data_async(plugin_ehld.ehld_dev->id, &cmd);
+		else
+			ret = adv_tracer_ipc_send_data(plugin_ehld.ehld_dev->id, &cmd);
+	}
+	if (ret < 0) {
+		pr_err("ehld-ipc: failed to send cmd: 0x%x/0x%x\n", ccmd, val1);
+		return ret;
+	}
+
+	pr_info("ehld-ipc: send cmd: 0x%x/0x%x\n", ccmd, val1);
 
 	return 0;
 }
@@ -205,19 +237,19 @@ static void adv_tracer_ehld_handler(struct adv_tracer_ipc_cmd *cmd,
 	pr_err("ehld-ipc: CPU%x is Hardlockup Warning - cnt:0x%x\n",
 		(unsigned int)cmd->buffer[1],
 		(unsigned int)cmd->buffer[2]);
-		ehld_do_action((int)cmd->buffer[1], (unsigned int)cmd->buffer[2]);
+		ehld_do_action((int)cmd->buffer[1], EHLD_STAT_LOCKUP_WARN);
 		break;
 	case eEHLD_IPC_CMD_LOCKUP_DETECT_HW:
 	pr_err("ehld-ipc: CPU%x is Hardlockup Detected - cnt:0x%x by HW\n",
 		(unsigned int)cmd->buffer[1],
 		(unsigned int)cmd->buffer[2]);
-		ehld_do_action((int)cmd->buffer[1], (unsigned int)cmd->buffer[2]);
+		ehld_do_action((int)cmd->buffer[1], EHLD_STAT_LOCKUP_HW);
 	break;
 	case eEHLD_IPC_CMD_LOCKUP_DETECT_SW:
 	pr_err("ehld-ipc: CPU%x is Hardlockup Detected - counter:0x%x by SW\n",
 		(unsigned int)cmd->buffer[1],
 		(unsigned int)cmd->buffer[2]);
-		ehld_do_action((int)cmd->buffer[1], (unsigned int)cmd->buffer[2]);
+		ehld_do_action((int)cmd->buffer[1], EHLD_STAT_LOCKUP_SW);
 	break;
 	}
 }

@@ -1,10 +1,7 @@
+ /* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2018 Samsung Electronics Co., Ltd.
+ * Copyright (c) 2021 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 as
- * published by the Free Software Foundation.
  */
 
 #include <linux/kernel.h>
@@ -16,13 +13,12 @@
 #include <linux/platform_device.h>
 #include <linux/debugfs.h>
 #include <linux/slab.h>
+#include <linux/notifier.h>
 
 #include <soc/samsung/debug-snapshot.h>
 #include <soc/samsung/exynos-adv-tracer-ipc.h>
 #include <soc/samsung/exynos-pmu-if.h>
-#if IS_ENABLED(CONFIG_EXYNOS_CPUIDLE)
 #include <soc/samsung/exynos-cpupm.h>
-#endif
 
 enum s2d_ipc_cmd {
 	eS2D_IPC_CMD_SET_ALL_BLK = 1,
@@ -45,25 +41,24 @@ static int dbgsel_sw = -1;
 
 #define DONE_ARRYDUMP 0xADADADAD
 
-int adv_tracer_s2d_scandump(void)
+void adv_tracer_s2d_scandump(void)
 {
 	if (!pmu_burnin_ctrl || (sel_scanmode < 0) || (dbgsel_sw < 0)) {
 		dev_err(plugin_s2d.dev, "pmu offset no data\n");
-		return -1;
+		return;
 	}
 	exynos_pmu_update(pmu_burnin_ctrl, BIT(sel_scanmode), BIT(sel_scanmode));
 	dev_info(plugin_s2d.dev, "enter scandump mode!\n");
 	exynos_pmu_update(pmu_burnin_ctrl, BIT(dbgsel_sw), BIT(dbgsel_sw));
-
-	return 0;
 }
 
 int adv_tracer_s2d_arraydump(void)
 {
 	struct adv_tracer_ipc_cmd cmd;
 	int ret = 0;
-	u32 cpu_mask = (1U << num_possible_cpus()) - 1U;
+	u32 cpu_mask;
 
+	bitmap_to_arr32(&cpu_mask, cpumask_bits(cpu_possible_mask), 32);
 	if (!plugin_s2d.s2d_dev)
 		return -ENODEV;
 
@@ -74,12 +69,16 @@ int adv_tracer_s2d_arraydump(void)
 	}
 	arraydump_done = DONE_ARRYDUMP;
 
-	dev_info(plugin_s2d.dev, "Start Arraydump (0x%x)\n", cpu_mask);
 	cmd.cmd_raw.cmd = EAT_IPC_CMD_ARRAYDUMP;
 	cmd.cmd_raw.id = ARR_IPC_CMD_ID_KERNEL_ARRAYDUMP;
 	cmd.buffer[1] = dbg_snapshot_get_item_paddr("log_arrdumppanic");
+	if (!cmd.buffer[1])
+		return -ENOMEM;
+
 	cmd.buffer[2] = cpu_mask;
-	ret = adv_tracer_ipc_send_data_polling_timeout(EAT_FRM_CHANNEL, &cmd, EAT_IPC_TIMEOUT * 100);
+	dev_info(plugin_s2d.dev, "Start Arraydump (0x%x)\n", cpu_mask);
+	ret = adv_tracer_ipc_send_data_polling_timeout(EAT_FRM_CHANNEL,
+			&cmd, EAT_IPC_TIMEOUT * 100);
 	if (ret < 0)
 		goto end;
 
@@ -95,7 +94,7 @@ int adv_tracer_s2d_get_enable(void)
 	int ret = 0;
 
 	cmd.cmd_raw.cmd = eS2D_IPC_CMD_GET_ENABLE;
-	ret = adv_tracer_ipc_send_data(plugin_s2d.s2d_dev->id,
+	ret = adv_tracer_ipc_send_data_polling(plugin_s2d.s2d_dev->id,
 			(struct adv_tracer_ipc_cmd *)&cmd);
 	if (ret < 0) {
 		dev_err(plugin_s2d.dev, "ipc can't get enable\n");
@@ -114,7 +113,7 @@ int adv_tracer_s2d_set_enable(int en)
 
 	cmd.cmd_raw.cmd = eS2D_IPC_CMD_SET_ENABLE;
 	cmd.buffer[1] = en;
-	ret = adv_tracer_ipc_send_data(plugin_s2d.s2d_dev->id, &cmd);
+	ret = adv_tracer_ipc_send_data_polling(plugin_s2d.s2d_dev->id, &cmd);
 	if (ret < 0) {
 		dev_err(plugin_s2d.dev, "ipc can't enable setting\n");
 		return ret;
@@ -131,7 +130,7 @@ static int adv_tracer_s2d_set_blk_info(unsigned int all)
 
 	cmd.cmd_raw.cmd = eS2D_IPC_CMD_SET_ALL_BLK;
 	cmd.buffer[1] = all;
-	ret = adv_tracer_ipc_send_data(plugin_s2d.s2d_dev->id, &cmd);
+	ret = adv_tracer_ipc_send_data_polling(plugin_s2d.s2d_dev->id, &cmd);
 	if (ret < 0) {
 		dev_err(plugin_s2d.dev, "s2d ipc cannot select blk\n");
 		return ret;
@@ -190,6 +189,77 @@ static struct attribute *adv_tracer_s2d_sysfs_attrs[] = {
 };
 ATTRIBUTE_GROUPS(adv_tracer_s2d_sysfs);
 
+static unsigned int pmu_rst_seq;
+static unsigned int safe_mode_bit;
+
+static void adv_tracer_set_safe_mode(void)
+{
+	if (!pmu_rst_seq)
+		return;
+
+	exynos_pmu_update(pmu_rst_seq, BIT(safe_mode_bit), BIT(safe_mode_bit));
+}
+
+static void adv_tracer_clear_safe_mode(void)
+{
+	if (!pmu_rst_seq)
+		return;
+
+	exynos_pmu_update(pmu_rst_seq, BIT(safe_mode_bit), 0);
+}
+
+static int adv_tracer_pm_handler(struct notifier_block *nb, unsigned long mode, void *cmd)
+{
+	switch (mode) {
+	case DSUPD_ENTER:
+		adv_tracer_set_safe_mode();
+		break;
+	case DSUPD_EXIT:
+		adv_tracer_clear_safe_mode();
+		break;
+	case SICD_ENTER:
+		adv_tracer_set_safe_mode();
+		break;
+	case SICD_EXIT:
+		adv_tracer_clear_safe_mode();
+		break;
+	default:
+		break;
+	}
+
+	return NOTIFY_OK;
+}
+
+static struct notifier_block adv_tracer_pm_blk = {
+	.notifier_call = adv_tracer_pm_handler,
+};
+
+static void adv_tracer_pm_init(struct device *dev)
+{
+	struct device_node *np = dev->of_node;
+	int ret;
+
+	ret = of_property_read_u32(np, "pmu-rst-seq", &pmu_rst_seq);
+	if (ret)
+		return;
+
+	ret = of_property_read_u32(np, "pmu-rst-seq-safe-mode-bit", &safe_mode_bit);
+	if (ret)
+		return;
+
+	ret = exynos_cpupm_notifier_register(&adv_tracer_pm_blk);
+	if (ret) {
+		dev_info(dev, "%s: cpupm nb register failed (%d)\n", __func__, ret);
+		return;
+	}
+	dbg_snapshot_register_debug_ops(NULL, NULL, NULL,
+					(void *)adv_tracer_set_safe_mode);
+
+	adv_tracer_clear_safe_mode();
+	dev_info(dev, "%s: safe mode registered(%#x/%u)\n", __func__, pmu_rst_seq, safe_mode_bit);
+}
+
+
 static int adv_tracer_s2d_probe(struct platform_device *pdev)
 {
 	struct device_node *node = pdev->dev.of_node;
@@ -217,7 +287,7 @@ static int adv_tracer_s2d_probe(struct platform_device *pdev)
 	ret = adv_tracer_ipc_request_channel(node, adv_tracer_s2d_handler,
 				&s2d->id, &s2d->len);
 	if (ret < 0) {
-		dev_err(&pdev->dev, "s2d ipc request fail(%d)\n",ret);
+		dev_err(&pdev->dev, "s2d ipc request fail(%d)\n", ret);
 		ret = -ENODEV;
 		goto err_sysfs_probe;
 	}
@@ -235,9 +305,10 @@ static int adv_tracer_s2d_probe(struct platform_device *pdev)
 	}
 
 	dbg_snapshot_register_debug_ops(NULL,
-					adv_tracer_s2d_arraydump,
-					adv_tracer_s2d_scandump);
+			(void *)adv_tracer_s2d_arraydump,
+			(void *)adv_tracer_s2d_scandump, NULL);
 
+	adv_tracer_pm_init(&pdev->dev);
 	dev_info(&pdev->dev, "%s successful.\n", __func__);
 	return 0;
 

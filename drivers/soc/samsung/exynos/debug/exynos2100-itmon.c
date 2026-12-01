@@ -22,10 +22,6 @@
 #include <soc/samsung/exynos-itmon.h>
 #include <soc/samsung/debug-snapshot.h>
 
-#ifdef CONFIG_SEC_DEBUG
-#include <linux/sec_debug.h>
-#endif
-
 /* #define MULTI_IRQ_SUPPORT_ITMON */
 
 #define OFFSET_TMOUT_REG		(0x2000)
@@ -1310,9 +1306,6 @@ static void itmon_report_prot_chk_rawdata(struct itmon_dev *itmon,
 				     struct itmon_nodeinfo *node)
 {
 	unsigned int dbg_mo_cnt, prot_chk_ctl, prot_chk_info, prot_chk_int_id;
-#if IS_ENABLED(CONFIG_SEC_DEBUG_EXTRA_INFO)
-	char temp_buf[SZ_128];
-#endif
 
 	dbg_mo_cnt = __raw_readl(node->regs + OFFSET_PROT_CHK);
 	prot_chk_ctl = __raw_readl(node->regs +
@@ -1337,16 +1330,6 @@ static void itmon_report_prot_chk_rawdata(struct itmon_dev *itmon,
 		prot_chk_ctl,
 		prot_chk_info,
 		prot_chk_int_id);
-#if IS_ENABLED(CONFIG_SEC_DEBUG_EXTRA_INFO)
-	snprintf(temp_buf, SZ_128, "%s/ %s/ 0x%08X/ %s/ 0x%08X, 0x%08X, 0x%08X, 0x%08X",
-		"Protocol Error", node->name, node->phy_regs,
-		itmon_node_string[node->type],
-		dbg_mo_cnt,
-		prot_chk_ctl,
-		prot_chk_info,
-		prot_chk_int_id);
-	secdbg_exin_set_busmon(temp_buf);
-#endif
 }
 
 static void itmon_report_rawdata(struct itmon_dev *itmon,
@@ -1378,13 +1361,10 @@ static void itmon_report_traceinfo(struct itmon_dev *itmon,
 				   struct itmon_traceinfo *info,
 				   unsigned int trans_type)
 {
-#if IS_ENABLED(CONFIG_SEC_DEBUG_EXTRA_INFO)
-	char temp_buf[SZ_128];
-#endif
 	if (!info->dirty)
 		return;
 
-	pr_auto(ASL3,
+	dev_err(itmon->dev,
 		"\n-----------------------------------------"
 		"-----------------------------------------\n"
 		"      Transaction Information\n\n"
@@ -1399,18 +1379,8 @@ static void itmon_report_traceinfo(struct itmon_dev *itmon,
 		info->baaw_prot == true ? "(BAAW Remapped address)" : "",
 		trans_type == TRANS_TYPE_READ ? "READ" : "WRITE",
 		itmon_errcode[info->errcode]);
-#if IS_ENABLED(CONFIG_SEC_DEBUG_EXTRA_INFO)
-	snprintf(temp_buf, SZ_128, "%s %s/ %s/ 0x%zx %s/ %s/ %s",
-		info->port, info->master ? info->master : "",
-		info->dest ? info->dest : NOT_AVAILABLE_STR,
-		info->target_addr,
-		info->baaw_prot == true ? "(by CP maybe)" : "",
-		trans_type == TRANS_TYPE_READ ? "READ" : "WRITE",
-		itmon_errcode[info->errcode]);
-	secdbg_exin_set_busmon(temp_buf);
-#endif
 
-	pr_auto(ASL3,
+	dev_err(itmon->dev,
 		"\n-----------------------------------------"
 		"-----------------------------------------\n"
 		"      > Size           : %u bytes x %u burst => %u bytes\n"
@@ -1434,7 +1404,7 @@ static void itmon_report_pathinfo(struct itmon_dev *itmon,
 {
 	struct itmon_tracedata *data = &node->tracedata;
 	if (!info->path_dirty) {
-		pr_auto(ASL3,
+		dev_err(itmon->dev,
 			"\n-----------------------------------------"
 			"-----------------------------------------\n"
 			"      ITMON Report (%s)\n"
@@ -1446,19 +1416,19 @@ static void itmon_report_pathinfo(struct itmon_dev *itmon,
 	}
 	switch (node->type) {
 	case M_NODE:
-		pr_auto(ASL3, "      > %14s, %8s(0x%08X)\n",
+		pr_info("      > %14s, %8s(0x%08X)\n",
 			node->name, "M_NODE", node->phy_regs + data->offset);
 		break;
 	case T_S_NODE:
-		pr_auto(ASL3, "      > %14s, %8s(0x%08X)\n",
+		pr_info("      > %14s, %8s(0x%08X)\n",
 			node->name, "T_S_NODE", node->phy_regs + data->offset);
 		break;
 	case T_M_NODE:
-		pr_auto(ASL3, "      > %14s, %8s(0x%08X)\n",
+		pr_info("      > %14s, %8s(0x%08X)\n",
 			node->name, "T_M_NODE", node->phy_regs + data->offset);
 		break;
 	case S_NODE:
-		pr_auto(ASL3, "      > %14s, %8s(0x%08X)\n",
+		pr_info("      > %14s, %8s(0x%08X)\n",
 			node->name, "S_NODE", node->phy_regs + data->offset);
 		break;
 	}
@@ -1720,7 +1690,7 @@ static void itmon_collect_errnode(struct itmon_dev *itmon,
 		/* Only NOT S-Node is able to make log to registers */
 		break;
 	default:
-		pr_auto(ASL3,
+		dev_err(itmon->dev,
 			"Unknown Error - node:%s offset:%u\n", node->name, offset);
 		break;
 	}
@@ -1750,7 +1720,7 @@ static void itmon_collect_errnode(struct itmon_dev *itmon,
 
 		list_add(&new_node->list, &pdata->datalist[read]);
 	} else {
-		pr_auto(ASL3,
+		dev_err(itmon->dev,
 			"failed to kmalloc for %s node %x offset\n",
 			node->name, offset);
 	}

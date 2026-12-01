@@ -1,16 +1,7 @@
+/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2013 Samsung Electronics Co., Ltd.
+ * Copyright (c) 2021 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com
- *
- * Debug-SnapShot: Debug Framework for Ramdump based debugging method
- * The original code is Exynos-Snapshot for Exynos SoC
- *
- * Author: Hosung Kim <hosung0.kim@samsung.com>
- * Author: Changki Kim <changki.kim@samsung.com>
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 as
- * published by the Free Software Foundation.
  */
 
 #include <linux/kernel.h>
@@ -20,18 +11,18 @@
 #include <linux/kallsyms.h>
 #include <linux/platform_device.h>
 #include <linux/slab.h>
-#include <linux/vmalloc.h>
 #include <linux/module.h>
 #include <linux/of_reserved_mem.h>
-#include <linux/sched/clock.h>
 #include <linux/of.h>
 #include <linux/arm-smccc.h>
-#include <linux/smc.h>
-#include <linux/regmap.h>
 #include <linux/uaccess.h>
 #include <linux/proc_fs.h>
+#include <linux/console.h>
+#include <linux/android_debug_symbols.h>
+#include <linux/mutex.h>
 
 #include <soc/samsung/exynos-smc.h>
+#include <soc/samsung/exynos-pmu-if.h>
 #include "debug-snapshot-local.h"
 
 #if IS_ENABLED(CONFIG_SEC_PM_DEBUG)
@@ -41,55 +32,72 @@
 static bool sec_log_full;
 #endif /* CONFIG_SEC_PM_DEBUG */
 
-#define DSS_MAGIC	0x1234ABCD
+#define DSS_VERSION	2
+#define DSS_MAGIC	0x0D550D55
+#define DSS_BL_MAGIC	0x1234ABCD
 #define LOGGER_LEVEL_PREFIX	(2)
+
+struct dbg_snapshot_bl_item {
+	char name[SZ_16];
+	unsigned long paddr;
+	unsigned long size;
+};
 
 struct dbg_snapshot_bl {
 	unsigned int magic;
 	unsigned int item_count;
-	struct {
-		char name[SZ_16];
-		unsigned long paddr;
-		unsigned long size;
-	} item[DSS_MAX_BL_SIZE];
+	struct dbg_snapshot_bl_item item[DSS_MAX_BL_SIZE];
+	unsigned int checksum;
 };
 
 struct dbg_snapshot_interface {
 	struct dbg_snapshot_log *info_event;
 };
 
-struct dbg_snapshot_param dss_param;
-struct dbg_snapshot_bl *dss_bl;
-struct dbg_snapshot_item dss_items[] = {
-	[DSS_ITEM_HEADER_ID]	= {DSS_ITEM_HEADER,	{0, 0, 0, true}, true, NULL ,NULL,},
-	[DSS_ITEM_KERNEL_ID]	= {DSS_ITEM_KERNEL,	{0, 0, 0, false}, true, NULL ,NULL,},
-	[DSS_ITEM_PLATFORM_ID]	= {DSS_ITEM_PLATFORM,	{0, 0, 0, false}, false, NULL ,NULL,},
-	[DSS_ITEM_FATAL_ID]	= {DSS_ITEM_FATAL,	{0, 0, 0, false}, false, NULL ,NULL,},
-	[DSS_ITEM_KEVENTS_ID]	= {DSS_ITEM_KEVENTS,	{0, 0, 0, false}, false, NULL ,NULL,},
-	[DSS_ITEM_S2D_ID]	= {DSS_ITEM_S2D,	{0, 0, 0, true}, false, NULL, NULL,},
-	[DSS_ITEM_ARRDUMP_RESET_ID] = {DSS_ITEM_ARRDUMP_RESET,{0, 0, 0, false}, false, NULL, NULL,},
-	[DSS_ITEM_ARRDUMP_PANIC_ID] = {DSS_ITEM_ARRDUMP_PANIC,{0, 0, 0, false}, false, NULL, NULL,},
-	[DSS_ITEM_FIRST_ID] = {DSS_ITEM_FIRST,		{0, 0, 0, false}, false, NULL, NULL,},
-	[DSS_ITEM_INIT_TASK_ID] = {DSS_ITEM_INIT_TASK,	{0, 0, 0, false}, false, NULL, NULL,},
+static struct dbg_snapshot_bl *dss_bl;
+static struct dbg_snapshot_item dss_items[] = {
+	[DSS_ITEM_HEADER_ID]	= {DSS_ITEM_HEADER,	{0, 0, 0, true}, true, NULL ,NULL},
+	[DSS_ITEM_KERNEL_ID]	= {DSS_ITEM_KERNEL,	{0, 0, 0, false}, true, NULL ,NULL},
+	[DSS_ITEM_PLATFORM_ID]	= {DSS_ITEM_PLATFORM,	{0, 0, 0, false}, true, NULL ,NULL},
+	[DSS_ITEM_KEVENTS_ID]	= {DSS_ITEM_KEVENTS,	{0, 0, 0, false}, false, NULL ,NULL},
+	[DSS_ITEM_S2D_ID]	= {DSS_ITEM_S2D,	{0, 0, 0, false}, false, NULL, NULL},
+	[DSS_ITEM_ARRDUMP_RESET_ID] = {DSS_ITEM_ARRDUMP_RESET, {0, 0, 0, false}, false, NULL, NULL},
+	[DSS_ITEM_ARRDUMP_PANIC_ID] = {DSS_ITEM_ARRDUMP_PANIC, {0, 0, 0, false}, false, NULL, NULL},
+	[DSS_ITEM_FIRST_ID]	= {DSS_ITEM_FIRST,	{0, 0, 0, false}, false, NULL, NULL},
+	[DSS_ITEM_BACKTRACE_ID]	= {DSS_ITEM_BACKTRACE,	{0, 0, 0, false}, false, NULL, NULL},
 };
-EXPORT_SYMBOL(dss_items);
 
 /*  External interface variable for trace debugging */
 static struct dbg_snapshot_interface dss_info __attribute__ ((used));
-static struct dbg_snapshot_interface *ess_info __attribute__ ((used));
 static void (*hook_bootstat)(const char *buf);
 char *last_kmsg;
-EXPORT_SYMBOL(last_kmsg);
 int last_kmsg_size;
-EXPORT_SYMBOL(last_kmsg_size);
+EXPORT_SYMBOL_GPL(last_kmsg);
+EXPORT_SYMBOL_GPL(last_kmsg_size);
 
-struct dbg_snapshot_base *dss_base;
-struct dbg_snapshot_base *ess_base;
-struct dbg_snapshot_log *dss_log = NULL;
+static char *dss_kmsg;
+static size_t dss_kmsg_valid_data_offset;
+static size_t dss_kmsg_size;
+static DEFINE_MUTEX(dss_kmsg_mutex);
+
+static struct dbg_snapshot_base *dss_base;
+static struct dbg_snapshot_base *ess_base;
+struct dbg_snapshot_log *dss_log;
+struct dbg_snapshot_kevents dss_kevents;
 struct dbg_snapshot_desc dss_desc;
 
-int dbg_snapshot_add_bl_item_info(const char *name,
-			unsigned long paddr, unsigned long size)
+static void make_checksum_for_bl_item(struct dbg_snapshot_bl *item_info)
+{
+	int i;
+	unsigned int *data = (unsigned int *)item_info->item;
+
+	item_info->checksum = 0;
+	for (i = 0; i < (int)sizeof(item_info->item) / (int)sizeof(unsigned int); i++)
+		item_info->checksum ^= data[i];
+}
+
+int dbg_snapshot_add_bl_item_info(const char *name, unsigned long paddr,
+				  unsigned long size)
 {
 	unsigned int i;
 
@@ -116,10 +124,11 @@ int dbg_snapshot_add_bl_item_info(const char *name,
 	dss_bl->item[dss_bl->item_count].paddr = paddr;
 	dss_bl->item[dss_bl->item_count].size = size;
 	dss_bl->item_count++;
+	make_checksum_for_bl_item(dss_bl);
 
 	return 0;
 }
-EXPORT_SYMBOL(dbg_snapshot_add_bl_item_info);
+EXPORT_SYMBOL_GPL(dbg_snapshot_add_bl_item_info);
 
 void __iomem *dbg_snapshot_get_header_vaddr(void)
 {
@@ -128,7 +137,7 @@ void __iomem *dbg_snapshot_get_header_vaddr(void)
 	else
 		return NULL;
 }
-EXPORT_SYMBOL(dbg_snapshot_get_header_vaddr);
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_header_vaddr);
 
 unsigned long dbg_snapshot_get_header_paddr(void)
 {
@@ -137,7 +146,7 @@ unsigned long dbg_snapshot_get_header_paddr(void)
 	else
 		return 0;
 }
-EXPORT_SYMBOL(dbg_snapshot_get_header_paddr);
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_header_paddr);
 
 unsigned int dbg_snapshot_get_val_offset(unsigned int offset)
 {
@@ -146,14 +155,53 @@ unsigned int dbg_snapshot_get_val_offset(unsigned int offset)
 	else
 		return 0;
 }
-EXPORT_SYMBOL(dbg_snapshot_get_val_offset);
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_val_offset);
 
 void dbg_snapshot_set_val_offset(unsigned int val, unsigned int offset)
 {
 	if (dbg_snapshot_get_item_enable(DSS_ITEM_HEADER))
 		__raw_writel(val, dbg_snapshot_get_header_vaddr() + offset);
 }
-EXPORT_SYMBOL(dbg_snapshot_set_val_offset);
+EXPORT_SYMBOL_GPL(dbg_snapshot_set_val_offset);
+
+u64 dbg_snapshot_get_val64_offset(unsigned int offset)
+{
+	if (dbg_snapshot_get_item_enable(DSS_ITEM_HEADER))
+		return readq_relaxed(dbg_snapshot_get_header_vaddr() + offset);
+	else
+		return 0;
+}
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_val64_offset);
+
+void dbg_snapshot_set_val64_offset(u64 val, unsigned int offset)
+{
+	if (dbg_snapshot_get_item_enable(DSS_ITEM_HEADER))
+		writeq_relaxed(val, dbg_snapshot_get_header_vaddr() + offset);
+}
+EXPORT_SYMBOL_GPL(dbg_snapshot_set_val64_offset);
+
+static void dbg_snapshot_set_linux_banner(void)
+{
+	void __iomem *header = dbg_snapshot_get_header_vaddr();
+	void *banner_addr = android_debug_symbol(ADS_LINUX_BANNER);
+
+	if (!header || IS_ERR(banner_addr))
+		return;
+
+	strscpy(header + DSS_OFFSET_LINUX_BANNER, banner_addr, SZ_512);
+}
+
+void dbg_snapshot_set_str_offset(unsigned int offset,
+				 size_t len, const char *fmt,  ...)
+{
+	char *buf = (char *)(dbg_snapshot_get_header_vaddr() + offset);
+	va_list args;
+
+	va_start(args, fmt);
+	vsnprintf(buf, len, fmt, args);
+	va_end(args);
+}
+EXPORT_SYMBOL(dbg_snapshot_set_str_offset);
 
 static void dbg_snapshot_set_sjtag_status(void)
 {
@@ -170,25 +218,39 @@ int dbg_snapshot_get_sjtag_status(void)
 {
 	return dss_desc.sjtag_status;
 }
-EXPORT_SYMBOL(dbg_snapshot_get_sjtag_status);
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_sjtag_status);
 
 void dbg_snapshot_scratch_reg(unsigned int val)
 {
-	dbg_snapshot_set_val_offset(val, DSS_OFFSET_SCRATCH);
+	if (!dss_desc.scratch_offset || !dss_desc.scratch_bit)
+		return;
+
+	exynos_pmu_update(dss_desc.scratch_offset,
+			BIT(dss_desc.scratch_bit),
+			!!val ? BIT(dss_desc.scratch_bit) : 0);
 }
-EXPORT_SYMBOL(dbg_snapshot_scratch_reg);
 
 void dbg_snapshot_scratch_clear(void)
 {
 	dbg_snapshot_scratch_reg(DSS_SIGN_RESET);
 }
-EXPORT_SYMBOL(dbg_snapshot_scratch_clear);
+EXPORT_SYMBOL_GPL(dbg_snapshot_scratch_clear);
 
 bool dbg_snapshot_is_scratch(void)
 {
-	return dbg_snapshot_get_val_offset(DSS_OFFSET_SCRATCH) == DSS_SIGN_SCRATCH;
+	unsigned int val;
+	int ret;
+
+	if (!dss_desc.scratch_offset || !dss_desc.scratch_bit)
+		return false;;
+
+	ret = exynos_pmu_read(dss_desc.scratch_offset, &val);
+	if (ret)
+		return false;
+
+	return val & BIT(dss_desc.scratch_bit);
 }
-EXPORT_SYMBOL(dbg_snapshot_is_scratch);
+EXPORT_SYMBOL_GPL(dbg_snapshot_is_scratch);
 
 void dbg_snapshot_set_debug_test_buffer_addr(u64 paddr, unsigned int cpu)
 {
@@ -197,35 +259,15 @@ void dbg_snapshot_set_debug_test_buffer_addr(u64 paddr, unsigned int cpu)
 	if (header)
 		__raw_writeq(paddr, header + DSS_OFFSET_DEBUG_TEST_BUFFER(cpu));
 }
-EXPORT_SYMBOL(dbg_snapshot_set_debug_test_buffer_addr);
+EXPORT_SYMBOL_GPL(dbg_snapshot_set_debug_test_buffer_addr);
 
-unsigned int dbg_snapshot_get_debug_test_buffer_addr(unsigned int cpu)
+u64 dbg_snapshot_get_debug_test_buffer_addr(unsigned int cpu)
 {
 	void __iomem *header = dbg_snapshot_get_header_vaddr();
 
 	return header ? __raw_readq(header + DSS_OFFSET_DEBUG_TEST_BUFFER(cpu)) : 0;
 }
-EXPORT_SYMBOL(dbg_snapshot_get_debug_test_buffer_addr);
-
-unsigned long dbg_snapshot_get_last_pc_paddr(void)
-{
-	/* We want to save the pc value to NC region only if DSS is enabled. */
-	unsigned long header = dbg_snapshot_get_header_paddr();
-
-	return header ? header + DSS_OFFSET_CORE_LAST_PC : 0;
-}
-EXPORT_SYMBOL(dbg_snapshot_get_last_pc_paddr);
-
-unsigned long dbg_snapshot_get_last_pc(unsigned int cpu)
-{
-	void __iomem *header = dbg_snapshot_get_header_vaddr();
-
-	if (header)
-		return __raw_readq(header + DSS_OFFSET_CORE_LAST_PC + cpu * 8);
-	else
-		return 0;
-}
-EXPORT_SYMBOL(dbg_snapshot_get_last_pc);
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_debug_test_buffer_addr);
 
 int dbg_snapshot_get_dpm_none_dump_mode(void)
 {
@@ -240,7 +282,7 @@ int dbg_snapshot_get_dpm_none_dump_mode(void)
 
 	return -1;
 }
-EXPORT_SYMBOL(dbg_snapshot_get_dpm_none_dump_mode);
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_dpm_none_dump_mode);
 
 void dbg_snapshot_set_dpm_none_dump_mode(unsigned int mode)
 {
@@ -255,7 +297,7 @@ void dbg_snapshot_set_dpm_none_dump_mode(unsigned int mode)
 		__raw_writel(mode, header + DSS_OFFSET_NONE_DPM_DUMP_MODE);
 	}
 }
-EXPORT_SYMBOL(dbg_snapshot_set_dpm_none_dump_mode);
+EXPORT_SYMBOL_GPL(dbg_snapshot_set_dpm_none_dump_mode);
 
 void dbg_snapshot_set_qd_entry(unsigned long address)
 {
@@ -265,9 +307,9 @@ void dbg_snapshot_set_qd_entry(unsigned long address)
 		__raw_writeq((unsigned long)(virt_to_phys)((void *)address),
 				header + DSS_OFFSET_QD_ENTRY);
 }
-EXPORT_SYMBOL(dbg_snapshot_set_qd_entry);
+EXPORT_SYMBOL_GPL(dbg_snapshot_set_qd_entry);
 
-static struct dbg_snapshot_item *dbg_snapshot_get_item(const char *name)
+struct dbg_snapshot_item *dbg_snapshot_get_item(const char *name)
 {
 	unsigned long i;
 
@@ -280,13 +322,25 @@ static struct dbg_snapshot_item *dbg_snapshot_get_item(const char *name)
 	return NULL;
 }
 
-unsigned int dbg_snapshot_get_item_size(const char* name)
+struct dbg_snapshot_item *dbg_snapshot_get_item_by_device_node(struct device_node *np)
+{
+	unsigned long i;
+
+	for (i = 0; i < ARRAY_SIZE(dss_items); i++) {
+		if (!!of_device_is_compatible(np, dss_items[i].name))
+			return &dss_items[i];
+	}
+
+	return NULL;
+}
+
+unsigned int dbg_snapshot_get_item_size(const char *name)
 {
 	struct dbg_snapshot_item *item = dbg_snapshot_get_item(name);
 
 	return item && item->entry.enabled ? item->entry.size : 0;
 }
-EXPORT_SYMBOL(dbg_snapshot_get_item_size);
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_item_size);
 
 unsigned long dbg_snapshot_get_item_vaddr(const char *name)
 {
@@ -294,15 +348,15 @@ unsigned long dbg_snapshot_get_item_vaddr(const char *name)
 
 	return item && item->entry.enabled ? item->entry.vaddr : 0;
 }
-EXPORT_SYMBOL(dbg_snapshot_get_item_vaddr);
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_item_vaddr);
 
-unsigned int dbg_snapshot_get_item_paddr(const char* name)
+unsigned int dbg_snapshot_get_item_paddr(const char *name)
 {
 	struct dbg_snapshot_item *item = dbg_snapshot_get_item(name);
 
 	return item && item->entry.enabled ? item->entry.paddr : 0;
 }
-EXPORT_SYMBOL(dbg_snapshot_get_item_paddr);
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_item_paddr);
 
 int dbg_snapshot_get_item_enable(const char *name)
 {
@@ -310,7 +364,7 @@ int dbg_snapshot_get_item_enable(const char *name)
 
 	return item && item->entry.enabled ? item->entry.enabled : 0;
 }
-EXPORT_SYMBOL(dbg_snapshot_get_item_enable);
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_item_enable);
 
 void dbg_snapshot_set_item_enable(const char *name, int en)
 {
@@ -326,7 +380,7 @@ void dbg_snapshot_set_item_enable(const char *name, int en)
 		pr_info("item - %s is %sabled\n", name, en ? "en" : "dis");
 	}
 }
-EXPORT_SYMBOL(dbg_snapshot_set_item_enable);
+EXPORT_SYMBOL_GPL(dbg_snapshot_set_item_enable);
 
 static void dbg_snapshot_set_enable(int en)
 {
@@ -336,9 +390,9 @@ static void dbg_snapshot_set_enable(int en)
 
 int dbg_snapshot_get_enable(void)
 {
-	return dss_base->enabled;
+	return dss_base && dss_base->enabled;
 }
-EXPORT_SYMBOL(dbg_snapshot_get_enable);
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_enable);
 
 void *dbg_snapshot_get_item_by_index(int index)
 {
@@ -347,13 +401,13 @@ void *dbg_snapshot_get_item_by_index(int index)
 
 	return &dss_items[index];
 }
-EXPORT_SYMBOL(dbg_snapshot_get_item_by_index);
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_item_by_index);
 
 int dbg_snapshot_get_num_items(void)
 {
 	return ARRAY_SIZE(dss_items);
 }
-EXPORT_SYMBOL(dbg_snapshot_get_num_items);
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_num_items);
 
 static inline int dbg_snapshot_check_eob(struct dbg_snapshot_item *item,
 						size_t size)
@@ -367,7 +421,7 @@ static inline int dbg_snapshot_check_eob(struct dbg_snapshot_item *item,
 void dbg_snapshot_hook_logger(const char *buf, size_t size,
 				    unsigned int id)
 {
-	struct dbg_snapshot_item *item = &dss_items[id];
+	struct dbg_snapshot_item *item = dbg_snapshot_get_item_by_index(id);
 	size_t last_buf;
 	u32 offset = 0;
 	static char *logger_buffer = NULL;
@@ -399,18 +453,18 @@ void dbg_snapshot_hook_logger(const char *buf, size_t size,
 				(buf[0] == '\n' && buf[1] == '['))
 			logger_buffer = (char*)buf;
 
-	memcpy(item->curr_ptr, buf, size);
-	item->curr_ptr += size;
 	/*  save the address of last_buf to physical address */
-	last_buf = (size_t)item->curr_ptr;
 
+	last_buf = (size_t)item->curr_ptr + size;
 	if (offset)
 		dbg_snapshot_set_val_offset(item->entry.paddr +
 					(last_buf - item->entry.vaddr),
 					offset);
+	memcpy(item->curr_ptr, buf, size);
+	item->curr_ptr += size;
 
 	/* SEC_BOOTSTAT */
-	if (id != DSS_ITEM_PLATFORM_ID || logger_buffer == buf)
+	if (id != DSS_ITEM_PLATFORM_ID)
 		return;
 
 	if (IS_ENABLED(CONFIG_SEC_BOOTSTAT) && size > 2 &&
@@ -443,7 +497,7 @@ void dbg_snapshot_output(void)
 
 	dev_info(dss_desc.dev, "debug-snapshot physical / virtual memory layout:\n");
 	for (i = 0; i < ARRAY_SIZE(dss_items); i++) {
-		if (!dss_items[i].entry.enabled)
+		if (!dss_items[i].entry.paddr)
 			continue;
 		pr_info("%-16s: phys:0x%zx / virt:0x%zx / size:0x%zx / en:%d\n",
 				dss_items[i].name,
@@ -454,10 +508,8 @@ void dbg_snapshot_output(void)
 		size += dss_items[i].entry.size;
 	}
 
-	dev_info(dss_desc.dev, "total_item_size: %ldKB, dbg_snapshot_log struct size: %dKB\n",
-			size / SZ_1K, (int)sizeof(struct dbg_snapshot_log) / SZ_1K);
+	dev_info(dss_desc.dev, "total_item_size: %ldKB\n", size / SZ_1K);
 }
-EXPORT_SYMBOL(dbg_snapshot_output);
 
 static void dbg_snapshot_init_desc(struct device *dev)
 {
@@ -471,6 +523,21 @@ static void dbg_snapshot_init_desc(struct device *dev)
 
 	if (!of_property_read_u32(dev->of_node, "panic_to_wdt", &val))
 		dss_desc.panic_to_wdt = val;
+
+	if (!of_property_read_u32(dev->of_node, "last_kmsg", &val))
+		dss_desc.last_kmsg = val;
+
+	if (!of_property_read_u32(dev->of_node, "hold-key", &val))
+		dss_desc.hold_key = val;
+
+	if (!of_property_read_u32(dev->of_node, "trigger-key", &val))
+		dss_desc.trigger_key = val;
+
+	if (!of_property_read_u32(dev->of_node, "scratch-offset", &val))
+		dss_desc.scratch_offset = val;
+
+	if (!of_property_read_u32(dev->of_node, "scratch-bit", &val))
+		dss_desc.scratch_bit = val;
 }
 
 static void dbg_snapshot_fixmap(void)
@@ -495,7 +562,7 @@ static void dbg_snapshot_fixmap(void)
 
 			dss_bl = dbg_snapshot_get_header_vaddr() + DSS_OFFSET_ITEM_INFO;
 			memset(dss_bl, 0, sizeof(struct dbg_snapshot_bl));
-			dss_bl->magic = DSS_MAGIC;
+			dss_bl->magic = DSS_BL_MAGIC;
 			dss_bl->item_count = 0;
 		} else if (i == DSS_ITEM_KERNEL_ID || i == DSS_ITEM_PLATFORM_ID) {
 			/*  load last_buf address value(phy) by virt address */
@@ -506,42 +573,82 @@ static void dbg_snapshot_fixmap(void)
 
 			last_buf = (size_t)dbg_snapshot_get_val_offset(offset);
 			/*  check physical address offset of logbuf */
-			if (last_buf >= dss_items[i].entry.paddr &&
-				(last_buf <= dss_items[i].entry.paddr
-				 + dss_items[i].entry.size)) {
+			if (last_buf >= paddr && (last_buf <= paddr + size)) {
 				/*  assumed valid address, conversion to virt */
-				dss_items[i].curr_ptr = (unsigned char *)(dss_items[i].entry.vaddr +
-							(last_buf - dss_items[i].entry.paddr));
+				dss_items[i].curr_ptr = (unsigned char *)(vaddr +
+						(last_buf - paddr));
 			} else {
 				/*  invalid address, set to first line */
 				dss_items[i].curr_ptr = (unsigned char *)vaddr;
 				/*  initialize logbuf to 0 */
-				memset((size_t *)vaddr, 0, size);
+				memset((void *)vaddr, 0, size);
 			}
 		} else {
 			/*  initialized log to 0 if persist == false */
 			if (!dss_items[i].persist)
-				memset((size_t *)vaddr, 0, size);
+				memset((void *)vaddr, 0, size);
 		}
 
 		dbg_snapshot_add_bl_item_info(dss_items[i].name, paddr, size);
 	}
 
-	dss_log = (struct dbg_snapshot_log *)(dss_items[DSS_ITEM_KEVENTS_ID].entry.vaddr);
-	/*  set fake translation to virtual address to debug trace */
-	dss_info.info_event = dss_log;
-	ess_info = &dss_info;
-
-	dss_param.dss_log_misc = &dss_log_misc;
-	dss_param.dss_items = &dss_items;
-	dss_param.dss_log_items = &dss_log_items;
-	dss_param.dss_log = dss_log;
-	dss_param.hook_func = dbg_snapshot_hook_logger;
-
-	dss_base->param = &dss_param;
-
 	/* output the information of debug-snapshot */
 	dbg_snapshot_output();
+}
+
+static void dbg_snapshot_set_version(void)
+{
+	dbg_snapshot_set_val_offset(DSS_SIGN_MAGIC | dss_base->version, DSS_OFFSET_VERSION);
+}
+
+int dbg_snapshot_get_version(void)
+{
+	unsigned int version;
+
+	version = dbg_snapshot_get_val_offset(DSS_OFFSET_VERSION);
+	if (((version >> 16) << 16) != DSS_SIGN_MAGIC)
+		return -1;
+
+	return (version << 16) >> 16;
+}
+EXPORT_SYMBOL_GPL(dbg_snapshot_get_version);
+
+bool dbg_snapshot_is_minized_kevents(void)
+{
+	return dbg_snapshot_get_val_offset(DSS_OFFSET_KEVENTS_MINI_MAGIC) ==
+								DSS_KEVENTS_MINI_MAGIC;
+}
+EXPORT_SYMBOL_GPL(dbg_snapshot_is_minized_kevents);
+
+static void dbg_snapshot_kevents_setup(void)
+{
+	struct dbg_snapshot_item *kevents = &dss_items[DSS_ITEM_KEVENTS_ID];
+	size_t size;
+
+	dbg_snapshot_set_val_offset(0, DSS_OFFSET_KEVENTS_MINI_MAGIC);
+	if (!kevents->entry.enabled)
+		return;
+
+	if (kevents->entry.size >= sizeof(*dss_kevents.default_log)) {
+		dss_kevents.type = eDSS_LOG_TYPE_DEFAULT;
+		dss_kevents.default_log = (struct dbg_snapshot_log *)kevents->entry.vaddr;
+		size = sizeof(*dss_kevents.default_log);
+		dss_log = dss_kevents.default_log;
+
+		/*  set fake translation to virtual address to debug trace */
+		dss_info.info_event = dss_log;
+	} else if (kevents->entry.size >= sizeof(*dss_kevents.minimized_log)) {
+		dss_kevents.type = eDSS_LOG_TYPE_MINIMIZED;
+		dss_kevents.minimized_log =
+					(struct dbg_snapshot_log_minimized *)kevents->entry.vaddr;
+		size = sizeof(*dss_kevents.minimized_log);
+		dbg_snapshot_set_val_offset(DSS_KEVENTS_MINI_MAGIC, DSS_OFFSET_KEVENTS_MINI_MAGIC);
+	} else {
+		pr_info("%s: size is too small(%lu bytes)\n", __func__, kevents->entry.size);
+		return;
+	}
+
+	pr_info("dbg_snapshot_log struct size: %dKB\n", size / SZ_1K);
 }
 
 static void dbg_snapshot_boot_cnt(void)
@@ -569,18 +676,66 @@ static void dbg_snapshot_boot_cnt(void)
 	}
 }
 
-static int dbg_snapshot_rmem_setup(struct device *dev)
+static struct reserved_mem *_dbg_snapshot_rmem_available(struct device *dev,
+							struct device_node *rmem_np)
 {
 	struct reserved_mem *rmem;
-	struct device_node *rmem_np;
-	struct dbg_snapshot_item *item;
-	bool en;
-	unsigned long i, j;
-	unsigned long flags = VM_NO_GUARD | VM_MAP;
+
+	if (!of_device_is_available(rmem_np)) {
+		dev_err(dev, "rmem(%s) is disabled\n", rmem_np->name);
+		return NULL;
+	}
+	rmem = of_reserved_mem_lookup(rmem_np);
+	if (!rmem) {
+		dev_err(dev, "no such reserved mem of node name %s\n",
+				rmem_np->name);
+		return NULL;
+	}
+	if (!rmem->base || !rmem->size) {
+		dev_err(dev, "%s item wrong base(0x%x) or size(0x%x)\n",
+				rmem->name, rmem->base, rmem->size);
+		return NULL;
+	}
+
+	return rmem;
+}
+
+static void *_dbg_snapshot_rmem_set_vmap(struct reserved_mem *rmem)
+{
 	pgprot_t prot = __pgprot(PROT_NORMAL_NC);
-	int page_size, mem_count = 0;
-	struct page *page;
-	struct page **pages;
+	int i, page_size;
+	struct page *page, **pages;
+	void *vaddr;
+
+	page_size = rmem->size / PAGE_SIZE;
+	pages = kzalloc(sizeof(struct page *) * page_size, GFP_KERNEL);
+	page = phys_to_page(rmem->base);
+
+	for (i = 0; i < page_size; i++)
+		pages[i] = page++;
+
+	vaddr = vmap(pages, page_size, VM_NO_GUARD | VM_MAP, prot);
+	kfree(pages);
+
+	return vaddr;
+}
+
+static void dbg_snapshot_set_total_rmem_size(struct dbg_snapshot_base *base)
+{
+	int i;
+
+	if (!base)
+		return;
+
+	base->size = 0;
+	for (i = 0; i < (int)ARRAY_SIZE(dss_items); i++)
+		base->size += dss_items[i].entry.size;
+}
+
+static int dbg_snapshot_rmem_setup(struct device *dev)
+{
+	struct dbg_snapshot_item *item;
+	int i, mem_count = 0;
 	void *vaddr;
 
 	mem_count = of_count_phandle_with_args(dev->of_node, "memory-region", NULL);
@@ -590,78 +745,49 @@ static int dbg_snapshot_rmem_setup(struct device *dev)
 	}
 
 	for (i = 0; i < mem_count; i++) {
+		struct device_node *rmem_np;
+		struct reserved_mem *rmem;
+
 		rmem_np = of_parse_phandle(dev->of_node, "memory-region", i);
 		if (!rmem_np) {
 			dev_err(dev, "no such memory-region of index %d\n", i);
 			continue;
 		}
 
-		en = of_device_is_available(rmem_np);
-		if (!en) {
-			dev_err(dev, "%s item is disabled, Skip alloc reserved memory\n",
-					rmem_np->name);
+		rmem = _dbg_snapshot_rmem_available(dev, rmem_np);
+		if (!rmem)
 			continue;
-		}
 
-		rmem = of_reserved_mem_lookup(rmem_np);
-		if (!rmem) {
-			dev_err(dev, "no such reserved mem of node name %s\n", rmem_np->name);
-			continue;
-		}
-
-		item = dbg_snapshot_get_item(rmem->name);
-		if (item == &dss_items[DSS_ITEM_KEVENTS_ID] && (rmem->size < sizeof(*dss_log))) {
-			dev_err(dev, "%s size is too small (%#lx/%#lx)\n",
-					item->name, rmem->size, sizeof(*dss_log));
-			dbg_snapshot_set_item_enable(rmem->name, 0);
-			continue;
-		}
-
-		dbg_snapshot_set_item_enable(rmem->name, en);
-		if (!rmem->base || !rmem->size) {
-			dev_err(dev, "%s item wrong base(0x%x) or size(0x%x)\n",
-					item->name, rmem->base, rmem->size);
-			item->entry.enabled = false;
-			continue;
-		}
-		page_size = rmem->size / PAGE_SIZE;
-		pages = kzalloc(sizeof(struct page *) * page_size, GFP_KERNEL);
-		page = phys_to_page(rmem->base);
-
-		for (j = 0; j < page_size; j++)
-			pages[j] = page++;
-
-		vaddr = vmap(pages, page_size, flags, prot);
-		kfree(pages);
+		vaddr = _dbg_snapshot_rmem_set_vmap(rmem);
 		if (!vaddr) {
 			dev_err(dev, "%s: paddr:%x page_size:%x failed to vmap\n",
-					item->name, rmem->base, page_size);
-			item->entry.enabled = false;
+					rmem->name, rmem->base, page_size);
+			continue;
+		}
+
+		item = dbg_snapshot_get_item_by_device_node(rmem_np);
+		if (!item) {
+			dev_err(dev, "no such item %s\n", rmem->name);
 			continue;
 		}
 
 		item->entry.paddr = rmem->base;
 		item->entry.size = rmem->size;
 		item->entry.vaddr = (size_t)vaddr;
-		item->head_ptr = (unsigned char *)vaddr;
-		item->curr_ptr = (unsigned char *)vaddr;
+		item->head_ptr = item->curr_ptr = (unsigned char *)vaddr;
+		dbg_snapshot_set_item_enable(item->name, true);
 
-		if (item == &dss_items[DSS_ITEM_HEADER_ID]) {
-			dss_base = (struct dbg_snapshot_base *)dbg_snapshot_get_header_vaddr();
+		if (item == dbg_snapshot_get_item_by_index(DSS_ITEM_HEADER_ID)) {
+			dss_base = (struct dbg_snapshot_base *)vaddr;
+			dss_base->magic = DSS_MAGIC;
+			dss_base->version = DSS_VERSION;
 			dss_base->vaddr = (size_t)vaddr;
 			dss_base->paddr = rmem->base;
 			ess_base = dss_base;
-			rmem->priv = vaddr;
 		}
-		dss_base->size += rmem->size;
 	}
 
-	for (i = 0; i < ARRAY_SIZE(dss_items); i++) {
-		item = &dss_items[i];
-		if (!item->entry.paddr || !item->entry.size)
-			item->entry.enabled = false;
-	}
-
+	dbg_snapshot_set_total_rmem_size(dss_base);
 	return 0;
 }
 
@@ -716,41 +842,117 @@ out:
 	return ret;
 }
 
+static int dbg_snapshot_dss_kmsg_open(struct inode *inode, struct file *file)
+{
+	struct dbg_snapshot_item *item = dbg_snapshot_get_item_by_index(DSS_ITEM_KERNEL_ID);
+	size_t offset;
+	size_t after_cpy_offset;
+
+	if (!item)
+		return -EFAULT;
+
+	mutex_lock(&dss_kmsg_mutex);
+
+	dss_kmsg_size = item->entry.size;
+	dss_kmsg = vzalloc(dss_kmsg_size);
+
+	if (!dss_kmsg) {
+		mutex_unlock(&dss_kmsg_mutex);
+		return -ENOMEM;
+	}
+
+
+	offset = dbg_snapshot_get_val_offset(DSS_OFFSET_LAST_LOGBUF) - item->entry.paddr;
+	memcpy(dss_kmsg, (void *)item->entry.vaddr + offset, dss_kmsg_size - offset);
+	memcpy(dss_kmsg + dss_kmsg_size - offset, (void *)item->entry.vaddr, offset);
+	after_cpy_offset = dbg_snapshot_get_val_offset(DSS_OFFSET_LAST_LOGBUF) - item->entry.paddr;
+
+	if (after_cpy_offset >= offset)
+		dss_kmsg_valid_data_offset = after_cpy_offset - offset;
+	else
+		dss_kmsg_valid_data_offset = dss_kmsg_size + after_cpy_offset - offset;
+
+	return 0;
+}
+
+static ssize_t dbg_snapshot_dss_kmsg_read(struct file *file, char __user *buf,
+					 size_t count, loff_t *ppos)
+{
+	int ret = 0;
+	long log_size = dss_kmsg_size - dss_kmsg_valid_data_offset;
+
+	if (!log_size)
+		goto out;
+
+	if (*ppos > log_size)
+		goto out;
+
+	if (*ppos + count > log_size)
+		count = log_size - *ppos;
+
+	ret = copy_to_user(buf, dss_kmsg + dss_kmsg_valid_data_offset + (*ppos), count);
+	if (ret)
+		return -EFAULT;
+
+	*ppos += count;
+	ret = count;
+out:
+	return ret;
+}
+
+
+static int dbg_snapshot_dss_kmsg_release(struct inode *inode, struct file *file)
+{
+	vfree(dss_kmsg);
+	dss_kmsg = NULL;
+	dss_kmsg_size = 0;
+	dss_kmsg_valid_data_offset = 0;
+	mutex_unlock(&dss_kmsg_mutex);
+	return 0;
+}
+
 static const struct proc_ops proc_last_kmsg_op = {
-	.proc_read 	= dbg_snapshot_last_kmsg_read,
+	.proc_read = dbg_snapshot_last_kmsg_read,
 };
 
 static const struct proc_ops proc_first_kmsg_op = {
-	.proc_read 	= dbg_snapshot_first_kmsg_read,
+	.proc_read = dbg_snapshot_first_kmsg_read,
+};
+
+static const struct proc_ops proc_dss_kmsg_op = {
+	.proc_open = dbg_snapshot_dss_kmsg_open,
+	.proc_read = dbg_snapshot_dss_kmsg_read,
+	.proc_release = dbg_snapshot_dss_kmsg_release,
 };
 
 static void dbg_snapshot_init_proc(void)
 {
-	struct dbg_snapshot_item *item = &dss_items[DSS_ITEM_KERNEL_ID];
-	size_t start = (size_t)item->head_ptr;
-	size_t max = (size_t)(item->head_ptr + item->entry.size);
-	size_t cur = (size_t)item->curr_ptr;
-	bool eob = dbg_snapshot_get_val_offset(DSS_OFFSET_CHECK_EOB);
+	struct dbg_snapshot_item *item = dbg_snapshot_get_item(DSS_ITEM_KERNEL);
+	size_t start, max, cur;
 
-	last_kmsg_size = eob ? item->entry.size : cur - start;
+	if (!item)
+		return;
 
+	if (!item->entry.enabled || !dss_desc.last_kmsg)
+		return;
+
+	start = (size_t)item->head_ptr;
+	max = (size_t)(item->head_ptr + item->entry.size);
+	cur = (size_t)item->curr_ptr;
+
+	last_kmsg_size = item->entry.size;
 	if (dbg_snapshot_get_item_enable(DSS_ITEM_FIRST))
 		proc_create("first_kmsg", 0, NULL, &proc_first_kmsg_op);
 
-	if (!item->entry.enabled || !last_kmsg_size)
-		return;
-
-	last_kmsg = devm_kzalloc(dss_desc.dev, last_kmsg_size, GFP_KERNEL);
+	last_kmsg = (char *)vzalloc(last_kmsg_size);
 	if (!last_kmsg)
 		return;
 
-	if (eob) {
-		memcpy(last_kmsg, item->curr_ptr, max - cur);
-		memcpy(last_kmsg + max - cur, item->head_ptr, cur - start);
-	}  else {
-		memcpy(last_kmsg, item->head_ptr, cur - start);
-	}
+	memcpy(last_kmsg, item->curr_ptr, max - cur);
+	memcpy(last_kmsg + max - cur, item->head_ptr, cur - start);
+
 	proc_create("last_kmsg", 0, NULL, &proc_last_kmsg_op);
+	proc_create("dss_kmsg", 0, NULL, &proc_dss_kmsg_op);
 }
 
 static ssize_t dss_panic_to_wdt_show(struct device *dev,
@@ -812,10 +1014,11 @@ static ssize_t dss_logging_item_show(struct device *dev,
 	if (!dbg_snapshot_get_enable())
 		goto out;
 
-	n += scnprintf(buf + n, SZ_128, "item_count : %d\n", dss_bl->item_count);
-
+	n += scnprintf(buf + n, PAGE_SIZE, "item_count: %d\n",
+			dss_bl->item_count);
 	for (i = 0; i < dss_bl->item_count; i++) {
-		n += scnprintf(buf + n, SZ_128, "%s paddr : 0x%X / size : 0x%X\n",
+		n += scnprintf(buf + n, PAGE_SIZE - n,
+				"%s paddr: 0x%X / size: 0x%X\n",
 				dss_bl->item[i].name,
 				dss_bl->item[i].paddr,
 				dss_bl->item[i].size);
@@ -842,6 +1045,20 @@ static struct attribute_group dss_sysfs_group = {
 static const struct attribute_group *dss_sysfs_groups[] = {
 	&dss_sysfs_group,
 	NULL,
+};
+
+static void dbg_snapshot_console_write(struct console *con, const char *s,
+				       unsigned c)
+{
+	dbg_snapshot_hook_logger(s, c, DSS_ITEM_KERNEL_ID);
+	dbg_snapshot_hook_logger(s, c, DSS_ITEM_FIRST_ID);
+}
+
+static struct console dss_console = {
+	.name = "dss",
+	.write = dbg_snapshot_console_write,
+	.flags = CON_PRINTBUFFER | CON_ENABLED | CON_ANYTIME,
+	.index = -1,
 };
 
 #if IS_ENABLED(CONFIG_SEC_PM_DEBUG)
@@ -873,7 +1090,7 @@ static ssize_t sec_log_read_all(struct file *file, char __user *buf,
 	return count;
 }
 
-static const struct proc_ops sec_log_file_ops = {
+static const struct proc_ops sec_log_proc_ops = {
 	.proc_read = sec_log_read_all,
 };
 
@@ -885,7 +1102,7 @@ static void sec_log_init(void)
 	if (!item->head_ptr)
 		return;
 
-	entry = proc_create("sec_log", 0440, NULL, &sec_log_file_ops);
+	entry = proc_create("sec_log", 0440, NULL, &sec_log_proc_ops);
 	if (!entry) {
 		pr_err("%s: failed to create proc entry\n", __func__);
 		return;
@@ -899,27 +1116,40 @@ static inline void sec_log_init(void) {}
 
 static int dbg_snapshot_probe(struct platform_device *pdev)
 {
+	if (dbg_snapshot_dt_scan_dpm()) {
+		pr_err("%s: no such dpm node\n", __func__);
+		return -ENODEV;
+	}
+
 	dbg_snapshot_init_desc(&pdev->dev);
 	if (dbg_snapshot_rmem_setup(&pdev->dev)) {
 		dev_err(&pdev->dev, "%s failed\n", __func__);
 		return -ENODEV;
 	}
-
 	dbg_snapshot_fixmap();
+	dbg_snapshot_kevents_setup();
 
-	dbg_snapshot_init_proc();
 	dbg_snapshot_init_dpm();
+	dbg_snapshot_init_utils(&pdev->dev);
 	dbg_snapshot_init_log();
-	dbg_snapshot_init_utils();
-
-	dbg_snapshot_register_vh_log();
+	dbg_snapshot_init_proc();
 
 	dbg_snapshot_set_enable(true);
-	dbg_snapshot_start_log();
+
+	if (dbg_snapshot_get_item_enable(DSS_ITEM_KERNEL)) {
+		register_console(&dss_console);
+		console_suspend_enabled = false;
+	}
+	if (dbg_snapshot_get_item_enable(DSS_ITEM_PLATFORM))
+		dbg_snapshot_init_pmsg();
+
 	dbg_snapshot_boot_cnt();
+	dbg_snapshot_set_linux_banner();
 
 	if (sysfs_create_groups(&pdev->dev.kobj, dss_sysfs_groups))
 		dev_err(dss_desc.dev, "fail to register debug-snapshot sysfs\n");
+
+	dbg_snapshot_set_version();
 
 	sec_log_init();
 
@@ -943,17 +1173,14 @@ static struct platform_driver dbg_snapshot_driver = {
 
 static __init int dbg_snapshot_init(void)
 {
-	if (dbg_snapshot_dt_scan_dpm()) {
-		pr_err("%s: no such dpm node\n", __func__);
-		return -ENODEV;
-	}
-
 	return platform_driver_register(&dbg_snapshot_driver);
 }
 core_initcall(dbg_snapshot_init);
 
 static void __exit dbg_snapshot_exit(void)
 {
+	if (last_kmsg)
+		vfree(last_kmsg);
 	platform_driver_unregister(&dbg_snapshot_driver);
 }
 module_exit(dbg_snapshot_exit);
