@@ -170,6 +170,7 @@ source "drivers/soundwire/Kconfig"
 
 source "drivers/soc/Kconfig"
 source "drivers/samsung/Kconfig"
+source "drivers/spu_verify/Kconfig"
 
 source "drivers/devfreq/Kconfig"
 
