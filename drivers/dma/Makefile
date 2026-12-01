@@ -59,6 +59,7 @@ obj-$(CONFIG_MX3_IPU) += ipu/
 obj-$(CONFIG_NBPFAXI_DMA) += nbpfaxi.o
 obj-$(CONFIG_OWL_DMA) += owl-dma.o
 obj-$(CONFIG_PCH_DMA) += pch_dma.o
+obj-$(CONFIG_PL330_EXYNOS_DMA) += pl330_exynos.o
 obj-$(CONFIG_PL330_DMA) += pl330.o
 obj-$(CONFIG_SAMSUNG_DMADEV) += samsung-dma.o
 obj-$(CONFIG_PLX_DMA) += plx_dma.o

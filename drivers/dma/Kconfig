@@ -485,14 +485,23 @@ config PCH_DMA
 
 config SAMSUNG_DMADEV
 	tristate "Legacy Samsung DMA abstraction"
-	select PL330_DMA
+	select PL330_EXYNOS_DMA
 	help
 	  Use DMA device engine for PL330 DMA controller.
+
+config PL330_EXYNOS_DMA
+	tristate "Samsung Exynos PL330 DMA support"
+	select DMA_ENGINE
+	depends on ARM_AMBA
+	help
+	  Samsung's PL330 driver, with the cyclic and position/debug entry
+	  points the Exynos audio and SPI drivers use. PL330_DMA cannot be
+	  selected together with it; both contain the same driver.
 
 config PL330_DMA
 	tristate "DMA API Driver for PL330"
 	select DMA_ENGINE
-	depends on ARM_AMBA
+	depends on ARM_AMBA && !PL330_EXYNOS_DMA
 	help
 	  Select if your platform has one or more PL330 DMACs.
 	  You need to provide platform specific settings via
