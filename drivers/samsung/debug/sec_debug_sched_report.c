@@ -17,7 +17,7 @@
 #include <soc/samsung/debug-snapshot-log.h>
 #include <linux/sched/prio.h>
 #include "../../../kernel/sched/sched.h"
-#include "../../soc/samsung/debug/debug-snapshot-local.h"
+#include "../../soc/samsung/exynos/debug/debug-snapshot-local.h"
 
 #define MAX_PC 10
 #define MAX_CB 5
