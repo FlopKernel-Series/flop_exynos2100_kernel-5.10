@@ -1390,8 +1390,12 @@ int usb_add_gadget(struct usb_gadget *gadget)
 	udc->dev.class = udc_class;
 	udc->dev.groups = usb_udc_attr_groups;
 	udc->dev.parent = gadget->dev.parent;
+	/*
+	 * Vendor userspace binds by controller name, which is the glue
+	 * device for some SoCs while the core is a separate child device.
+	 */
 	ret = dev_set_name(&udc->dev, "%s",
-			kobject_name(&gadget->dev.parent->kobj));
+			gadget->udc_name ? : kobject_name(&gadget->dev.parent->kobj));
 	if (ret)
 		goto err_put_udc;
 

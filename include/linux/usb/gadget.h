@@ -433,6 +433,8 @@ struct usb_gadget {
 
 	enum usb_device_state		state;
 	const char			*name;
+	/* overrides the parent device name used for the UDC name */
+	const char			*udc_name;
 	struct device			dev;
 	unsigned			isoch_delay;
 	unsigned			out_epnum;

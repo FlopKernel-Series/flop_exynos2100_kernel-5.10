@@ -4558,6 +4558,15 @@ int dwc3_gadget_init(struct dwc3 *dwc)
 	dwc->gadget->ssp_rate		= USB_SSP_GEN_UNKNOWN;
 	dwc->gadget->sg_supported	= true;
 	dwc->gadget->name		= "dwc3-gadget";
+	/*
+	 * On Exynos the controller is a child of a glue device that carries
+	 * the name vendor userspace binds by ("10e00000.usb"), so use it for
+	 * the UDC name instead of the core device name.
+	 */
+	if (dwc->dev->parent && dwc->dev->parent->of_node &&
+	    of_device_is_compatible(dwc->dev->parent->of_node,
+				    "samsung,exynos-dwusb"))
+		dwc->gadget->udc_name = dev_name(dwc->dev->parent);
 	dwc->gadget->lpm_capable	= !dwc->usb2_gadget_lpm_disable;
 	dwc->gadget->irq		= irq;
 
