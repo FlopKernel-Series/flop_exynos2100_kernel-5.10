@@ -475,6 +475,16 @@ static int ssp_parse_dt(struct device *dev, struct ssp_data *data)
 			pr_err("[SSP]: failed to get reulator %s ret: %ld\n",
 					data->vdd_mcu_1p8_name, PTR_ERR(data->regulator_vdd_mcu_1p8));
 			data->regulator_vdd_mcu_1p8 = NULL;
+		} else if (!regulator_is_enabled(data->regulator_vdd_mcu_1p8)) {
+			/*
+			 * The hub MCU has to be powered before it can answer the
+			 * wakeup handshake, and nothing else brings this rail up
+			 * early enough for the firmware download to succeed.
+			 */
+			int ret = regulator_enable(data->regulator_vdd_mcu_1p8);
+
+			pr_info("[SSP] %s - enable vdd_mcu_1p8(%d)\n",
+					__func__, ret);
 		}
 	}
 
