@@ -548,8 +548,7 @@ void ypp_hw_s_cmdq(void __iomem *base, u32 set_id)
 	YPP_SET_F(base, YUVPP_R_CQ_FRM_START_TYPE,
 			YUVPP_F_CQ_FRM_START_TYPE, 0);
 
-	if (set_id >= COREX_SET_A && set_id <= COREX_SET_D)
-		val = (set_id & 0x3) + (1 << 4) + (1 << 8);
+	val = (set_id & 0x3) + (1 << 4) + (1 << 8);
 
 	YPP_SET_F(base, YUVPP_R_MS_ADD_TO_QUEUE,
 			YUVPP_F_MS_ADD_TO_QUEUE, val);
