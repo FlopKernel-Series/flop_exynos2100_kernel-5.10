@@ -27,10 +27,14 @@ static struct sec_debug_gen3 *secdbg_base_va;
 static unsigned int sec_debug_gen3_size;
 static struct sec_debug_base_param *secdbg_bb_param;
 
+struct sec_debug_gen3 *secdbg_gen3_desc;
+EXPORT_SYMBOL(secdbg_gen3_desc);
+
 static uint64_t get_sdn_lv1(int type)
 {
-	if (type < secdbg_base_va->used_offset)
-		return (uint64_t)secdbg_base_built_get_ncva(secdbg_base_va->lv1_data[type].addr);
+	if (secdbg_gen3_desc && type < secdbg_gen3_desc->used_offset)
+		return (uint64_t)secdbg_base_built_get_ncva(
+			secdbg_gen3_desc->lv1_data[type].addr);
 
 	return 0;
 };
@@ -235,17 +239,26 @@ void *secdbg_base_built_get_debug_base(int type)
 	return NULL;
 }
 
+static struct sec_debug_buf *secdbg_base_built_map_entry(int type)
+{
+	void *p = (void *)get_sdn_lv1(SDN_LV1_LOGBUF_MAP);
+
+	if (!p)
+		return NULL;
+
+	/* the legacy map has no per-entry name or storage tags */
+	if (secdbg_gen3_desc)
+		return &((struct sec_debug_map *)p)->buf[type];
+
+	return (struct sec_debug_buf *)&((struct secdbg_logbuf_list *)p)->data[type];
+}
+
 unsigned long secdbg_base_built_get_buf_base(int type)
 {
-	struct secdbg_logbuf_list *p;
+	struct sec_debug_buf *e = secdbg_base_built_map_entry(type);
 
-	if (secdbg_base_va) {
-		p = (struct secdbg_logbuf_list *)get_sdn_lv1(SDN_LV1_LOGBUF_MAP);
-
-		pr_crit("%s: return %p (%llx)\n", __func__,
-			secdbg_base_va, p->data[type].base);
-		return p->data[type].base;
-	}
+	if (e)
+		return e->base;
 
 	pr_crit("%s: return 0\n", __func__);
 
@@ -254,15 +267,10 @@ unsigned long secdbg_base_built_get_buf_base(int type)
 
 unsigned long secdbg_base_built_get_buf_size(int type)
 {
-	struct secdbg_logbuf_list *p;
+	struct sec_debug_buf *e = secdbg_base_built_map_entry(type);
 
-	if (secdbg_base_va) {
-		p = (struct secdbg_logbuf_list *)get_sdn_lv1(SDN_LV1_LOGBUF_MAP);
-
-		pr_crit("%s: return %p (%llx)\n", __func__,
-			secdbg_base_va, p->data[type].size);
-		return p->data[type].size;
-	}
+	if (e)
+		return e->size;
 
 	pr_crit("%s: return 0\n", __func__);
 
