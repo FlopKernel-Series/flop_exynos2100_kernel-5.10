@@ -218,5 +218,10 @@
 			alignment = <0x00 0x10000>;
 			reusable;
 		};
+
+		vfw_heap: vfw_heap {
+			size = <0x400000>;
+			alignment = <0x00 0x10000>;
+		};
 	};
 };
