@@ -155,3 +155,13 @@ x509.genkey
 
 # Documentation toolchain
 sphinx_*/
+
+# ckbuild
+/kernel_build/tmp
+/kernel_build/*.zip
+/kernel_build/*.tar
+/kernel_build/images
+!/kernel_build/vboot/vendor/firmware/*.bin
+kernel_build/.deps
+log.txt
+modules.load.gen
