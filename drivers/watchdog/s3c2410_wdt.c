@@ -557,6 +557,16 @@ static void s3c2410wdt_mask_dbgack(struct s3c2410_wdt *wdt, bool mask)
 
 #define per_schedstat(wdt, cpu) per_cpu_ptr(wdt->schedstat, cpu)
 
+#if IS_ENABLED(CONFIG_SEC_DEBUG_WATCHDOGD_FOOTPRINT)
+static ATOMIC_NOTIFIER_HEAD(secdbg_wdd_ping_notifier);
+
+int secdbg_wdd_register_ping_notifier(struct notifier_block *nb)
+{
+	return atomic_notifier_chain_register(&secdbg_wdd_ping_notifier, nb);
+}
+EXPORT_SYMBOL_GPL(secdbg_wdd_register_ping_notifier);
+#endif /* SEC_DEBUG_WATCHDOGD_FOOTPRINT */
+
 static int s3c2410wdt_keepalive(struct watchdog_device *wdd)
 {
 	int cpu;
@@ -589,6 +599,11 @@ static int s3c2410wdt_keepalive(struct watchdog_device *wdd)
 			stat->kcpustat_irq = kcpustat_cpu(cpu).cpustat[CPUTIME_IRQ];
 		}
 	}
+
+#if IS_ENABLED(CONFIG_SEC_DEBUG_WATCHDOGD_FOOTPRINT)
+	if (wdt->cluster == LITTLE_CLUSTER)
+		atomic_notifier_call_chain(&secdbg_wdd_ping_notifier, 0, wdt);
+#endif
 
 	preempt_enable();
 
