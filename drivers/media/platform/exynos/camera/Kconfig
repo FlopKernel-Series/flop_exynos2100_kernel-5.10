@@ -9,6 +9,13 @@ config VIDEO_EXYNOS_PABLO_ISP
 	help
 	  This is a v4l2 driver for exynos FIMC-IS device.
 
+# 5.10 renamed DMA_BUF_CONTAINER to DMABUF_CONTAINER, but the vendor camera
+# code is still gated on the old name
+config DMA_BUF_CONTAINER
+	bool
+	depends on DMABUF_CONTAINER
+	default y
+
 config DISABLE_CAMERA_MEM_ATTR
 	bool "Disable memory attr change"
 	depends on VIDEO_EXYNOS_PABLO_ISP
