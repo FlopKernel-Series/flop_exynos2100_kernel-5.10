@@ -637,7 +637,10 @@ int bcm_spi_sync(struct bcm_spi_priv *priv,
 	xfer.len = len;
 	xfer.tx_buf = tx_buf;
 	xfer.rx_buf = rx_buf;
-	xfer.bits_per_word = bits_per_word;
+	/*
+	 * The word size stays at the device default. Callers pass byte counts
+	 * (3, 8, 15) here, which the SPI core would reject as word sizes.
+	 */
 
 	/* Sync */
 	pk_log(priv, "w", (unsigned char *)xfer.tx_buf, len);
@@ -1115,41 +1118,6 @@ static irqreturn_t bcm_irq_handler(int irq, void *pdata)
 	return IRQ_HANDLED;
 }
 
-static int gps_initialize_pinctrl(struct bcm_spi_priv *data)
-{
-	int ret = 0;
-	struct device *dev = &data->spi->dev;
-
-	/* Get pinctrl if target uses pinctrl */
-	data->ts_pinctrl = devm_pinctrl_get(dev);
-	if (IS_ERR_OR_NULL(data->ts_pinctrl)) {
-		dev_err(&data->spi->dev, "Target does not use pinctrl\n");
-		ret = PTR_ERR(data->ts_pinctrl);
-		data->ts_pinctrl = NULL;
-		return ret;
-	}
-
-	data->gpio_state_active
-		= pinctrl_lookup_state(data->ts_pinctrl, "gps_active");
-	if (IS_ERR_OR_NULL(data->gpio_state_active)) {
-		dev_err(&data->spi->dev, "Can not get ts default pinstate\n");
-		ret = PTR_ERR(data->gpio_state_active);
-		data->ts_pinctrl = NULL;
-		return ret;
-	}
-
-	data->gpio_state_suspend
-		= pinctrl_lookup_state(data->ts_pinctrl, "gps_suspend");
-	if (IS_ERR_OR_NULL(data->gpio_state_suspend)) {
-		dev_err(&data->spi->dev, "Can not get ts sleep pinstate\n");
-		ret = PTR_ERR(data->gpio_state_suspend);
-		data->ts_pinctrl = NULL;
-		return ret;
-	}
-
-	return ret;
-}
-
 static int gps_pinctrl_select(struct bcm_spi_priv *data, bool on)
 {
 	int ret = 0;
@@ -1286,7 +1254,6 @@ static int bcm_spi_probe(struct spi_device *spi)
 	struct device *gps_dev, *gps_pwr_en_dev;
 	struct bcm_spi_priv *priv;
 	int ret;
-	int error = 0;
 
 	/* Check GPIO# */
 #ifndef CONFIG_OF
@@ -1420,7 +1387,11 @@ static int bcm_spi_probe(struct spi_device *spi)
 	}
 
 	/* Init - pinctrl */
-	error = gps_initialize_pinctrl(priv);
+	/*
+	 * The pinmux comes from the device's "default" pinctrl state, which the
+	 * driver core applies at probe. This driver used to look for states the
+	 * board does not provide, which made it bail out and never set them up.
+	 */
 
 	/* Register misc device */
 	priv->misc.minor = MISC_DYNAMIC_MINOR;
@@ -1498,6 +1469,7 @@ int request_firmware_update(const char *path, const struct firmware **fw_entry) 
 		ret = spu_firmware_signature_verify("SENSORHUB", (*fw_entry)->data, (*fw_entry)->size);
 		if (ret < 0) {
 			pr_err("SPU signature verify error(%d)", ret);
+			release_firmware(*fw_entry);
 			*fw_entry = NULL;
 		}
 	}
