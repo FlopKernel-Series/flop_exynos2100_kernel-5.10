@@ -2222,6 +2222,17 @@
 			#size-cells = <0x01>;
 			model = "Samsung R9S board based on EXYNOS2100";
 
+			firmware {
+				android {
+					compatible = "android,firmware";
+
+					vbmeta {
+						compatible = "android,vbmeta";
+						parts = "vbmeta,boot,vendor_boot,system,vendor,product,odm,prism,optics,vbmeta_system,recovery,dtbo,keystorage,harx";
+					};
+				};
+			};
+
 			exynos_pm_dvs {
 				compatible = "samsung,exynos-pm-dvs";
 
@@ -5278,6 +5289,7 @@
 				compatible = "samsung,sec_debug";
 				status = "okay";
 				memory-region = <&sec_debug_next>, <&ram_base>;
+				bdev_path = "/dev/block/by-name/debug";
 			};
 		};
 	};
