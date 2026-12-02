@@ -4,9 +4,7 @@
 #include <linux/io.h>
 #include <linux/debugfs.h>
 
-#ifdef CONFIG_SEC_DEBUG
 #include <linux/sec_debug.h>
-#endif
 
 #define ASV_TABLE_BASE	(0x10009000)
 #define ID_TABLE_BASE	(0x10000000)
