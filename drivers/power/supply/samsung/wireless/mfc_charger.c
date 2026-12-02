@@ -2384,7 +2384,7 @@ static void mfc_wpc_rx_power_work(struct work_struct *work)
 {
 	struct mfc_charger_data *charger =
 		container_of(work, struct mfc_charger_data, wpc_rx_power_work.work);
-	union power_supply_propval value;
+	union power_supply_propval value = {0,};
 
 	pr_info("%s: rx power = %d, This W/A is only for Factory\n", __func__, charger->max_power_by_txid);
 
@@ -2937,7 +2937,7 @@ static int mfc_chg_get_property(struct power_supply *psy,
 {
 	struct mfc_charger_data *charger = power_supply_get_drvdata(psy);
 	enum power_supply_ext_property ext_psp = (enum power_supply_ext_property) psp;
-//	union power_supply_propval value;
+//	union power_supply_propval value = {0,};
 
 	switch ((int)psp) {
 	case POWER_SUPPLY_PROP_STATUS:
@@ -3280,7 +3280,7 @@ static void mfc_wpc_i2c_error_work(struct work_struct *work)
 
 	if (charger->wc_w_state &&
 		gpio_get_value(charger->pdata->wpc_det)) {
-		union power_supply_propval value;
+		union power_supply_propval value = {0,};
 
 		psy_do_property("battery", set,
 			POWER_SUPPLY_EXT_PROP_WC_CONTROL, value);
@@ -3338,7 +3338,7 @@ static void mfc_wpc_rx_type_det_work(struct work_struct *work)
 	u8 reg_data;
 	u8 data[2] = {0,};
 	int ret = 0, prmc_id = 0;
-	union power_supply_propval value;
+	union power_supply_propval value = {0,};
 
 	if (!charger->wc_tx_enable) {
 		__pm_relax(charger->wpc_rx_det_ws);
@@ -4221,7 +4221,7 @@ static void mfc_wpc_opfq_work(struct work_struct *work)
 
 	u16 op_fq;
 	u8 pad_mode;
-	union power_supply_propval value;
+	union power_supply_propval value = {0,};
 
 	mfc_reg_read(charger->client, MFC_SYS_OP_MODE_REG, &pad_mode);
 	if ((pad_mode == PAD_MODE_WPC_BASIC) ||	(pad_mode == PAD_MODE_WPC_ADV)) {
@@ -4307,7 +4307,7 @@ static void mfc_wpc_det_work(struct work_struct *work)
 	struct mfc_charger_data *charger =
 		container_of(work, struct mfc_charger_data, wpc_det_work.work);
 	int wc_w_state;
-	union power_supply_propval value;
+	union power_supply_propval value = {0,};
 	u8 pad_mode;
 	u8 vrect;
 	int vrect_level, vout_level;
@@ -5259,7 +5259,7 @@ static irqreturn_t mfc_wpc_irq_thread(int irq, void *irq_data)
 	int isr_rerun_cnt = 0;
 	bool end_irq = false;
 	bool clear_irq = true;
-	union power_supply_propval value;
+	union power_supply_propval value = {0,};
 
 	pr_info("%s: start(%d)!\n", __func__, irq);
 

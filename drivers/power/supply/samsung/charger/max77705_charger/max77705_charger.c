@@ -665,7 +665,7 @@ __visible_for_testing void max77705_set_charge_current(struct max77705_charger_d
 __visible_for_testing void max77705_set_wireless_input_current(
 				struct max77705_charger_data *charger, int input_current)
 {
-	union power_supply_propval value;
+	union power_supply_propval value = {0,};
 	unsigned int work_state;
 
 	cancel_delayed_work(&charger->wc_chg_current_work);
@@ -832,7 +832,7 @@ __visible_for_testing int max77705_check_wcin_before_otg_on(struct max77705_char
 
 __visible_for_testing int max77705_set_otg(struct max77705_charger_data *charger, int enable)
 {
-	union power_supply_propval value;
+	union power_supply_propval value = {0,};
 	u8 chg_int_state;
 	int ret = 0;
 
@@ -888,7 +888,7 @@ __visible_for_testing int max77705_set_otg(struct max77705_charger_data *charger
 __visible_for_testing void max77705_check_slow_charging(struct max77705_charger_data *charger,
 					int input_current)
 {
-	union power_supply_propval value;
+	union power_supply_propval value = {0,};
 
 	/* under 400mA considered as slow charging concept for VZW */
 	if (input_current <= SLOW_CHARGING_CURRENT_STANDARD &&
@@ -1961,7 +1961,7 @@ static irqreturn_t max77705_chg_irq_thread(int irq, void *irq_data)
 static irqreturn_t max77705_batp_irq(int irq, void *data)
 {
 	struct max77705_charger_data *charger = data;
-	union power_supply_propval value;
+	union power_supply_propval value = {0,};
 	u8 reg_data;
 
 	pr_info("%s : irq(%d)\n", __func__, irq);
@@ -1982,7 +1982,7 @@ extern void s2mps18_print_adc_val_power(void);
 static irqreturn_t max77705_bat_irq(int irq, void *data)
 {
 	struct max77705_charger_data *charger = data;
-	union power_supply_propval value;
+	union power_supply_propval value = {0,};
 	u8 reg_int_ok, reg_data;
 
 	max77705_read_reg(charger->i2c, MAX77705_CHG_REG_INT_OK, &reg_int_ok);
@@ -2063,7 +2063,7 @@ __visible_for_testing void max77705_aicl_isr_work(struct work_struct *work)
 {
 	struct max77705_charger_data *charger =
 		container_of(work, struct max77705_charger_data, aicl_work.work);
-	union power_supply_propval value;
+	union power_supply_propval value = {0,};
 	bool aicl_mode = false;
 	u8 aicl_state = 0, reg_data;
 	int aicl_current = 0;
@@ -2229,7 +2229,7 @@ __visible_for_testing void max77705_wc_chg_current_work(struct work_struct *work
 static irqreturn_t max77705_sysovlo_irq(int irq, void *data)
 {
 	struct max77705_charger_data *charger = data;
-	union power_supply_propval value;
+	union power_supply_propval value = {0,};
 
 	pr_info("%s\n", __func__);
 	__pm_wakeup_event(charger->sysovlo_ws, jiffies_to_msecs(HZ * 5));
