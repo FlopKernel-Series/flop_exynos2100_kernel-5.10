@@ -455,6 +455,9 @@ struct sec_debug_gen3 {
 	struct secdbg_lv1_member lv1_data[64];
 };
 
+/* descriptor table, kept out of the reserved region */
+extern struct sec_debug_gen3 *secdbg_gen3_desc;
+
 struct sec_debug_base_param {
 	void *sdn_vaddr;
 	bool init_sdn_done;

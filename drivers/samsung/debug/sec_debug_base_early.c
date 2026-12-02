@@ -27,8 +27,9 @@ static struct sec_debug_base_param secdbg_base_param;
 
 static uint64_t get_sdn_lv1(int type)
 {
-	if (type < secdbg_base_va->used_offset)
-		return (uint64_t)secdbg_base_get_ncva(secdbg_base_va->lv1_data[type].addr);
+	if (secdbg_gen3_desc && type < secdbg_gen3_desc->used_offset)
+		return (uint64_t)secdbg_base_get_ncva(
+			secdbg_gen3_desc->lv1_data[type].addr);
 
 	return 0;
 };
@@ -188,6 +189,10 @@ static void secdbg_base_set_essinfo(void)
 	struct secdbg_snapshot_offset *ss_info;
 
 	ss_info = (struct secdbg_snapshot_offset *)get_sdn_lv1(SDN_LV1_SNAPSHOT);
+	if (!ss_info) {
+		pr_crit("%s: SNAPSHOT is not set\n", __func__);
+		return;
+	}
 
 	memset(ss_info, 0, sizeof(struct sec_debug_ess_info));
 
@@ -219,6 +224,10 @@ static void secdbg_base_set_taskinfo(void)
 	struct sec_debug_task *task;
 
 	task = (struct sec_debug_task *)get_sdn_lv1(SDN_LV1_TASK_STRUCT);
+	if (!task) {
+		pr_crit("%s: TASK STRUCT is not set\n", __func__);
+		return;
+	}
 
 	task->stack_size = THREAD_SIZE;
 	task->start_sp = THREAD_START_SP;
@@ -326,32 +335,42 @@ void *secdbg_base_get_kcnst_base(void)
 }
 EXPORT_SYMBOL(secdbg_base_get_kcnst_base);
 
+struct sec_debug_buf *secdbg_base_get_map_entry(int type)
+{
+	void *p = (void *)get_sdn_lv1(SDN_LV1_LOGBUF_MAP);
+
+	if (!p)
+		return NULL;
+
+	/* the legacy map has no per-entry name or storage tags */
+	if (secdbg_gen3_desc)
+		return &((struct sec_debug_map *)p)->buf[type];
+
+	return (struct sec_debug_buf *)&((struct secdbg_logbuf_list *)p)->data[type];
+}
+EXPORT_SYMBOL(secdbg_base_get_map_entry);
+
 unsigned long secdbg_base_get_buf_base(int type)
 {
-	struct secdbg_logbuf_list *p;
+	struct sec_debug_buf *e = secdbg_base_get_map_entry(type);
 
-	if (secdbg_base_va) {
-		p = (struct secdbg_logbuf_list *)get_sdn_lv1(SDN_LV1_LOGBUF_MAP);
-		if (p) {
-			pr_crit("%s: return %llx\n", __func__, p->data[type].base);
-			return p->data[type].base;
-		}
+	if (e) {
+		pr_crit("%s: return %llx\n", __func__, (uint64_t)e->base);
+		return e->base;
 	}
 
 	pr_crit("%s: return 0\n", __func__);
+
 	return 0;
 }
 EXPORT_SYMBOL(secdbg_base_get_buf_base);
 
 unsigned long secdbg_base_get_buf_size(int type)
 {
-	struct secdbg_logbuf_list *p;
+	struct sec_debug_buf *e = secdbg_base_get_map_entry(type);
 
-	if (secdbg_base_va) {
-		p = (struct secdbg_logbuf_list *)get_sdn_lv1(SDN_LV1_LOGBUF_MAP);
-		if (p)
-			return p->data[type].size;
-	}
+	if (e)
+		return e->size;
 
 	pr_crit("%s: return 0\n", __func__);
 
@@ -371,6 +390,102 @@ static void secdbg_base_set_version(void)
 	secdbg_base_va->version[1] += SEC_DEBUG_KERNEL_LOWER_VERSION;
 }
 
+/* dropped from the GEN3 header but still present in the bootloader region */
+struct secdbg_legacy_spinlock {
+	member_type_int owner_cpu;
+	member_type_ptr owner;
+	int debug_enabled;
+};
+
+/*
+ * The bootloader writes the region in the pre-GEN3 layout: fixed structs
+ * back to back, with no descriptor table.
+ */
+struct secdbg_legacy_next {
+	unsigned int magic[2];
+	unsigned int version[2];
+
+	struct sec_debug_map map;
+	struct sec_debug_memtab memtab;
+	struct sec_debug_ksyms ksyms;
+	struct sec_debug_kcnst kcnst;
+	struct sec_debug_task task;
+	struct sec_debug_ess_info ss_info;
+	struct secdbg_legacy_spinlock rlock;
+	struct sec_debug_kernel_data kernd;
+
+	struct sec_debug_auto_comment auto_comment;
+	struct sec_debug_shared_buffer extra_info;
+};
+
+static void secdbg_base_lv1_add(struct sec_debug_gen3 *d, int type,
+				const char *name, unsigned long base, size_t size)
+{
+	if (!size || type >= ARRAY_SIZE(d->lv1_data))
+		return;
+
+	strscpy(d->lv1_data[type].name, name, LEN_SECDBG_OFFSET_NAME);
+	d->lv1_data[type].addr = base;
+	d->lv1_data[type].size = size;
+}
+
+static void secdbg_base_lv1_fill_legacy(struct sec_debug_gen3 *d,
+					unsigned long pa)
+{
+	/* the GEN3 header would land on the legacy structs, so keep it apart */
+	secdbg_gen3_desc = kzalloc(sizeof(*secdbg_gen3_desc), GFP_KERNEL);
+	if (!secdbg_gen3_desc) {
+		pr_crit("%s: no memory for the descriptor table\n", __func__);
+		return;
+	}
+
+	/* offsets from the region's physical base; get_sdn_lv1() maps them */
+	d = secdbg_gen3_desc;
+
+	secdbg_base_lv1_add(d, SDN_LV1_LOGBUF_MAP, "map",
+		pa + offsetof(struct secdbg_legacy_next, map),
+		sizeof(struct sec_debug_map));
+
+	secdbg_base_lv1_add(d, SDN_LV1_MEMTAB, "memtab",
+		pa + offsetof(struct secdbg_legacy_next, memtab),
+		sizeof(struct sec_debug_memtab));
+	secdbg_base_lv1_add(d, SDN_LV1_KERNEL_SYMBOL, "ksyms",
+		pa + offsetof(struct secdbg_legacy_next, ksyms),
+		sizeof(struct sec_debug_ksyms));
+	secdbg_base_lv1_add(d, SDN_LV1_KERNEL_CONSTANT, "kcnst",
+		pa + offsetof(struct secdbg_legacy_next, kcnst),
+		sizeof(struct sec_debug_kcnst));
+	secdbg_base_lv1_add(d, SDN_LV1_TASK_STRUCT, "task",
+		pa + offsetof(struct secdbg_legacy_next, task),
+		sizeof(struct sec_debug_task));
+	secdbg_base_lv1_add(d, SDN_LV1_SNAPSHOT, "ss_info",
+		pa + offsetof(struct secdbg_legacy_next, ss_info),
+		sizeof(struct sec_debug_ess_info));
+	secdbg_base_lv1_add(d, SDN_LV1_KERNEL_DATA, "kernd",
+		pa + offsetof(struct secdbg_legacy_next, kernd),
+		sizeof(struct sec_debug_kernel_data));
+	secdbg_base_lv1_add(d, SDN_LV1_AUTO_COMMENT, "auto_comment",
+		pa + offsetof(struct secdbg_legacy_next, auto_comment),
+		sizeof(struct sec_debug_auto_comment));
+	secdbg_base_lv1_add(d, SDN_LV1_EXTRA_INFO, "extra_info",
+		pa + offsetof(struct secdbg_legacy_next, extra_info),
+		sizeof(struct sec_debug_shared_buffer));
+
+	/* highest populated index, so get_sdn_lv1() stops guessing */
+	d->used_offset = SDN_LV1_EXTRA_INFO + 1;
+	d->end_addr = pa + sizeof(struct secdbg_legacy_next);
+}
+
+static bool secdbg_base_is_legacy(struct sec_debug_gen3 *d)
+{
+	pr_info("%s: magic %#x %#x used_offset %u end_addr %#x\n", __func__,
+		d->magic[0], d->magic[1], d->used_offset, d->end_addr);
+
+	/* only a GEN3 bootloader fills the descriptor table itself */
+	return !(d->magic[0] == SEC_DEBUG_GEN3_MAGIC0 &&
+		 d->magic[1] == SEC_DEBUG_GEN3_MAGIC1);
+}
+
 static void secdbg_base_set_magic(void)
 {
 	secdbg_base_va->magic[0] = SEC_DEBUG_GEN3_MAGIC0;
@@ -379,7 +494,12 @@ static void secdbg_base_set_magic(void)
 
 static void secdbg_base_clear_sdn(struct sec_debug_gen3 *d)
 {
-#define clear_sdn_field(__p, __m)	memset((void *)get_sdn_lv1(__m), 0x0, __p->lv1_data[__m].size)
+#define clear_sdn_field(__p, __m) do {					\
+	uint64_t __va = get_sdn_lv1(__m);				\
+	if (__va)							\
+		memset((void *)__va, 0x0,				\
+		       secdbg_gen3_desc->lv1_data[__m].size);		\
+} while (0)
 
 	clear_sdn_field(d, SDN_LV1_MEMTAB);
 	clear_sdn_field(d, SDN_LV1_KERNEL_CONSTANT);
@@ -488,7 +608,24 @@ static int secdbg_base_reserved_memory_setup(struct device *dev)
 			sec_debug_gen3_size = (unsigned int)(rmem->size);
 			sdn_ncva_to_pa_offset = (unsigned long)vaddr - (unsigned long)rmem->base;
 
-			secdbg_base_clear_sdn(secdbg_base_va);
+			if (secdbg_base_is_legacy(secdbg_base_va)) {
+				pr_info("%s: pre-GEN3 region, rebuilding lv1 table\n",
+					__func__);
+				secdbg_base_lv1_fill_legacy(secdbg_base_va,
+					(unsigned long)rmem->base);
+			}
+
+			pr_info("%s: kcnst addr %#llx size %#llx used %u\n", __func__,
+				secdbg_gen3_desc->lv1_data[SDN_LV1_KERNEL_CONSTANT].addr,
+				secdbg_gen3_desc->lv1_data[SDN_LV1_KERNEL_CONSTANT].size,
+				secdbg_gen3_desc->used_offset);
+
+			/*
+			 * Legacy has no header to preserve, and its structs
+			 * are what the bootloader handed over.
+			 */
+			if (!secdbg_gen3_desc)
+				secdbg_base_clear_sdn(secdbg_base_va);
 
 			secdbg_base_set_sdn_ready();
 

@@ -228,6 +228,11 @@ static int init_sdg_bdev(void)
 
 	pr_debug("%s: start\n", __func__);
 
+	if (!bdev_path) {
+		pr_err("%s: no bdev_path\n", __func__);
+		return -ENODEV;
+	}
+
 	bdev = blkdev_get_by_path(bdev_path, mode, NULL);
 	if (IS_ERR(bdev)) {
 		dev_t devt;
