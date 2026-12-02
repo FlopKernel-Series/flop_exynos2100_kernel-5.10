@@ -13,6 +13,7 @@
 #define __SND_SOC_ABOX_DUMP_H
 
 #include <linux/device.h>
+#include <linux/proc_fs.h>
 #include <sound/samsung/abox.h>
 
 /**
