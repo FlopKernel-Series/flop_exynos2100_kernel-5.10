@@ -151,6 +151,21 @@ static ssize_t ufs_sec_man_id_show(struct device *dev,
 }
 static DEVICE_ATTR(man_id, 0444, ufs_sec_man_id_show, NULL);
 
+static ssize_t ufs_sec_transferred_cnt_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct ufs_hba *hba = ufs_vdi.hba;
+	struct exynos_ufs *ufs;
+
+	if (!hba)
+		return -EINVAL;
+
+	ufs = to_exynos_ufs(hba);
+
+	return sprintf(buf, "%llu\n", ufs->transferred_bytes);
+}
+static DEVICE_ATTR(transferred_cnt, 0444, ufs_sec_transferred_cnt_show, NULL);
+
 void ufs_sec_create_sysfs(struct ufs_hba *hba)
 {
 	/* sec specific vendor sysfs nodes */
@@ -172,6 +187,9 @@ void ufs_sec_create_sysfs(struct ufs_hba *hba)
 		if (device_create_file(sec_ufs_cmd_dev,
 					&dev_attr_man_id) < 0)
 			pr_err("Fail to create status sysfs file\n");
+		if (device_create_file(sec_ufs_cmd_dev,
+					&dev_attr_transferred_cnt) < 0)
+			pr_err("Fail to create transferred_cnt sysfs file\n");
 		if (device_create_file(sec_ufs_cmd_dev,
 					&dev_attr_flt) < 0)
 			pr_err("Fail to create flt sysfs file\n");

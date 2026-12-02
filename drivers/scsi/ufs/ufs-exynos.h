@@ -160,6 +160,9 @@ struct exynos_ufs {
 
 	/* auto hibern8 */
 	u32 ah8_ahit;
+
+	/* bytes transferred, exported for the argos net_boost node */
+	u64 transferred_bytes;
 };
 
 static inline struct exynos_ufs *to_exynos_ufs(struct ufs_hba *hba)

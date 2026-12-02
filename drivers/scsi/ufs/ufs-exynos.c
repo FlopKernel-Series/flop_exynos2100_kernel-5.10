@@ -1001,6 +1001,11 @@ static void exynos_ufs_set_nexus_t_xfer_req(struct ufs_hba *hba,
 			ufs_perf_update(ufs->perf, qd, scmd, op);
 		}
 
+		/* cmnd[7] & cmnd[8] is the length of the data, 4KB unit */
+		if (op == UFS_PERF_OP_R || op == UFS_PERF_OP_W)
+			ufs->transferred_bytes +=
+				(u64)((scmd->cmnd[7] << 8) | scmd->cmnd[8]) * 4096;
+
 		/* cmd_logging */
 		exynos_ufs_cmd_log_start(handle, hba, scmd);
 	}
