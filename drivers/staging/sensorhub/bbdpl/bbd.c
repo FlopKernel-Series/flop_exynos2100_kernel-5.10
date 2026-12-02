@@ -394,6 +394,8 @@ static ssize_t bbd_control(
 	if (strstr(buf, ESW_CTRL_READY)) {
 		if (bbd->ssp_cb && bbd->ssp_cb->on_mcu_ready)
 			bbd->ssp_cb->on_mcu_ready(bbd->ssp_priv, true);
+		if (bbd->patch_wake_lock)
+			__pm_relax(bbd->patch_wake_lock);
 	} else if (strstr(buf, ESW_CTRL_NOTREADY)) {
 		struct circ_buf *circ = &bbd->priv[BBD_MINOR_SENSOR].read_buf;
 
@@ -414,6 +416,12 @@ static ssize_t bbd_control(
 	} else if (strstr(buf, BBD_CTRL_DEBUG_ON)) {
 		bbd->db = true;
 #endif
+	} else if (strstr(buf, BBD_CTRL_SSI_PATCH_BEGIN)) {
+		if (bbd->patch_wake_lock)
+			__pm_stay_awake(bbd->patch_wake_lock);
+	} else if (strstr(buf, BBD_CTRL_SSI_PATCH_END)) {
+		if (bbd->patch_wake_lock)
+			__pm_relax(bbd->patch_wake_lock);
 	} else if (strstr(buf, BBD_CTRL_DEBUG_OFF)) {
 		bbd->db = false;
 #if IS_ENABLED(CONFIG_SENSORS_SSP)
@@ -1022,6 +1030,8 @@ struct bbd_device *bbd_init(struct device *dev)
 		goto exit;
 	}
 	bbd_ptr = bbd;
+
+	bbd->patch_wake_lock = wakeup_source_register(NULL, "patch_wake_lock");
 
 	/* Create class which is required for device_create() */
 	bbd->class = class_create(THIS_MODULE, "bbd");
