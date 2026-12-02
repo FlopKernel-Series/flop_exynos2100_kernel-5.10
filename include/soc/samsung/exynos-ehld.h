@@ -36,7 +36,7 @@ extern void ehld_do_action(int cpu, unsigned int lockup_level);
 extern void ehld_prepare_panic(void);
 extern void ehld_event_update_allcpu(void);
 extern int adv_tracer_ehld_init(void *);
-extern int adv_tracer_ehld_set_enable(int en);
+extern int adv_tracer_ehld_set_enable(int en, bool log);
 extern int adv_tracer_ehld_set_init_val(u32 interval,
 					u32 count,
 					u32 cpu_mask);
@@ -46,12 +46,13 @@ extern int adv_tracer_ehld_set_lockup_count(u32 count);
 extern u32 adv_tracer_ehld_get_interval(void);
 extern int adv_tracer_ehld_get_enable(void);
 extern struct ehld_data *ehld_get_ctrl_data(int cpu);
+extern int adv_tracer_ehld_send_cmd(u32, u32, u32, u32, bool);
 #else
 #define ehld_do_action(a,b)		do { } while (0)
 #define ehld_prepare_panic(void)	do { } while (0)
 #define ehld_event_update_allcpu(void)  do { } while (0)
 inline int adv_tracer_ehld_init(void *p) { return -1; }
-inline int adv_tracer_ehld_set_enable(int en) {	return -1; }
+inline int adv_tracer_ehld_set_enable(int en, bool log) { return -1; }
 inline int adv_tracer_ehld_set_init_val(u32 interval,
 					u32 count,
 					u32 cpu_mask) {	return -1; }
@@ -61,6 +62,7 @@ inline int adv_tracer_ehld_set_lockup_count(u32 count) { return -1; }
 inline u32 adv_tracer_ehld_get_interval(void) { return -1; }
 inline int adv_tracer_ehld_get_enable(void) { return -1; }
 inline struct ehld_data *ehld_get_ctrl_data(int cpu) { return NULL; }
+inline int adv_tracer_ehld_send_cmd(u32, u32, u32, u32, bool) { return 0; }
 #endif
 
 #endif

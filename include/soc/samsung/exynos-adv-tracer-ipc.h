@@ -6,7 +6,6 @@
 struct adv_tracer_info {
 	unsigned int plugin_num;
 	struct device *dev;
-	unsigned int enter_wfi;
 };
 
 struct adv_tracer_ipc_cmd_raw {
@@ -59,7 +58,7 @@ struct adv_tracer_ipc_main {
 	void __iomem *shared_buffer;
 	bool w_mode;
 	unsigned int mailbox_status;
-	bool recovery;
+	unsigned int exception_cnt;
 };
 
 struct adv_tracer_plugin {
@@ -79,6 +78,7 @@ enum ipc_frmk_cmd {
 	EAT_IPC_CMD_EXCEPTION_DBGC,
 	EAT_IPC_CMD_FRM_LOAD_BINARY = 0x10ad,
 	EAT_IPC_CMD_ARRAYDUMP = 0x8080,
+	EAT_IPC_CMD_RAMHOLD_CTRL = 0x9876,
 };
 
 enum ipc_frmk_cmd_id {
@@ -109,7 +109,7 @@ enum ipc_frmk_cmd_id {
 #define DBGC_INTMR				INTMR1
 #define DBGC_INTSR				INTSR1
 #define DBGC_INTMSR				INTMSR1
-#define SR(n)					(0x100 + (n << 2))
+#define SR(n)					(0x100 + (n * 4))
 #define INTR_FLAG_OFFSET                        16
 #define FRAMEWORK_NAME				"FRM"
 
@@ -121,26 +121,20 @@ int adv_tracer_ipc_send_data(unsigned int id, struct adv_tracer_ipc_cmd *cmd);
 int adv_tracer_ipc_send_data_polling(unsigned int id,
 			struct adv_tracer_ipc_cmd *cmd);
 int adv_tracer_ipc_send_data_polling_timeout(unsigned int id,
-			struct adv_tracer_ipc_cmd *cmd, 
+			struct adv_tracer_ipc_cmd *cmd,
 			unsigned long timeout_ns);
 int adv_tracer_ipc_send_data_async(unsigned int id,
 			struct adv_tracer_ipc_cmd *cmd);
 void adv_tracer_ipc_release_channel_by_name(const char *name);
+int adv_tracer_ipc_ramhold_ctrl(bool en, bool clear);
 #else
-static inline int adv_tracer_ipc_request_channel(struct device_node *np,
-			ipc_callback handler, unsigned int *id,
-			unsigned int *len) { return 0; }
-static inline int adv_tracer_ipc_release_channel(
-			unsigned int channel_id) { return 0; }
-static inline int adv_tracer_ipc_send_data(unsigned int id,
-			struct adv_tracer_ipc_cmd *cmd) { return 0; }
-static int adv_tracer_ipc_send_data_polling(unsigned int id,
-			struct adv_tracer_ipc_cmd *cmd) { return 0; }
-static __maybe_unused int adv_tracer_ipc_send_data_polling_timeout(unsigned int id,
-			struct adv_tracer_ipc_cmd *cmd,
-			unsigned long timeout_ns) { return 0; }
-static __maybe_unused int adv_tracer_ipc_send_data_async(unsigned int id,
-			struct adv_tracer_ipc_cmd *cmd) { return 0; }
+#define adv_tracer_ipc_request_channel(a, b, c, d)		(-1)
+#define adv_tracer_ipc_release_channel(a)			(-1)
+#define adv_tracer_ipc_send_data(a, b)				(-1)
+#define adv_tracer_ipc_send_data_polling(a, b)			(-1)
+#define adv_tracer_ipc_send_data_polling_timeout(a, b, c)	(-1)
+#define adv_tracer_ipc_send_data_async(a, b)			(-1)
 #define adv_tracer_ipc_release_channel_by_name(a)	do { } while (0)
+#define adv_tracer_ipc_ramhold_ctrl(a, b)		(0)
 #endif
 #endif
