@@ -41,6 +41,7 @@
 #include <linux/string.h>
 #include <linux/platform_device.h>
 #include <linux/init.h>
+#include <linux/proc_fs.h>
 #include <linux/kernel.h>
 #include <linux/debugfs.h>
 #include <linux/seq_file.h>
@@ -1238,7 +1239,6 @@ static ssize_t exynos_pm_qos_power_write(struct file *filp, const char __user *b
 	return count;
 }
 
-#if IS_ENABLED(CONFIG_SEC_PM_LOG)
 static int exynos_pm_qos_proc_open(struct inode *inode, struct file *file)
 {
 	return single_open(file, exynos_pm_qos_debug_show, PDE_DATA(inode));
@@ -1275,7 +1275,6 @@ void exynos_pm_qos_procfs_init(struct proc_dir_entry *parent)
 	}
 }
 EXPORT_SYMBOL_GPL(exynos_pm_qos_procfs_init);
-#endif /* CONFIG_SEC_PM_LOG */
 
 static int exynos_pm_qos_power_init(void)
 {
