@@ -65,7 +65,7 @@ void exynos_reboot_register_pmic_ops(void *main_wa, void *sub_wa, void *seq_wa, 
 }
 EXPORT_SYMBOL(exynos_reboot_register_pmic_ops);
 
-static void exynos_reboot_print_socinfo(void)
+void exynos_reboot_print_socinfo(void)
 {
 	u32 soc_id, revision;
 
@@ -74,6 +74,7 @@ static void exynos_reboot_print_socinfo(void)
 	revision = exynos_soc_info.revision;
 	pr_info("Exynos Reboot: SOC ID %X. Revision: %x\n", soc_id, revision);
 }
+EXPORT_SYMBOL(exynos_reboot_print_socinfo);
 
 int exynos_reboot_pwrkey_status(void)
 {
