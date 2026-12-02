@@ -15,11 +15,14 @@
 #include <linux/cpuhotplug.h>
 #include <linux/cpu_pm.h>
 #include <linux/cpuidle.h>
-#include <linux/module.h>
 #include <linux/of_device.h>
+#include <linux/module.h>
 #include <linux/platform_device.h>
 
+#include <linux/ems.h>
+
 #include <trace/hooks/cpuidle.h>
+#include <trace/events/ipi.h>
 
 #include <soc/samsung/exynos-cpupm.h>
 #include <soc/samsung/cal-if.h>
@@ -73,10 +76,19 @@ struct cpupm_stats {
 	ktime_t entry_time;
 };
 
+struct wakeup_checklist_item {
+	int status_offset;
+	int active_mask;
+
+	struct list_head node;
+};
+
 struct wakeup_mask {
 	int mask_reg_offset;
 	int stat_reg_offset;
 	int mask;
+
+	struct list_head checklist;
 };
 
 /* wakeup mask configuration for system idle */
@@ -86,7 +98,8 @@ struct wakeup_mask_config {
 
 	int num_eint_wakeup_mask;
 	int *eint_wakeup_mask_reg_offset;
-} *wm_config;
+};
+static struct wakeup_mask_config *wm_config;
 
 /*
  * Power modes
@@ -138,6 +151,11 @@ struct power_mode {
 	/* CPUPM statistics */
 	struct cpupm_stats	stat;
 	struct cpupm_stats	stat_snapshot;
+
+	/* mode deferred */
+	bool		deferred;
+
+	int			debug_state;
 };
 
 static LIST_HEAD(mode_list);
@@ -155,35 +173,72 @@ struct exynos_cpupm {
 	struct cpupm_stats	stat[CPUIDLE_STATE_MAX];
 	struct cpupm_stats	stat_snapshot[CPUIDLE_STATE_MAX];
 	int			entered_state;
+	ktime_t			entered_time;
 
 	/* array to manage the power mode that contains the cpu */
 	struct power_mode *	modes[POWERMODE_TYPE_END];
+
+	/* hotplug flag */
+	bool			hotplug;
 };
 
 static struct exynos_cpupm __percpu *cpupm;
-static bool __percpu *hotplug_ing;
 static int cpuidle_state_max;
-static int system_suspended;
 
-#define NSCODE_BASE		(0xBFFFF000)
-#define CPU_STATE_BASE_OFFSET	(0x2C)
-#define CPU_STATE_OFFSET(i)	(CPU_STATE_BASE_OFFSET + (i * 0x4))
-
-#define CPU_NET_BASE_OFFSET	(0x500)
-#define CPU_NET_OFFSET(i)	(CPU_NET_BASE_OFFSET + (i * 0x8))
-
-#define CPU_PIPI_BASE_OFFSET	(0x540)
-#define CPU_PIPI_OFFSET(i)	(CPU_PIPI_BASE_OFFSET + (i * 0x4))
-
-#define CPU_STATE_SPARE_OFFSET	(0x54)
-#define CANCEL_FLAG		(1 << 5)
-
-#define BACKUP_CPU_STATE_BASE	(0xBFFFF400)
-
-static void __iomem *nscode_base;
-static void __iomem *backup_cpu_state_base;
+static unsigned int cpu_state_spare_addr;
+static struct delayed_work deferred_work;
 
 static void do_nothing(void *unused) { }
+
+/******************************************************************************
+ *                                  CPUPM Debug                               *
+ ******************************************************************************/
+#define DEBUG_INFO_BUF_SIZE 1000
+struct cpupm_debug_info {
+	int cpu;
+	u64 time;
+	int event;
+};
+
+static struct cpupm_debug_info *cpupm_debug_info;
+static int cpupm_debug_info_index;
+
+static void cpupm_debug(int cpu, int state, int mode_type, int action)
+{
+	int i, event = -1;
+
+	if (unlikely(!cpupm_debug_info))
+		return;
+
+	cpupm_debug_info_index++;
+	if (cpupm_debug_info_index >= DEBUG_INFO_BUF_SIZE)
+		cpupm_debug_info_index = 0;
+
+	i = cpupm_debug_info_index;
+
+	cpupm_debug_info[i].cpu = cpu;
+	cpupm_debug_info[i].time = cpu_clock(cpu);
+
+	if (state > 0) {
+		event = action ? C2_ENTER : C2_EXIT;
+		goto out;
+	}
+
+	switch (mode_type) {
+	case POWERMODE_TYPE_CLUSTER:
+		event = action ? CPD_ENTER : CPD_EXIT;
+		break;
+	case POWERMODE_TYPE_DSU:
+		event = action ? DSUPD_ENTER : DSUPD_EXIT;
+		break;
+	case POWERMODE_TYPE_SYSTEM:
+		event = action ? SICD_ENTER : SICD_EXIT;
+		break;
+	}
+
+out:
+	cpupm_debug_info[i].event = event;
+}
 
 /******************************************************************************
  *                                    Notifier                                *
@@ -378,51 +433,15 @@ EXPORT_SYMBOL_GPL(exynos_get_idle_ip_index);
 /******************************************************************************
  *                               CPUPM profiler                               *
  ******************************************************************************/
-static void cpuidle_profile_begin(struct cpupm_stats *stat)
-{
-	stat->entry_time = ktime_get();
-	stat->entry_count++;
-}
-
-static void cpuidle_profile_end(struct cpupm_stats *stat, int cancel)
-{
-	if (!stat->entry_time)
-		return;
-
-	if (cancel < 0) {
-		stat->cancel_count++;
-		return;
-	}
-
-	stat->residency_time +=
-		ktime_to_us(ktime_sub(ktime_get(), stat->entry_time));
-	stat->entry_time = 0;
-}
-
-static void vendor_hook_cpu_idle_enter(void *data, int *state, struct cpuidle_device *dev)
-{
-	struct exynos_cpupm *pm = per_cpu_ptr(cpupm, dev->cpu);
-
-	pm->entered_state = *state;
-	cpuidle_profile_begin(&pm->stat[pm->entered_state]);
-}
-
-static void vendor_hook_cpu_idle_exit(void *data, int state, struct cpuidle_device *dev)
-{
-	struct exynos_cpupm *pm = per_cpu_ptr(cpupm, dev->cpu);
-
-	cpuidle_profile_end(&pm->stat[pm->entered_state], state);
-}
-
 static ktime_t cpupm_init_time;
-
-static void cpupm_profile_begin(struct cpupm_stats *stat)
+static void cpupm_profile_begin(struct cpupm_stats *stat, ktime_t now)
 {
-	stat->entry_time = ktime_get();
+	stat->entry_time = now;
 	stat->entry_count++;
 }
 
-static void cpupm_profile_end(struct cpupm_stats *stat, int cancel)
+static void
+cpupm_profile_end(struct cpupm_stats *stat, int cancel, ktime_t now)
 {
 	if (!stat->entry_time)
 		return;
@@ -433,7 +452,7 @@ static void cpupm_profile_end(struct cpupm_stats *stat, int cancel)
 	}
 
 	stat->residency_time +=
-		ktime_to_us(ktime_sub(ktime_get(), stat->entry_time));
+		ktime_to_us(ktime_sub(now, stat->entry_time));
 	stat->entry_time = 0;
 }
 
@@ -454,52 +473,54 @@ static void cpupm_profile_idle_ip(void)
 static int profiling;
 static ktime_t profile_time;
 
-static ssize_t profile_show(struct device *dev,
-				struct device_attribute *attr,
-				char *buf)
+static ssize_t show_stats(char *buf, bool profile)
 {
 	struct exynos_cpupm *pm;
 	struct power_mode *mode;
+	struct cpupm_stats *stat;
 	struct idle_ip *ip;
 	s64 total;
 	int i, cpu, ret = 0;
 
-	if (profiling)
+	if (profile && profiling)
 		return scnprintf(buf, PAGE_SIZE, "Profile is ongoing\n");
 
 	ret += scnprintf(buf + ret, PAGE_SIZE - ret,
-			 "format : [mode] [entry_count] [cancel_count] [time] [(ratio)]\n\n");
+			"format : [mode] [entry_count] [cancel_count] [time] [(ratio)]\n\n");
 
-	total = ktime_to_us(profile_time);
+	total = profile ? ktime_to_us(profile_time)
+			: ktime_to_us(ktime_sub(ktime_get(), cpupm_init_time));
 
 	for (i = 0; i <= cpuidle_state_max; i++) {
-		ret += snprintf(buf + ret, PAGE_SIZE - ret, "[state%d]\n", i);
+		ret += scnprintf(buf + ret, PAGE_SIZE - ret, "[state%d]\n", i);
 		for_each_possible_cpu(cpu) {
 			pm = per_cpu_ptr(cpupm, cpu);
-			ret += snprintf(buf + ret, PAGE_SIZE - ret,
-					"cpu%d %d %d %lld (%d%%)\n",
-					cpu,
-					pm->stat_snapshot[i].entry_count,
-					pm->stat_snapshot[i].cancel_count,
-					pm->stat_snapshot[i].residency_time,
-					pm->stat_snapshot[i].residency_time * 100 / total);
+			stat = profile ? pm->stat_snapshot : pm->stat;
+			ret += scnprintf(buf + ret, PAGE_SIZE - ret,
+					 "cpu%d %d %d %lld (%d%%)\n",
+					 cpu,
+					 stat[i].entry_count,
+					 stat[i].cancel_count,
+					 stat[i].residency_time,
+					 stat[i].residency_time * 100 / total);
 		}
-		ret += snprintf(buf + ret, PAGE_SIZE - ret, "\n");
+		ret += scnprintf(buf + ret, PAGE_SIZE - ret, "\n");
 	}
 
 	list_for_each_entry(mode, &mode_list, list) {
+		stat = profile ? &mode->stat_snapshot : &mode->stat;
 		ret += scnprintf(buf + ret, PAGE_SIZE - ret,
-				 "%s %d %d %lld (%d%%)\n",
+				 "%-7s %d %d %lld (%d%%)\n",
 				 mode->name,
-				 mode->stat_snapshot.entry_count,
-				 mode->stat_snapshot.cancel_count,
-				 mode->stat_snapshot.residency_time,
-				 mode->stat_snapshot.residency_time * 100 / total);
+				 stat->entry_count,
+				 stat->cancel_count,
+				 stat->residency_time,
+				 stat->residency_time * 100 / total);
 	}
 
 	ret += scnprintf(buf + ret, PAGE_SIZE - ret, "\n");
 	ret += scnprintf(buf + ret, PAGE_SIZE - ret,
-			"IDLE-IP statistics\n\n");
+			"[IDLE-IP statistics]\n");
 	ret += scnprintf(buf + ret, PAGE_SIZE - ret,
 			"(I:IO-CC, E:Extern IP)\n");
 	list_for_each_entry(ip, &ip_list, list)
@@ -507,13 +528,24 @@ static ssize_t profile_show(struct device *dev,
 				 "%s%s %-20s : busy %d/%d\n",
 				 ip->io_cc ? "[I]" : "[-]",
 				 ip->type == EXTERN_IP ? "[E]" : "[-]",
-				 ip->name, ip->busy_count_profile,
-				 idle_ip_check_count_profile);
+				 ip->name,
+				 profile ? ip->busy_count_profile
+					 : ip->busy_count,
+				 profile ? idle_ip_check_count_profile
+					 : idle_ip_check_count);
 	ret += scnprintf(buf + ret, PAGE_SIZE - ret, "\n");
 
 	ret += scnprintf(buf + ret, PAGE_SIZE - ret, "(total %lldus)\n", total);
 
 	return ret;
+
+}
+
+static ssize_t profile_show(struct device *dev,
+				struct device_attribute *attr,
+				char *buf)
+{
+	return show_stats(buf, true);
 }
 
 static ssize_t profile_store(struct device *dev,
@@ -559,9 +591,9 @@ static ssize_t profile_store(struct device *dev,
 	return count;
 
 stop_profile:
-#define delta(a, b)	(a = (b) - a)
+#define delta(a, b)	(a = b - a)
 #define field_delta(field)				\
-	delta(mode->stat_snapshot.field, mode->stat.field)
+	delta(mode->stat_snapshot.field, mode->stat.field);
 #define state_delta(field)				\
 	for (i = 0; i <= cpuidle_state_max; i++)	\
 		delta(pm->stat_snapshot[i].field, pm->stat[i].field)
@@ -597,57 +629,7 @@ static ssize_t time_in_state_show(struct device *dev,
 				struct device_attribute *attr,
 				char *buf)
 {
-	struct exynos_cpupm *pm;
-	struct power_mode *mode;
-	struct idle_ip *ip;
-	s64 total = ktime_to_us(ktime_sub(ktime_get(), cpupm_init_time));
-	int i, cpu, ret = 0;
-
-	ret += scnprintf(buf + ret, PAGE_SIZE - ret,
-			"format : [mode] [entry_count] [cancel_count] [time] [(ratio)]\n\n");
-
-	for (i = 0; i <= cpuidle_state_max; i++) {
-		ret += snprintf(buf + ret, PAGE_SIZE - ret, "[state%d]\n", i);
-		for_each_possible_cpu(cpu) {
-			pm = per_cpu_ptr(cpupm, cpu);
-			ret += snprintf(buf + ret, PAGE_SIZE - ret,
-					"cpu%d %d %d %lld (%d%%)\n",
-					cpu,
-					pm->stat[i].entry_count,
-					pm->stat[i].cancel_count,
-					pm->stat[i].residency_time,
-					pm->stat[i].residency_time * 100 / total);
-		}
-		ret += snprintf(buf + ret, PAGE_SIZE - ret, "\n");
-	}
-
-	list_for_each_entry(mode, &mode_list, list) {
-		ret += scnprintf(buf + ret, PAGE_SIZE - ret,
-				 "%-7s %d %d %lld (%d%%)\n",
-				 mode->name,
-				 mode->stat.entry_count,
-				 mode->stat.cancel_count,
-				 mode->stat.residency_time,
-				 mode->stat.residency_time * 100 / total);
-	}
-
-	ret += scnprintf(buf + ret, PAGE_SIZE - ret, "\n");
-	ret += scnprintf(buf + ret, PAGE_SIZE - ret,
-			"[IDLE-IP statistics]\n");
-	ret += scnprintf(buf + ret, PAGE_SIZE - ret,
-			"(I:IO-CC, E:Extern IP)\n");
-	list_for_each_entry(ip, &ip_list, list)
-		ret += scnprintf(buf + ret, PAGE_SIZE - ret,
-				 "%s%s %-20s : busy %d/%d\n",
-				 ip->io_cc ? "[I]" : "[-]",
-				 ip->type == EXTERN_IP ? "[E]" : "[-]",
-				 ip->name, ip->busy_count,
-				 idle_ip_check_count);
-	ret += scnprintf(buf + ret, PAGE_SIZE - ret, "\n");
-
-	ret += scnprintf(buf + ret, PAGE_SIZE - ret, "(total %lldus)\n", total);
-
-	return ret;
+	return show_stats(buf, false);
 }
 
 static DEVICE_ATTR_RO(time_in_state);
@@ -700,30 +682,13 @@ static void __disable_power_mode(struct power_mode *mode)
 		awake_cpus(&mode->siblings);
 }
 
-void disable_power_mode(int cpu, int type)
-{
-	struct exynos_cpupm *pm;
-	struct power_mode *mode;
-
-	if (!valid_powermode(type))
-		return;
-
-	pm = per_cpu_ptr(cpupm, cpu);
-	mode = pm->modes[type];
-	if (mode == NULL)
-		return;
-
-	__disable_power_mode(mode);
-}
-EXPORT_SYMBOL_GPL(disable_power_mode);
-
 static void __enable_power_mode(struct power_mode *mode)
 {
 	atomic_dec(&mode->disable);
 	awake_cpus(&mode->siblings);
 }
 
-void enable_power_mode(int cpu, int type)
+static void control_power_mode(int cpu, int type, bool enable)
 {
 	struct exynos_cpupm *pm;
 	struct power_mode *mode;
@@ -736,19 +701,35 @@ void enable_power_mode(int cpu, int type)
 	if (mode == NULL)
 		return;
 
-	__enable_power_mode(mode);
+	if (enable)
+		__enable_power_mode(mode);
+	else
+		__disable_power_mode(mode);
+}
+
+void disable_power_mode(int cpu, int type)
+{
+	control_power_mode(cpu, type, false);
+}
+EXPORT_SYMBOL_GPL(disable_power_mode);
+
+void enable_power_mode(int cpu, int type)
+{
+	control_power_mode(cpu, type, true);
 }
 EXPORT_SYMBOL_GPL(enable_power_mode);
 
+static ktime_t __percpu *cpu_next_event;
 static s64 get_sleep_length(int cpu, ktime_t now)
 {
-	ktime_t next_event = readq_relaxed(nscode_base + CPU_NET_OFFSET(cpu));
+	ktime_t next_event = *per_cpu_ptr(cpu_next_event, cpu);
 	return ktime_to_us(ktime_sub(next_event, now));
 }
 
-static bool pending_ipi(int cpu)
+static int __percpu *cpu_ipi_pending;
+static inline int ipi_pending(int cpu)
 {
-	return readl_relaxed(nscode_base + CPU_PIPI_OFFSET(cpu));
+	return *per_cpu_ptr(cpu_ipi_pending, cpu);
 }
 
 static int cpus_busy(int target_residency, const struct cpumask *cpus)
@@ -770,7 +751,7 @@ static int cpus_busy(int target_residency, const struct cpumask *cpus)
 		if (get_sleep_length(cpu, now) < target_residency)
 			return -EBUSY;
 
-		if (pending_ipi(cpu))
+		if (ipi_pending(cpu))
 			return -EBUSY;
 	}
 
@@ -859,10 +840,25 @@ static bool entry_allow(int cpu, struct power_mode *mode)
 	return true;
 }
 
+static void update_wakeup_mask(int *wakeup_mask, int idx)
+{
+	int on;
+	struct list_head *checklist = &wm_config->wakeup_masks[idx].checklist;
+	struct wakeup_checklist_item *item;
+
+	list_for_each_entry(item, checklist, node) {
+		exynos_pmu_read(item->status_offset, &on);
+
+		if (on)
+			*wakeup_mask |= item->active_mask;
+	}
+}
+
 extern u32 exynos_eint_wake_mask_array[3];
 static void set_wakeup_mask(void)
 {
 	int i;
+	int wakeup_mask;
 
 	if (!wm_config) {
 		WARN_ONCE(1, "no wakeup mask information\n");
@@ -870,9 +866,13 @@ static void set_wakeup_mask(void)
 	}
 
 	for (i = 0; i < wm_config->num_wakeup_mask; i++) {
+		wakeup_mask = wm_config->wakeup_masks[i].mask;
+
+		update_wakeup_mask(&wakeup_mask, i);
+
 		exynos_pmu_write(wm_config->wakeup_masks[i].stat_reg_offset, 0);
 		exynos_pmu_write(wm_config->wakeup_masks[i].mask_reg_offset,
-				 wm_config->wakeup_masks[i].mask);
+				 wakeup_mask);
 	}
 
 	for (i = 0; i < wm_config->num_eint_wakeup_mask; i++)
@@ -882,12 +882,17 @@ static void set_wakeup_mask(void)
 
 static void cluster_disable(struct power_mode *mode)
 {
+	mode->debug_state = 1;
 	cal_cluster_disable(mode->cal_id);
+	mode->debug_state = 2;
+
 }
 
 static void cluster_enable(struct power_mode *mode)
 {
+	mode->debug_state = 3;
 	cal_cluster_enable(mode->cal_id);
+	mode->debug_state = 4;
 }
 
 static bool system_disabled;
@@ -909,8 +914,8 @@ static int system_disable(struct power_mode *mode)
 			return -EBUSY;
 	}
 
-	cal_pm_enter(mode->cal_id);
 	set_wakeup_mask();
+	cal_pm_enter(mode->cal_id);
 	system_disabled = 1;
 
 	return 0;
@@ -934,7 +939,7 @@ static void system_enable(struct power_mode *mode, int cancel)
 	system_disabled = 0;
 }
 
-static void enter_power_mode(int cpu, struct power_mode *mode)
+static void enter_power_mode(int cpu, struct power_mode *mode, ktime_t now)
 {
 	switch (mode->type) {
 	case POWERMODE_TYPE_CLUSTER:
@@ -947,22 +952,25 @@ static void enter_power_mode(int cpu, struct power_mode *mode)
 		break;
 	}
 
-	dbg_snapshot_cpuidle_mod(mode->name, 0, 0, DSS_FLAG_IN);
+	cpupm_debug(cpu, -1, mode->type, 1);
+	dbg_snapshot_cpuidle(mode->name, 0, 0, DSS_FLAG_IN);
 	set_state_idle(mode);
 
-	cpupm_profile_begin(&mode->stat);
+	cpupm_profile_begin(&mode->stat, now);
 }
 
-static void exit_power_mode(int cpu, struct power_mode *mode, int cancel)
+static void
+exit_power_mode(int cpu, struct power_mode *mode, int cancel, ktime_t now)
 {
-	cpupm_profile_end(&mode->stat, cancel);
+	cpupm_profile_end(&mode->stat, cancel, now);
 
 	/*
 	 * Configure settings to exit power mode. This is executed by the
 	 * first cpu exiting from power mode.
 	 */
 	set_state_busy(mode);
-	dbg_snapshot_cpuidle_mod(mode->name, 0, 0, DSS_FLAG_OUT);
+	dbg_snapshot_cpuidle(mode->name, 0, 0, DSS_FLAG_OUT);
+	cpupm_debug(cpu, -1, mode->type, 0);
 
 	switch (mode->type) {
 	case POWERMODE_TYPE_CLUSTER:
@@ -976,15 +984,17 @@ static void exit_power_mode(int cpu, struct power_mode *mode, int cancel)
 }
 
 /*
- * exynos_cpu_pm_enter() and exynos_cpu_pm_exit() called by cpu_pm_notify
+ * exynos_cpu_pm_enter/exit() are called by android_vh_cpu_idle_enter/exit(), vendorhook
  * to handle platform specific configuration to control cpu power domain.
  */
-static void exynos_cpupm_enter(int cpu)
+static void exynos_cpupm_enter(int cpu, ktime_t now)
 {
 	struct exynos_cpupm *pm;
 	int i;
 
 	spin_lock(&cpupm_lock);
+	cpupm_debug(cpu, 1, -1, 1);
+
 	pm = per_cpu_ptr(cpupm, cpu);
 
 	/* Configure PMUCAL to power down core */
@@ -1001,13 +1011,13 @@ static void exynos_cpupm_enter(int cpu)
 			continue;
 
 		if (entry_allow(cpu, mode))
-			enter_power_mode(cpu, mode);
+			enter_power_mode(cpu, mode, now);
 	}
 
 	spin_unlock(&cpupm_lock);
 }
 
-static void exynos_cpupm_exit(int cpu, int cancel)
+static void exynos_cpupm_exit(int cpu, int cancel, ktime_t now)
 {
 	struct exynos_cpupm *pm;
 	int i;
@@ -1023,7 +1033,7 @@ static void exynos_cpupm_exit(int cpu, int cancel)
 			continue;
 
 		if (check_state_idle(mode))
-			exit_power_mode(cpu, mode, cancel);
+			exit_power_mode(cpu, mode, cancel, now);
 	}
 
 	/* Set cpu state to BUSY */
@@ -1032,48 +1042,152 @@ static void exynos_cpupm_exit(int cpu, int cancel)
 	/* Configure PMUCAL to power up core */
 	cal_cpu_enable(cpu);
 
+	cpupm_debug(cpu, 1, -1, 0);
 	spin_unlock(&cpupm_lock);
+
+	exynos_cpupm_notify(C2_EXIT, cancel);
+}
+/******************************************************************************
+ *			mode deferred control				      *
+ ******************************************************************************/
+#define BOOT_LOCK_TIME_MS	40000
+static void deferred_work_fn(struct work_struct *work)
+{
+	struct power_mode *mode;
+
+	list_for_each_entry(mode, &mode_list, list) {
+		if (mode->deferred) {
+			__enable_power_mode(mode);
+			pr_info("%s: [%s] deferred done", __func__, mode->name);
+		}
+	}
 }
 
-static int exynos_cpu_pm_notify_callback(struct notifier_block *self,
-		unsigned long action, void *v)
+static void deferred_init(void)
 {
-	int cpu = smp_processor_id();
-	int cpu_state;
+	struct power_mode *mode;
 
-	/* ignore CPU_PM event in suspend sequence */
-	if (system_suspended)
-		return NOTIFY_OK;
-
-	switch (action) {
-	case CPU_PM_ENTER:
-		/*
-		 * There are few block condition of C2.
-		 *  - UCC don't allow enter c-state. (notify)
-		 *  - while cpu is hotpluging.
-		 */
-		if (exynos_cpupm_notify(C2_ENTER, 0) ||
-			*per_cpu_ptr(hotplug_ing, cpu))
-			return NOTIFY_BAD;
-
-		exynos_cpupm_enter(cpu);
-		break;
-	case CPU_PM_EXIT:
-		cpu_state = readl_relaxed(nscode_base + CPU_STATE_OFFSET(cpu));
-		exynos_cpupm_exit(cpu, cpu_state & CANCEL_FLAG);
-		break;
+	list_for_each_entry(mode, &mode_list, list) {
+		if (mode->deferred) {
+			__disable_power_mode(mode);
+			pr_info("%s: [%s] deferred start", __func__, mode->name);
+		}
 	}
 
-	return NOTIFY_OK;
+	INIT_DELAYED_WORK(&deferred_work, deferred_work_fn);
+	schedule_delayed_work(&deferred_work, msecs_to_jiffies(BOOT_LOCK_TIME_MS));
+}
+/******************************************************************************
+ *                        idle latency measuring gadget                       *
+ ******************************************************************************/
+struct {
+	struct delayed_work work;
+
+	struct cpumask target;
+	int measurer_cpu;
+
+	int measuring;
+	int count;
+	u64 latency;
+
+	ktime_t t;
+} idle_lmg;
+
+static void idle_latency_work_kick(unsigned long jiffies)
+{
+	schedule_delayed_work_on(idle_lmg.measurer_cpu, &idle_lmg.work, jiffies);
 }
 
-static struct notifier_block exynos_cpu_pm_notifier = {
-	.notifier_call = exynos_cpu_pm_notify_callback,
-};
+static void idle_latency_measure_start(int target_cpu)
+{
+	struct cpumask mask;
+
+	cpumask_copy(&mask, cpu_active_mask);
+	cpumask_clear_cpu(target_cpu, &mask);
+	idle_lmg.measurer_cpu = cpumask_first(&mask);
+
+	/* keep target cpu dle */
+	ecs_request("idle_latency", &mask);
+
+	cpumask_clear(&idle_lmg.target);
+	cpumask_set_cpu(target_cpu, &idle_lmg.target);
+
+	idle_lmg.count = 0;
+	idle_lmg.latency = 0;
+	idle_lmg.measuring = 1;
+
+	idle_latency_work_kick(0);
+}
+
+static void idle_latency_ipi_fn(void *data)
+{
+	/*
+	 * calculating time between sending and receiving IPI
+	 * and accumulated in latency.
+	 */
+	idle_lmg.latency += ktime_to_ns(ktime_sub(ktime_get(), idle_lmg.t));
+}
+
+static void idle_latency_work_fn(struct work_struct *work)
+{
+	/* save current time and send ipi to target cpu */
+	idle_lmg.t = ktime_get();
+	smp_call_function_many(&idle_lmg.target,
+			idle_latency_ipi_fn, NULL, 1);
+
+	/* measuring count = 1000 */
+	if (++idle_lmg.count < 1000) {
+		/* measuring period = 3 jiffies (8~12ms) */
+		idle_latency_work_kick(3);
+		return;
+	}
+
+	ecs_request("idle_latency", cpu_possible_mask);
+	idle_lmg.measuring = 0;
+}
+
+static void idle_latency_init(void)
+{
+	INIT_DELAYED_WORK(&idle_lmg.work, idle_latency_work_fn);
+	ecs_request_register("idle_latency", cpu_possible_mask);
+}
 
 /******************************************************************************
  *                               sysfs interface                              *
  ******************************************************************************/
+static ssize_t idle_wakeup_latency_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	if (cpumask_empty(&idle_lmg.target))
+		return scnprintf(buf, PAGE_SIZE, "no measurement result\n");
+
+	return scnprintf(buf, PAGE_SIZE,
+			"idle latency(cpu%d) : [%4d/1000] total=%lluns avg=%lluns\n",
+			cpumask_any(&idle_lmg.target),
+			idle_lmg.count, idle_lmg.latency,
+			idle_lmg.latency / idle_lmg.count);
+}
+
+static ssize_t idle_wakeup_latency_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	unsigned int cpu;
+
+	if (!sscanf(buf, "%u", &cpu))
+		return -EINVAL;
+
+	if (cpu >= nr_cpu_ids)
+		return -EINVAL;
+
+	if (idle_lmg.measuring)
+		return count;
+
+	idle_latency_measure_start(cpu);
+
+	return count;
+}
+DEVICE_ATTR_RW(idle_wakeup_latency);
+
 static ssize_t debug_net_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
@@ -1081,24 +1195,24 @@ static ssize_t debug_net_show(struct device *dev,
 
 	for_each_online_cpu(cpu)
 		ret += scnprintf(buf + ret, PAGE_SIZE - ret, "[cpu%d] %lld\n",
-				cpu, readq_relaxed(nscode_base + CPU_NET_OFFSET(cpu)));
+				cpu, *per_cpu_ptr(cpu_next_event, cpu));
 
 	return ret;
 }
 DEVICE_ATTR_RO(debug_net);
 
-static ssize_t debug_pipi_show(struct device *dev,
+static ssize_t debug_ipip_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
 	int cpu, ret = 0;
 
 	for_each_online_cpu(cpu)
 		ret += scnprintf(buf + ret, PAGE_SIZE - ret, "[cpu%d] %d\n",
-				cpu, readl_relaxed(nscode_base + CPU_PIPI_OFFSET(cpu)));
+				cpu, *per_cpu_ptr(cpu_ipi_pending, cpu));
 
 	return ret;
 }
-DEVICE_ATTR_RO(debug_pipi);
+DEVICE_ATTR_RO(debug_ipip);
 
 static ssize_t idle_ip_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
@@ -1123,17 +1237,10 @@ DEVICE_ATTR_RO(idle_ip);
 static ssize_t power_mode_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
-	int ret, i;
 	struct power_mode *mode = container_of(attr, struct power_mode, attr);
 
-	ret = scnprintf(buf, PAGE_SIZE, "%s\n",
+	return scnprintf(buf, PAGE_SIZE, "%s\n",
 			 atomic_read(&mode->disable) > 0 ? "disabled" : "enabled");
-
-	for (i = 0; i < 8; i++)
-		ret += scnprintf(buf + ret, PAGE_SIZE, "%X\n",
-			readl_relaxed(backup_cpu_state_base + (i * 0x4)));
-
-	return ret;
 }
 
 static ssize_t power_mode_store(struct device *dev,
@@ -1163,8 +1270,9 @@ static ssize_t power_mode_store(struct device *dev,
 }
 
 static struct attribute *exynos_cpupm_attrs[] = {
+	&dev_attr_idle_wakeup_latency.attr,
 	&dev_attr_debug_net.attr,
-	&dev_attr_debug_pipi.attr,
+	&dev_attr_debug_ipip.attr,
 	&dev_attr_idle_ip.attr,
 	&dev_attr_time_in_state.attr,
 	&dev_attr_profile.attr,
@@ -1186,7 +1294,7 @@ static struct attribute_group exynos_cpupm_group = {
 /******************************************************************************
  *                               CPU HOTPLUG                                  *
  ******************************************************************************/
-static int cpuhp_cpupm_online(unsigned int cpu)
+static void cpuhp_cluster_enable(int cpu)
 {
 	struct exynos_cpupm *pm = per_cpu_ptr(cpupm, cpu);
 	struct power_mode *mode = pm->modes[POWERMODE_TYPE_CLUSTER];
@@ -1195,55 +1303,154 @@ static int cpuhp_cpupm_online(unsigned int cpu)
 		struct cpumask mask;
 
 		cpumask_and(&mask, &mode->siblings, cpu_online_mask);
-
 		if (cpumask_weight(&mask) == 0)
 			cluster_enable(mode);
 	}
+}
 
+static void cpuhp_cluster_disable(int cpu)
+{
+	struct exynos_cpupm *pm = per_cpu_ptr(cpupm, cpu);
+	struct power_mode *mode = pm->modes[POWERMODE_TYPE_CLUSTER];
+
+	if (mode) {
+		struct cpumask mask;
+
+		cpumask_and(&mask, &mode->siblings, cpu_online_mask);
+		if (cpumask_weight(&mask) == 1)
+			cluster_disable(mode);
+	}
+}
+
+static int cpuhp_cpupm_online(unsigned int cpu)
+{
+	cpuhp_cluster_enable(cpu);
 	cal_cpu_enable(cpu);
 
 	/*
 	 * At this point, mark this cpu as finished the hotplug.
 	 * Because the hotplug in sequence is done, this cpu could enter C2.
 	 */
-	*per_cpu_ptr(hotplug_ing, cpu) = false;
+	per_cpu_ptr(cpupm, cpu)->hotplug = false;
 
 	return 0;
 }
 
 static int cpuhp_cpupm_offline(unsigned int cpu)
 {
-	struct exynos_cpupm *pm = per_cpu_ptr(cpupm, cpu);
-	struct power_mode *mode = pm->modes[POWERMODE_TYPE_CLUSTER];
-
 	/*
 	 * At this point, mark this cpu as entering the hotplug.
 	 * In order not to confusing ACPM, the cpu that entering the hotplug
 	 * should not enter C2.
 	 */
-	*per_cpu_ptr(hotplug_ing, cpu) = true;
+	per_cpu_ptr(cpupm, cpu)->hotplug = true;
 
 	cal_cpu_disable(cpu);
-
-	if (mode) {
-		struct cpumask mask;
-
-		cpumask_and(&mask, &mode->siblings, cpu_online_mask);
-
-		if (cpumask_weight(&mask) == 1)
-			cluster_disable(mode);
-	}
+	cpuhp_cluster_disable(cpu);
 
 	return 0;
 }
 
 /******************************************************************************
- *                                Initialization                              *
+ *                                  vendor hook                               *
  ******************************************************************************/
+static void android_vh_cpu_idle_enter(void *data, int *state,
+		struct cpuidle_device *dev)
+{
+	struct exynos_cpupm *pm = per_cpu_ptr(cpupm, dev->cpu);
+	int cpu = smp_processor_id();
+	struct cpuidle_driver *drv = cpuidle_get_cpu_driver(dev);
+	struct cpuidle_state *target_state;
+	ktime_t now = ktime_get();
+
+	if (pm->hotplug) {
+		cpuhp_cluster_enable(cpu);
+		cal_cpu_enable(cpu);
+		*state = 0;
+	}
+
+	/* check whether entering C2 or not */
+	if (*state > 0)
+		if (exynos_cpupm_notify(C2_ENTER, 0))
+			*state = 0;
+
+	pm->entered_state = *state;
+	cpupm_profile_begin(&pm->stat[pm->entered_state], now);
+
+	target_state = &drv->states[pm->entered_state];
+	dbg_snapshot_cpuidle(target_state->desc, 0, 0, DSS_FLAG_IN);
+	pm->entered_time = ns_to_ktime(local_clock());
+
+	/* Only handle requests except C1 */
+	if (pm->entered_state > 0) {
+		*per_cpu_ptr(cpu_next_event, dev->cpu) = dev->next_hrtimer;
+		exynos_cpupm_enter(cpu, now);
+	}
+}
+
+static void android_vh_cpu_idle_exit(void *data, int state,
+		struct cpuidle_device *dev)
+{
+	struct exynos_cpupm *pm = per_cpu_ptr(cpupm, dev->cpu);
+	int cancel = (state < 0);
+	int cpu = smp_processor_id();
+	struct cpuidle_driver *drv = cpuidle_get_cpu_driver(dev);
+	struct cpuidle_state *target_state;
+	ktime_t time_start = pm->entered_time, time_end;
+	int residency;
+	ktime_t now = ktime_get();
+
+	cpupm_profile_end(&pm->stat[pm->entered_state], cancel, now);
+
+	if (pm->hotplug) {
+		cal_cpu_disable(cpu);
+		cpuhp_cluster_disable(cpu);
+	}
+
+	/* Only handle requests except C1 */
+	if (pm->entered_state > 0)
+		exynos_cpupm_exit(cpu, cancel, now);
+
+	target_state = &drv->states[pm->entered_state];
+	time_end = ns_to_ktime(local_clock());
+	residency = (int)ktime_to_us(ktime_sub(time_end, time_start));
+	dbg_snapshot_cpuidle(target_state->desc, 0, residency, cancel ? state : DSS_FLAG_OUT);
+}
+
+static void ipi_raise(void *data, const struct cpumask *target,
+		const char *reason)
+{
+	int cpu;
+
+	for_each_cpu(cpu, target)
+		*per_cpu_ptr(cpu_ipi_pending, cpu) = 1;
+}
+
+static void ipi_entry(void *data, const char *reason)
+{
+}
+
+static void ipi_exit(void *data, const char *reason)
+{
+	*per_cpu_ptr(cpu_ipi_pending, smp_processor_id()) = 0;
+}
+
+ /******************************************************************************
+  *                                Initialization                              *
+  ******************************************************************************/
+static void register_vendor_hooks(void)
+{
+	register_trace_android_vh_cpu_idle_enter(android_vh_cpu_idle_enter, NULL);
+	register_trace_android_vh_cpu_idle_exit(android_vh_cpu_idle_exit, NULL);
+	register_trace_ipi_raise(ipi_raise, NULL);
+	register_trace_ipi_entry(ipi_entry, NULL);
+	register_trace_ipi_exit(ipi_exit, NULL);
+}
+
 static void wakeup_mask_init(struct device_node *cpupm_dn)
 {
 	struct device_node *root_dn, *wm_dn, *dn;
-	int count, i;
+	int count, i, free_wm_count;
 
 	root_dn = of_find_node_by_name(cpupm_dn, "wakeup-mask");
 	if (!root_dn) {
@@ -1275,14 +1482,50 @@ static void wakeup_mask_init(struct device_node *cpupm_dn)
 
 	i = 0;
 	for_each_child_of_node(wm_dn, dn) {
+		struct device_node *checklist_dn;
+		struct wakeup_mask *wm;
+		struct of_phandle_iterator iter;
+		int err;
+
+		/* get pointer of currently-initialized wakeup mask */
+		wm = &wm_config->wakeup_masks[i];
+
 		of_property_read_u32(dn, "mask-reg-offset",
-			&wm_config->wakeup_masks[i].mask_reg_offset);
+				     &wm->mask_reg_offset);
 		of_property_read_u32(dn, "stat-reg-offset",
-			&wm_config->wakeup_masks[i].stat_reg_offset);
+				     &wm->stat_reg_offset);
 		of_property_read_u32(dn, "mask",
-			&wm_config->wakeup_masks[i].mask);
+				     &wm->mask);
+
+		INIT_LIST_HEAD(&wm->checklist);
+
+		checklist_dn = of_get_child_by_name(dn, "checklist");
+		of_for_each_phandle(&iter, err, checklist_dn, "list", NULL, 0) {
+			struct wakeup_checklist_item *item;
+
+			item = kzalloc(sizeof(struct wakeup_checklist_item),
+				       GFP_KERNEL);
+			if (!item) {
+				pr_warn("failed to allocate "
+					"wakeup mask changelist item\n");
+				free_wm_count = i + 1;
+				goto fail_to_alloc_checklist;
+			}
+
+			of_property_read_u32(iter.node, "status-offset",
+					     &item->status_offset);
+			of_property_read_u32(iter.node, "active-mask",
+					     &item->active_mask);
+
+			INIT_LIST_HEAD(&item->node);
+			list_add_tail(&item->node, &wm->checklist);
+		}
+
 		i++;
 	}
+
+	/* store the number of wakeup masks */
+	free_wm_count = i;
 
 	/* initialize eint-wakeup-mask */
 	wm_dn = of_find_node_by_name(root_dn, "eint-wakeup-masks");
@@ -1297,7 +1540,7 @@ static void wakeup_mask_init(struct device_node *cpupm_dn)
 			sizeof(int), GFP_KERNEL);
 	if (!wm_config->eint_wakeup_mask_reg_offset) {
 		pr_warn("failed to allocate eint wakeup masks\n");
-		goto fail;
+		goto fail_to_alloc_eint_wm_reg_offset;
 	}
 
 	i = 0;
@@ -1309,9 +1552,25 @@ static void wakeup_mask_init(struct device_node *cpupm_dn)
 
 	return;
 
+fail_to_alloc_eint_wm_reg_offset:
+	kfree(wm_config->eint_wakeup_mask_reg_offset);
+fail_to_alloc_checklist:
+	for (i = 0; i < free_wm_count; i++) {
+		struct list_head *checklist, *cursor, *temp;
+
+		checklist = &wm_config->wakeup_masks[i].checklist;
+		list_for_each_safe(cursor, temp, checklist) {
+			struct wakeup_checklist_item *item;
+
+			list_del(cursor);
+			item = list_entry(cursor,
+					  struct wakeup_checklist_item,
+					  node);
+			kfree(item);
+		}
+	}
 fail:
 	kfree(wm_config->wakeup_masks);
-	kfree(wm_config->eint_wakeup_mask_reg_offset);
 	kfree(wm_config);
 }
 
@@ -1369,6 +1628,8 @@ static int exynos_cpupm_mode_init(struct platform_device *pdev)
 			else
 				return ret;
 		}
+
+		mode->deferred = of_property_read_bool(dn, "deferred-enabled");
 
 		atomic_set(&mode->disable, 0);
 
@@ -1432,6 +1693,7 @@ static int exynos_cpuidle_state_init(void)
 		if (max > cpuidle_state_max)
 			cpuidle_state_max = max;
 	}
+	pr_info("%s: cpuidle_state_max = %d\n", __func__, cpuidle_state_max);
 
 	return 0;
 }
@@ -1457,14 +1719,14 @@ static int extern_idle_ip_init(struct device_node *dn)
 		struct idle_ip *ip;
 		const char *name;
 
+		of_property_read_string_index(child, "extern-idle-ip", i, &name);
+
 		ip = kzalloc(sizeof(struct idle_ip), GFP_KERNEL);
 		if (!ip) {
 			pr_err("Failed to allocate idle_ip [ip=%s].", name);
 			spin_unlock_irqrestore(&idle_ip_lock, flags);
 			return -ENOMEM;
 		}
-
-		of_property_read_string_index(child, "extern-idle-ip", i, &name);
 
 		new_index = list_last_entry(&ip_list,
 				struct idle_ip, list)->index + 1;
@@ -1481,22 +1743,30 @@ static int extern_idle_ip_init(struct device_node *dn)
 	return 0;
 }
 
-static int exynos_cpupm_suspend_noirq(struct device *dev)
+/*
+ * The power off sequence is executed after CPU_STATE_SPARE is filled.
+ * Before writing to value to CPU_STATE_SPARE, interrupt is asserted to
+ * all CPUs to cancel power off sequence in progress. Because there may
+ * be a CPU that tries to power off without setting PMUCAL handled in
+ * CPU_PM_ENTER event.
+ */
+static int notify_cpupm_init_to_el3(struct platform_device *pdev)
 {
-	system_suspended = 1;
-	return 0;
-}
+	struct device_node *dn = pdev->dev.of_node;
+	int ret = 0;
+	static void __iomem *target_addr;
 
-static int exynos_cpupm_resume_noirq(struct device *dev)
-{
-	system_suspended = 0;
-	return 0;
-}
+	ret = of_property_read_u32(dn, "cpu-state-spare-addr", &cpu_state_spare_addr);
+	if (ret)
+		return ret;
 
-static const struct dev_pm_ops cpupm_pm_ops = {
-	.suspend_noirq = exynos_cpupm_suspend_noirq,
-	.resume_noirq = exynos_cpupm_resume_noirq,
-};
+	target_addr = ioremap(cpu_state_spare_addr, SZ_8);
+	writel_relaxed(0xBABECAFE, target_addr);
+
+	iounmap(target_addr);
+
+	return ret;
+}
 
 static int exynos_cpupm_probe(struct platform_device *pdev)
 {
@@ -1527,8 +1797,10 @@ static int exynos_cpupm_probe(struct platform_device *pdev)
 	for_each_online_cpu(cpu)
 		cal_cpu_enable(cpu);
 
-	hotplug_ing = alloc_percpu(bool);
-	cpuhp_setup_state(CPUHP_BP_PREPARE_DYN,
+	cpu_next_event = alloc_percpu(ktime_t);
+	cpu_ipi_pending = alloc_percpu(int);
+
+	cpuhp_setup_state(CPUHP_AP_ARM_TWD_STARTING,
 			"AP_EXYNOS_CPU_POWER_UP_CONTROL",
 			cpuhp_cpupm_online, NULL);
 
@@ -1538,29 +1810,18 @@ static int exynos_cpupm_probe(struct platform_device *pdev)
 
 	spin_lock_init(&cpupm_lock);
 
-	nscode_base = ioremap(NSCODE_BASE, SZ_4K);
-	backup_cpu_state_base = ioremap(BACKUP_CPU_STATE_BASE, SZ_4K);
+	cpupm_debug_info = kzalloc(sizeof(struct cpupm_debug_info)
+				* DEBUG_INFO_BUF_SIZE, GFP_KERNEL);
 
-	ret = cpu_pm_register_notifier(&exynos_cpu_pm_notifier);
-	if (ret)
-		return ret;
+	register_vendor_hooks();
 
-	ret = register_trace_android_vh_cpu_idle_enter(vendor_hook_cpu_idle_enter, NULL);
-	WARN_ON(ret);
-	ret = register_trace_android_vh_cpu_idle_exit(vendor_hook_cpu_idle_exit, NULL);
-	WARN_ON(ret);
-
-	/*
-	 * The power off sequence is executed after CPU_STATE_SPARE is filled.
-	 * Before writing to value to CPU_STATE_SPARE, interrupt is asserted to
-	 * all CPUs to cancel power off sequence in progress. Because there may
-	 * be a CPU that tries to power off without setting PMUCAL handled in
-	 * CPU_PM_ENTER event.
-	 */
-	smp_call_function_many(cpu_online_mask, do_nothing, NULL, 1);
-	writel_relaxed(0xBABECAFE, nscode_base + CPU_STATE_SPARE_OFFSET);
+	notify_cpupm_init_to_el3(pdev);
 
 	cpupm_init_time = ktime_get();
+
+	idle_latency_init();
+
+	deferred_init();
 
 	exynos_cpupm_muic_notifier_init();
 
@@ -1578,9 +1839,6 @@ static struct platform_driver exynos_cpupm_driver = {
 		.name = "exynos-cpupm",
 		.owner = THIS_MODULE,
 		.of_match_table = of_exynos_cpupm_match,
-#ifdef CONFIG_PM_SLEEP
-		.pm = &cpupm_pm_ops,
-#endif
 	},
 	.probe		= exynos_cpupm_probe,
 };
