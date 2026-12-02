@@ -33,11 +33,34 @@ int __read_mostly factory_mode;
 module_param(factory_mode, int, S_IRUGO);
 EXPORT_SYMBOL(factory_mode);
 
+unsigned int __read_mostly pd_disable;
+EXPORT_SYMBOL(pd_disable);
+module_param(pd_disable, uint, 0444);
+
+unsigned int __read_mostly wireless_ic;
+EXPORT_SYMBOL(wireless_ic);
+module_param(wireless_ic, uint, 0444);
+
+int __read_mostly pmic_info;
+module_param(pmic_info, int, S_IRUGO);
+EXPORT_SYMBOL(pmic_info);
+
+int __read_mostly ccic_info;
+module_param(ccic_info, int, S_IRUGO);
+EXPORT_SYMBOL(ccic_info);
+
+unsigned int __read_mostly charging_mode;
+module_param(charging_mode, uint, 0444);
+EXPORT_SYMBOL(charging_mode);
+
 static int sec_mparam_init(void)
 {
 	pr_err("%s done!!\n", __func__);
-	pr_info("%s: lpcharge=%d, fg_reset=%d, factory_mode=%d\n",
-		__func__, lpcharge, fg_reset, factory_mode);
+	pr_info("%s: lpcharge=%d, fg_reset=%d, factory_mode=%d, pd_disable=0x%x, wireless_ic=0x%08x\n",
+		__func__, lpcharge, fg_reset, factory_mode, pd_disable, wireless_ic);
+	pr_info("%s: pmic_info=%d, ccic_info=%d, charging_mode=%x\n",
+		__func__, pmic_info, ccic_info, charging_mode);
+
 	return 0;
 }
 

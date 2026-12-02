@@ -38,6 +38,12 @@ config SEC_KEY_NOTIFIER
 	help
 	  Samsung Key input event notifier
 
+config SEC_PARAM
+	tristate "Enable Param modification"
+	default n
+	help
+	  Samsung TN Param Feature.
+
 config SEC_BOOTSTAT
 	tristate "Enable TN Bootstat logging"
 	depends on SEC_EXT
