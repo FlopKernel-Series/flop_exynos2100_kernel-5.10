@@ -1136,6 +1136,10 @@ static int dbg_snapshot_probe(struct platform_device *pdev)
 
 	dbg_snapshot_set_enable(true);
 
+	/* The bootloader passes a loglevel that filters out the early boot. */
+	if (console_loglevel < CONSOLE_LOGLEVEL_DEFAULT)
+		console_loglevel = CONSOLE_LOGLEVEL_DEFAULT;
+
 	if (dbg_snapshot_get_item_enable(DSS_ITEM_KERNEL)) {
 		register_console(&dss_console);
 		console_suspend_enabled = false;
