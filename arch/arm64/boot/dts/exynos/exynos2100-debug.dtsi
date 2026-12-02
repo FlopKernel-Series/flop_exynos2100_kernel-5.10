@@ -17,6 +17,7 @@
 	dss: dss {
 		compatible = "samsung,debug-snapshot";
 		panic_to_wdt = <0>;
+		last_kmsg = <1>;
 		freq_names =
 			"LIT", "MID", "BIG",
 			"INT", "MIF", "CAM",
