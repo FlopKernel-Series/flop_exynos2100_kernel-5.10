@@ -17,6 +17,7 @@
 #include <linux/sched/debug.h>
 #include <linux/sched/task.h>
 #include <linux/sched/task_stack.h>
+#include <trace/hooks/fpsimd.h>
 #include <linux/kernel.h>
 #include <linux/lockdep.h>
 #include <linux/mman.h>
@@ -554,6 +555,7 @@ __notrace_funcgraph struct task_struct *__switch_to(struct task_struct *prev,
 {
 	struct task_struct *last;
 
+	trace_android_vh_is_fpsimd_save(prev, next);
 	fpsimd_thread_switch(next);
 	tls_thread_switch(next);
 	hw_breakpoint_thread_switch(next);

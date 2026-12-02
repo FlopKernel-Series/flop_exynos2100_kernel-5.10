@@ -79,3 +79,10 @@ menuconfig DMABUF_SYSFS_STATS
 source "drivers/dma-buf/heaps/Kconfig"
 
 endmenu
+
+config DMABUF_CONTAINER
+	tristate "Dma-buf container support"
+	depends on DMA_SHARED_BUFFER
+	help
+	  dma-buf container is a dma-buf that can contain multiple different
+	  dma-buf objects.
