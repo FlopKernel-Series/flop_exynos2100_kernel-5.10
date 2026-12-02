@@ -846,7 +846,7 @@ static irqreturn_t s2mps23_buck_ocp_irq(int irq, void *data)
 #endif /* CONFIG_SEC_PM_DEBUG */
 
 #if IS_ENABLED(CONFIG_SEC_DEBUG_EXTRA_INFO)
-	secdbg_exin_set_main_ocp(s2mps23_buck_ocp_cnt, s2mps23_buck_oi_cnt);
+	secdbg_exin_set_main_ocp(s2mps23_buck_ocp_cnt, s2mps23_buck_oi_cnt, S2MPS23_BUCK_MAX);
 #endif
 
 #if IS_ENABLED(CONFIG_SEC_PM_BIGDATA_UEVENT)
@@ -881,7 +881,7 @@ static irqreturn_t s2mps23_buck_oi_irq(int irq, void *data)
 #endif /* CONFIG_SEC_PM_DEBUG */
 
 #if IS_ENABLED(CONFIG_SEC_DEBUG_EXTRA_INFO)
-	secdbg_exin_set_main_ocp(s2mps23_buck_ocp_cnt, s2mps23_buck_oi_cnt);
+	secdbg_exin_set_main_ocp(s2mps23_buck_ocp_cnt, s2mps23_buck_oi_cnt, S2MPS23_BUCK_MAX);
 #endif
 
 	return IRQ_HANDLED;
