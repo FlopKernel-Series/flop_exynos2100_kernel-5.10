@@ -20,6 +20,8 @@
 
 #include <linux/smc.h>
 
+struct stui_buf_info g_stui_buf_info;
+
 #ifdef SAMSUNG_TUI_TEST
 static uint64_t g_fb_pa;
 
