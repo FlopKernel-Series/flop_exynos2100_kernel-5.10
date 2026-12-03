@@ -417,13 +417,13 @@ enum {
 #endif
 };
 
-static void show_rddpm(struct dumpinfo *info);
-static void show_rddpm_before_sleep_in(struct dumpinfo *info);
-static void show_rddsm(struct dumpinfo *info);
-static void show_dsi_err(struct dumpinfo *info);
-static void show_self_diag(struct dumpinfo *info);
+static int show_rddpm(struct dumpinfo *info);
+static int show_rddpm_before_sleep_in(struct dumpinfo *info);
+static int show_rddsm(struct dumpinfo *info);
+static int show_dsi_err(struct dumpinfo *info);
+static int show_self_diag(struct dumpinfo *info);
 #ifdef CONFIG_SUPPORT_DDI_CMDLOG
-static void show_cmdlog(struct dumpinfo *info);
+static int show_cmdlog(struct dumpinfo *info);
 #endif
 
 static struct dumpinfo ea8082_dmptbl[] = {

@@ -1171,7 +1171,6 @@ static void *r9_a4_s0_dummy_cmdtbl[] = {
 static struct seqinfo r9_a4_s0_seqtbl[MAX_PANEL_SEQ] = {
 	[PANEL_INIT_SEQ] = SEQINFO_INIT("init-seq", r9_a4_s0_init_cmdtbl),
 	[PANEL_RES_INIT_SEQ] = SEQINFO_INIT("resource-init-seq", r9_a4_s0_res_init_cmdtbl),
-	[PANEL_ID_READ_SEQ] = SEQINFO_INIT("id-read-seq", r9_a4_s0_id_read_cmdtbl),
 	[PANEL_SET_BL_SEQ] = SEQINFO_INIT("set-bl-seq", r9_a4_s0_set_bl_cmdtbl),
 	[PANEL_DISPLAY_ON_SEQ] = SEQINFO_INIT("display-on-seq", r9_a4_s0_display_on_cmdtbl),
 	[PANEL_DISPLAY_OFF_SEQ] = SEQINFO_INIT("display-off-seq", r9_a4_s0_display_off_cmdtbl),
@@ -1224,7 +1223,6 @@ struct common_panel_info s6e3fc3_r9_a4_s0_panel_info = {
 		.gpara = (DDI_SUPPORT_WRITE_GPARA |DDI_SUPPORT_READ_GPARA | DDI_SUPPORT_2BYTE_GPARA | DDI_SUPPORT_POINT_GPARA),
 		.err_fg_recovery = false,
 		.support_vrr = true,
-		.after_panel_reset = false,
 	},
 #if defined(CONFIG_PANEL_DISPLAY_MODE)
 	.common_panel_modes = &s6e3fc3_r9_display_modes,
