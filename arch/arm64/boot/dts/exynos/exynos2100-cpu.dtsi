@@ -214,6 +214,7 @@
 	exynos_cpupm: exynos-cpupm {
 		compatible = "samsung,exynos-cpupm";
 		status = "okay";
+		cpu-state-spare-addr = <0xbffff054>;
 
 		cpd_cl0 {
 			device_type = "cpupm";
