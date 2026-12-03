@@ -282,11 +282,19 @@ extern unsigned int fclamp_apply(struct cpufreq_policy *policy, unsigned int ori
 extern int fclamp_init(void);
 
 /* esg */
+#ifdef CONFIG_CPU_FREQ_GOV_ENERGYSTEP
 extern int esgov_pre_init(struct kobject *ems_kobj);
+#else
+static inline int esgov_pre_init(struct kobject *ems_kobj) { return 0; }
+#endif
 extern int get_gov_next_cap(struct tp_env *env, struct cpumask *cpus, int dst_cpu, bool apply_clamp);
 
 /* ego */
+#ifdef CONFIG_CPU_FREQ_GOV_ENERGYAWARE
 extern int ego_pre_init(struct kobject *ems_kobj);
+#else
+static inline int ego_pre_init(struct kobject *ems_kobj) { return 0; }
+#endif
 
 /* freqboost */
 extern int freqboost_init(void);
