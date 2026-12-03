@@ -1064,20 +1064,25 @@ static int dpp_remap_regs(struct dpp_device *dpp)
 				&dpp->regs.sramc_base_regs, "sramc", REGS_SRAMC))
 		goto err_dpp;
 
-	if (dpp_remap_by_name(dpp, &dpp->regs.votf_base_regs, "votf", REGS_VOTF))
+	if (of_property_match_string(np, "reg-names", "votf") >= 0 &&
+	    dpp_remap_by_name(dpp, &dpp->regs.votf_base_regs, "votf", REGS_VOTF))
 		goto err_sramc;
 
 	if (!of_property_read_u32(np, "dpuf,id", &dpuf_id)) {
 		if (!dpuf_blkdata[dpuf_id]) {
-			struct dpuf_votf *votf;
-
-			votf = devm_kzalloc(dpp->dev, sizeof(*votf), GFP_KERNEL);
-			votf->id = dpuf_id;
 			i = of_property_match_string(np, "reg-names", "votf");
-			res = platform_get_resource(pdev, IORESOURCE_MEM, i);
-			votf->base_addr = (u32)res->start;
-			spin_lock_init(&votf->slock);
-			dpuf_blkdata[dpuf_id] = votf;
+			res = (i >= 0) ? platform_get_resource(pdev, IORESOURCE_MEM, i) : NULL;
+			if (res) {
+				struct dpuf_votf *votf;
+
+				votf = devm_kzalloc(dpp->dev, sizeof(*votf), GFP_KERNEL);
+				if (!votf)
+					goto err_sramc;
+				votf->id = dpuf_id;
+				votf->base_addr = (u32)res->start;
+				spin_lock_init(&votf->slock);
+				dpuf_blkdata[dpuf_id] = votf;
+			}
 		}
 		dpp->votf = dpuf_blkdata[dpuf_id];
 	}
@@ -1088,7 +1093,8 @@ static int dpp_remap_regs(struct dpp_device *dpp)
 		dpp->win_config.votf_base_addr = (u32)res->start;
 	}
 
-	if (dpp_remap_by_name(dpp, &dpp->regs.scl_coef_base_regs, "scl_coef",
+	if (of_property_match_string(np, "reg-names", "scl_coef") >= 0 &&
+	    dpp_remap_by_name(dpp, &dpp->regs.scl_coef_base_regs, "scl_coef",
 				REGS_SCL_COEF))
 		goto err_votf;
 
