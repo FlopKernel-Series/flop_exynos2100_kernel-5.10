@@ -22,11 +22,9 @@
 #else
 #include <linux/ion.h>
 #endif
-#include <decon.h>
+#include <exynos_drm_tui.h>
 
 #define ION_EXYNOS_FLAG_PROTECTED       (1 << 16)
-
-extern int decon_tui_protection(bool tui_en);
 
 static struct dma_buf *g_dma_buf;
 struct dma_buf_attachment *g_attachment;
@@ -46,10 +44,15 @@ static struct device *get_fb_dev_for_tui(void)
 	return fb_dev;
 }
 
+static struct stui_buf_info *stui_get_buf_info(void)
+{
+	return &g_stui_buf_info;
+}
+
 static int fb_protection_for_tui(bool tui_en)
 {
 	struct device *fb_dev;
-	int ret;
+	int ret = 0;
 
 	pr_debug(TUIHW_LOG_TAG " %s : state %d start\n", __func__, tui_en);
 
@@ -57,8 +60,17 @@ static int fb_protection_for_tui(bool tui_en)
 	if (!fb_dev)
 		return -1;
 
-	ret = decon_tui_protection(tui_en);
+	if (tui_en) {
+		ret = exynos_atomic_enter_tui();
+		if (ret)
+			pr_err(TUIHW_LOG_TAG "protect error - %d\n", ret);
+	} else {
+		ret = exynos_atomic_exit_tui();
+		if (ret)
+			pr_err(TUIHW_LOG_TAG "unprotect error - %d\n", ret);
+	}
 
+	exynos_tui_set_stui_funcs(stui_get_buf_info, stui_free_video_space);
 	pr_debug(TUIHW_LOG_TAG " %s : state %d end\n", __func__, tui_en);
 
 	return ret;
@@ -105,7 +117,7 @@ unsigned int find_heapmask(void)
 
 int stui_alloc_video_space(struct tui_hw_buffer *buffer)
 {
-	struct exynos_panel_info *lcd_info = decon_drvdata[0]->lcd_info;
+	struct resolution_info lcd_info;
 	unsigned long framebuf_size;
 	unsigned long workbuf_size;
 	dma_addr_t phys_addr;
@@ -116,10 +128,12 @@ int stui_alloc_video_space(struct tui_hw_buffer *buffer)
 	unsigned int heapmask;
 #endif
 
-	pr_info(TUIHW_LOG_TAG " resolution %d * %d\n", lcd_info->xres, lcd_info->yres);
-	framebuf_size = (lcd_info->xres * lcd_info->yres * (DEFAULT_BPP >> 3));
+	exynos_tui_get_resolution(&lcd_info);
+
+	pr_info(TUIHW_LOG_TAG " resolution %d * %d\n", lcd_info.xres, lcd_info.yres);
+	framebuf_size = (lcd_info.xres * lcd_info.yres * (DEFAULT_BPP >> 3));
 	framebuf_size = STUI_ALIGN_UP(framebuf_size, STUI_ALIGN_4kB_SZ);
-	workbuf_size = (lcd_info->xres * lcd_info->yres * (2 * (DEFAULT_BPP >> 3) + 1));
+	workbuf_size = (lcd_info.xres * lcd_info.yres * (2 * (DEFAULT_BPP >> 3) + 1));
 	workbuf_size = STUI_ALIGN_UP(workbuf_size, STUI_ALIGN_4kB_SZ);
 
 #if IS_ENABLED(CONFIG_DMABUF_SAMSUNG_HEAPS)
@@ -158,12 +172,18 @@ int stui_alloc_video_space(struct tui_hw_buffer *buffer)
 	phys_addr = sg_phys(g_sgt->sgl);
 	phys_addr = STUI_ALIGN_UP(phys_addr, STUI_ALIGN_4kB_SZ);
 
-	buffer->width = lcd_info->xres;
-	buffer->height = lcd_info->yres;
+	buffer->width = lcd_info.xres;
+	buffer->height = lcd_info.yres;
 	buffer->fb_physical = (uint64_t)phys_addr;
 	buffer->wb_physical = (uint64_t)((workbuf_size) ? (phys_addr + framebuf_size) : 0);
 	buffer->fb_size = framebuf_size;
 	buffer->wb_size = workbuf_size;
+	g_stui_buf_info.pa[0] = buffer->fb_physical;
+	g_stui_buf_info.pa[1] = buffer->wb_physical;
+	g_stui_buf_info.pa[2] = 0;
+	g_stui_buf_info.size[0] = buffer->fb_size;
+	g_stui_buf_info.size[1] = buffer->wb_size;
+	g_stui_buf_info.size[2] = 0;
 
 	return 0;
 
@@ -177,10 +197,12 @@ err_alloc:
 
 int stui_get_resolution(struct tui_hw_buffer *buffer)
 {
-	struct exynos_panel_info *lcd_info = decon_drvdata[0]->lcd_info;
+	struct resolution_info lcd_info;
 
-	buffer->width = lcd_info->xres;
-	buffer->height = lcd_info->yres;
+	exynos_tui_get_resolution(&lcd_info);
+
+	buffer->width = lcd_info.xres;
+	buffer->height = lcd_info.yres;
 
 	return 0;
 }

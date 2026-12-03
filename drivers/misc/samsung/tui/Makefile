@@ -2,7 +2,7 @@
 # Makefile for the stui Module
 #
 
-ccflags-y += -I$(srctree)/drivers/gpu/drm/samsung/dpu30
+ccflags-y += -I$(srctree)/drivers/gpu/drm/samsung/dpu
 ccflags-y += -I$(srctree)/drivers/gpu/drm/samsung/panel
 
 ccflags-y += -I$(srctree)/drivers/misc/samsung/tui/
