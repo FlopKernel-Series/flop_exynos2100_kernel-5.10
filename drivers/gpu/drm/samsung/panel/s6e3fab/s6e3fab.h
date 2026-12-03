@@ -1013,25 +1013,25 @@ enum {
 
 };
 
-static void show_rddpm(struct dumpinfo *info);
-static void show_rddpm_before_sleep_in(struct dumpinfo *info);
-static void show_rddsm(struct dumpinfo *info);
-static void show_err(struct dumpinfo *info);
-static void show_err_fg(struct dumpinfo *info);
-static void show_dsi_err(struct dumpinfo *info);
-static void show_self_diag(struct dumpinfo *info);
+static int show_rddpm(struct dumpinfo *info);
+static int show_rddpm_before_sleep_in(struct dumpinfo *info);
+static int show_rddsm(struct dumpinfo *info);
+static int show_err(struct dumpinfo *info);
+static int show_err_fg(struct dumpinfo *info);
+static int show_dsi_err(struct dumpinfo *info);
+static int show_self_diag(struct dumpinfo *info);
 #ifdef CONFIG_SUPPORT_DDI_CMDLOG
-static void show_cmdlog(struct dumpinfo *info);
+static int show_cmdlog(struct dumpinfo *info);
 #endif
 #ifdef CONFIG_SUPPORT_MAFPC
 #define S6E3FAB_MAFPC_ENABLE 		0x11
 #define S6E3FAB_MAFPC_CTRL_CMD_OFFSET 	5
 
-static void show_mafpc_log(struct dumpinfo *info);
-static void show_mafpc_flash_log(struct dumpinfo *info);
-static void show_abc_crc_log(struct dumpinfo *info);
+static int show_mafpc_log(struct dumpinfo *info);
+static int show_mafpc_flash_log(struct dumpinfo *info);
+static int show_abc_crc_log(struct dumpinfo *info);
 #endif
-static void show_self_mask_crc(struct dumpinfo *info);
+static int show_self_mask_crc(struct dumpinfo *info);
 
 static struct dumpinfo s6e3fab_dmptbl[] = {
 	[DUMP_RDDPM] = DUMPINFO_INIT(rddpm, &s6e3fab_restbl[RES_RDDPM], show_rddpm),

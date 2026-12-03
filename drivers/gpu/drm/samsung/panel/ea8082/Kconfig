@@ -1,6 +1,6 @@
 menuconfig EXYNOS_DECON_LCD_EA8082
 	tristate "EA8082 DDI Panel Driver"
-	depends on MCD_PANEL && EXYNOS_MIPI_DSIM
+	depends on MCD_PANEL
 	default n
 	help
 		This enables EA8082 DDI dependent panel drivers of

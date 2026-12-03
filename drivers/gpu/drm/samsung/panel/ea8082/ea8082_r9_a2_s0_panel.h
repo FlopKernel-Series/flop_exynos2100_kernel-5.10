@@ -1123,7 +1123,6 @@ static void *r9_a2_s0_dummy_cmdtbl[] = {
 static struct seqinfo r9_a2_s0_seqtbl[MAX_PANEL_SEQ] = {
 	[PANEL_INIT_SEQ] = SEQINFO_INIT("init-seq", r9_a2_s0_init_cmdtbl),
 	[PANEL_RES_INIT_SEQ] = SEQINFO_INIT("resource-init-seq", r9_a2_s0_res_init_cmdtbl),
-	[PANEL_ID_READ_SEQ] = SEQINFO_INIT("id-read-seq", r9_a2_s0_id_read_cmdtbl),
 	[PANEL_SET_BL_SEQ] = SEQINFO_INIT("set-bl-seq", r9_a2_s0_set_bl_cmdtbl),
 #ifdef CONFIG_SUPPORT_HMD
 	[PANEL_HMD_ON_SEQ] = SEQINFO_INIT("hmd-on-seq", r9_a2_s0_hmd_on_cmdtbl),
@@ -1189,7 +1188,6 @@ struct common_panel_info ea8082_r9_a2_s0_panel_info = {
 				DDI_SUPPORT_READ_GPARA | DDI_SUPPORT_POINT_GPARA),
 		.err_fg_recovery = false,
 		.support_vrr = true,
-		.after_panel_reset = true,
 	},
 	.ddi_ops = {
 #ifdef CONFIG_SUPPORT_DDI_FLASH

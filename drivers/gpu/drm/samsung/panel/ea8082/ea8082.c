@@ -118,7 +118,7 @@ static int generate_brt_step_table(struct brightness_table *brt_tbl)
 	while (i < brt_tbl->sz_brt_to_step) {
 		for (k = 1; k < brt_tbl->sz_brt; k++) {
 			for (j = 1; j <= brt_tbl->step_cnt[k]; j++, i++) {
-				brt_tbl->brt_to_step[i] = interpolation(brt_tbl->brt[k - 1] * disp_pow(10, 2),
+				brt_tbl->brt_to_step[i] = disp_interpolation64(brt_tbl->brt[k - 1] * disp_pow(10, 2),
 					brt_tbl->brt[k] * disp_pow(10, 2), j, brt_tbl->step_cnt[k]);
 				brt_tbl->brt_to_step[i] = disp_pow_round(brt_tbl->brt_to_step[i], 2);
 				brt_tbl->brt_to_step[i] = disp_div64(brt_tbl->brt_to_step[i], disp_pow(10, 2));
@@ -178,7 +178,7 @@ static int getidx_common_maptbl(struct maptbl *tbl)
 	return 0;
 }
 
-#ifdef CONFIG_EXYNOS_DOZE
+#ifdef CONFIG_MCD_PANEL_LPM
 #ifdef CONFIG_SUPPORT_AOD_BL
 static int init_aod_dimming_table(struct maptbl *tbl)
 {
@@ -258,8 +258,8 @@ static int getidx_acl_opr_table(struct maptbl *tbl)
 
 	layer = is_hbm_brightness(panel_bl, panel_bl->props.brightness) ? PANEL_HBM_ON : PANEL_HBM_OFF;
 	row = panel_bl_get_acl_opr(panel_bl);
-	if (tbl->nrow <= row) {
-		panel_err("invalid acl opr range %d %d\n", tbl->nrow, row);
+	if (maptbl_get_countof_row(tbl) <= row) {
+		panel_err("invalid acl opr range %d %d\n", maptbl_get_countof_row(tbl), row);
 		row = 0;
 	}
 	return maptbl_index(tbl, layer, row, 0);
@@ -308,7 +308,7 @@ static int getidx_lpm_brt_table(struct maptbl *tbl)
 	panel_bl = &panel->panel_bl;
 	props = &panel->panel_data.props;
 
-#ifdef CONFIG_EXYNOS_DOZE
+#ifdef CONFIG_MCD_PANEL_LPM
 #ifdef CONFIG_SUPPORT_AOD_BL
 	panel_bl = &panel->panel_bl;
 	row = get_subdev_actual_brightness_index(panel_bl, PANEL_BL_SUBDEV_TYPE_AOD,
@@ -326,7 +326,7 @@ static int getidx_lpm_brt_table(struct maptbl *tbl)
 		break;
 	case ALPM_HIGH_BR:
 	case HLPM_HIGH_BR:
-		row = tbl->nrow - 1;
+		row = maptbl_get_countof_row(tbl) - 1;
 		break;
 	default:
 		panel_err("Invalid alpm mode : %d\n", props->alpm_mode);
@@ -400,9 +400,9 @@ static int init_color_blind_table(struct maptbl *tbl)
 
 	mdnie = tbl->pdata;
 
-	if (EA8082_SCR_CR_OFS + mdnie->props.sz_scr > sizeof_maptbl(tbl)) {
+	if (EA8082_SCR_CR_OFS + mdnie->props.sz_scr > maptbl_get_sizeof_maptbl(tbl)) {
 		panel_err("invalid size (maptbl_size %d, sz_scr %d)\n",
-				sizeof_maptbl(tbl), mdnie->props.sz_scr);
+				maptbl_get_sizeof_maptbl(tbl), mdnie->props.sz_scr);
 		return -EINVAL;
 	}
 
@@ -416,14 +416,14 @@ static int getidx_mdnie_scenario_maptbl(struct maptbl *tbl)
 {
 	struct mdnie_info *mdnie = (struct mdnie_info *)tbl->pdata;
 
-	return tbl->ncol * (mdnie->props.mode);
+	return maptbl_get_countof_col(tbl) * (mdnie->props.mode);
 }
 
 static int getidx_mdnie_hdr_maptbl(struct maptbl *tbl)
 {
 	struct mdnie_info *mdnie = (struct mdnie_info *)tbl->pdata;
 
-	return tbl->ncol * (mdnie->props.hdr);
+	return maptbl_get_countof_col(tbl) * (mdnie->props.hdr);
 }
 
 static int getidx_mdnie_night_mode_maptbl(struct maptbl *tbl)
@@ -459,10 +459,10 @@ static int init_mdnie_night_mode_table(struct maptbl *tbl)
 		return -EINVAL;
 	}
 
-	if (sizeof_maptbl(tbl) < (EA8082_NIGHT_MODE_OFS +
-			sizeof_row(night_maptbl))) {
+	if (maptbl_get_sizeof_maptbl(tbl) < (EA8082_NIGHT_MODE_OFS +
+			maptbl_get_sizeof_row(night_maptbl))) {
 		panel_err("invalid size (maptbl_size %d, night_maptbl_size %d)\n",
-				sizeof_maptbl(tbl), sizeof_row(night_maptbl));
+				maptbl_get_sizeof_maptbl(tbl), maptbl_get_sizeof_row(night_maptbl));
 		return -EINVAL;
 	}
 
@@ -494,10 +494,10 @@ static int init_mdnie_color_lens_table(struct maptbl *tbl)
 		return -EINVAL;
 	}
 
-	if (sizeof_maptbl(tbl) < (EA8082_COLOR_LENS_OFS +
-			sizeof_row(color_lens_maptbl))) {
+	if (maptbl_get_sizeof_maptbl(tbl) < (EA8082_COLOR_LENS_OFS +
+			maptbl_get_sizeof_row(color_lens_maptbl))) {
 		panel_err("invalid size (maptbl_size %d, color_lens_maptbl_size %d)\n",
-				sizeof_maptbl(tbl), sizeof_row(color_lens_maptbl));
+				maptbl_get_sizeof_maptbl(tbl), maptbl_get_sizeof_row(color_lens_maptbl));
 		return -EINVAL;
 	}
 
@@ -539,14 +539,14 @@ static int init_color_coordinate_table(struct maptbl *tbl)
 
 	mdnie = tbl->pdata;
 
-	if (sizeof_row(tbl) != ARRAY_SIZE(mdnie->props.coord_wrgb[0])) {
-		panel_err("invalid maptbl size %d\n", tbl->ncol);
+	if (maptbl_get_sizeof_row(tbl) != ARRAY_SIZE(mdnie->props.coord_wrgb[0])) {
+		panel_err("invalid maptbl size %d\n", maptbl_get_countof_col(tbl));
 		return -EINVAL;
 	}
 
-	for_each_row(tbl, type) {
-		for_each_col(tbl, color) {
-			tbl->arr[sizeof_row(tbl) * type + color] =
+	maptbl_for_each_row(tbl, type) {
+		maptbl_for_each_col(tbl, color) {
+			tbl->arr[maptbl_get_sizeof_row(tbl) * type + color] =
 				mdnie->props.coord_wrgb[type][color];
 		}
 	}
@@ -571,12 +571,12 @@ static int init_sensor_rgb_table(struct maptbl *tbl)
 
 	mdnie = tbl->pdata;
 
-	if (tbl->ncol != ARRAY_SIZE(mdnie->props.ssr_wrgb)) {
-		panel_err("invalid maptbl size %d\n", tbl->ncol);
+	if (maptbl_get_countof_col(tbl) != ARRAY_SIZE(mdnie->props.ssr_wrgb)) {
+		panel_err("invalid maptbl size %d\n", maptbl_get_countof_col(tbl));
 		return -EINVAL;
 	}
 
-	for (i = 0; i < tbl->ncol; i++)
+	for (i = 0; i < maptbl_get_countof_col(tbl); i++)
 		tbl->arr[i] = mdnie->props.ssr_wrgb[i];
 
 	return 0;
@@ -647,17 +647,17 @@ static void copy_color_coordinate_maptbl(struct maptbl *tbl, u8 *dst)
 
 	mdnie = (struct mdnie_info *)tbl->pdata;
 	idx = maptbl_getidx(tbl);
-	if (idx < 0 || (idx + MAX_COLOR > sizeof_maptbl(tbl))) {
+	if (idx < 0 || (idx + MAX_COLOR > maptbl_get_sizeof_maptbl(tbl))) {
 		panel_err("invalid index %d\n", idx);
 		return;
 	}
 
-	if (tbl->ncol != MAX_COLOR) {
-		panel_err("invalid maptbl size %d\n", tbl->ncol);
+	if (maptbl_get_countof_col(tbl) != MAX_COLOR) {
+		panel_err("invalid maptbl size %d\n", maptbl_get_countof_col(tbl));
 		return;
 	}
 
-	for (i = 0; i < tbl->ncol; i++) {
+	for (i = 0; i < maptbl_get_countof_col(tbl); i++) {
 		mdnie->props.def_wrgb[i] = tbl->arr[idx + i];
 		value = mdnie->props.def_wrgb[i] +
 			(char)((mdnie->props.mode == AUTO) ?
@@ -686,17 +686,17 @@ static void copy_scr_white_maptbl(struct maptbl *tbl, u8 *dst)
 
 	mdnie = (struct mdnie_info *)tbl->pdata;
 	idx = maptbl_getidx(tbl);
-	if (idx < 0 || (idx + MAX_COLOR > sizeof_maptbl(tbl))) {
+	if (idx < 0 || (idx + MAX_COLOR > maptbl_get_sizeof_maptbl(tbl))) {
 		panel_err("invalid index %d\n", idx);
 		return;
 	}
 
-	if (tbl->ncol != MAX_COLOR) {
-		panel_err("invalid maptbl size %d\n", tbl->ncol);
+	if (maptbl_get_countof_col(tbl) != MAX_COLOR) {
+		panel_err("invalid maptbl size %d\n", maptbl_get_countof_col(tbl));
 		return;
 	}
 
-	for (i = 0; i < tbl->ncol; i++) {
+	for (i = 0; i < maptbl_get_countof_col(tbl); i++) {
 		mdnie->props.cur_wrgb[i] = tbl->arr[idx + i];
 		dst[i] = tbl->arr[idx + i];
 		panel_dbg("cur_wrgb[%d] %d(%02X)\n",
@@ -715,17 +715,17 @@ static void copy_adjust_ldu_maptbl(struct maptbl *tbl, u8 *dst)
 
 	mdnie = (struct mdnie_info *)tbl->pdata;
 	idx = maptbl_getidx(tbl);
-	if (idx < 0 || (idx + MAX_COLOR > sizeof_maptbl(tbl))) {
+	if (idx < 0 || (idx + MAX_COLOR > maptbl_get_sizeof_maptbl(tbl))) {
 		panel_err("invalid index %d\n", idx);
 		return;
 	}
 
-	if (tbl->ncol != MAX_COLOR) {
-		panel_err("invalid maptbl size %d\n", tbl->ncol);
+	if (maptbl_get_countof_col(tbl) != MAX_COLOR) {
+		panel_err("invalid maptbl size %d\n", maptbl_get_countof_col(tbl));
 		return;
 	}
 
-	for (i = 0; i < tbl->ncol; i++) {
+	for (i = 0; i < maptbl_get_countof_col(tbl); i++) {
 		value = tbl->arr[idx + i] +
 			(((mdnie->props.mode == AUTO) && (mdnie->props.scenario != EBOOK_MODE)) ?
 				mdnie->props.def_wrgb_ofs[i] : 0);
@@ -893,7 +893,7 @@ static void copy_grayspot_cal_maptbl(struct maptbl *tbl, u8 *dst)
 }
 #endif
 
-static void show_rddpm(struct dumpinfo *info)
+static int show_rddpm(struct dumpinfo *info)
 {
 	int ret;
 	struct resinfo *res = info->res;
@@ -904,13 +904,13 @@ static void show_rddpm(struct dumpinfo *info)
 
 	if (!res || ARRAY_SIZE(rddpm) != res->dlen) {
 		panel_err("invalid resource\n");
-		return;
+		return -EINVAL;
 	}
 
 	ret = resource_copy(rddpm, info->res);
 	if (unlikely(ret < 0)) {
 		panel_err("failed to copy rddpm resource\n");
-		return;
+		return -EINVAL;
 	}
 
 	panel_info("========== SHOW PANEL [0Ah:RDDPM] INFO (After DISPLAY_ON) ==========\n");
@@ -926,9 +926,10 @@ static void show_rddpm(struct dumpinfo *info)
 #ifdef CONFIG_LOGGING_BIGDATA_BUG
 	g_rddpm = (unsigned int)rddpm[0];
 #endif
+	return 0;
 }
 
-static void show_rddpm_before_sleep_in(struct dumpinfo *info)
+static int show_rddpm_before_sleep_in(struct dumpinfo *info)
 {
 	int ret;
 	struct resinfo *res = info->res;
@@ -936,13 +937,13 @@ static void show_rddpm_before_sleep_in(struct dumpinfo *info)
 
 	if (!res || ARRAY_SIZE(rddpm) != res->dlen) {
 		panel_err("invalid resource\n");
-		return;
+		return -EINVAL;
 	}
 
 	ret = resource_copy(rddpm, info->res);
 	if (unlikely(ret < 0)) {
 		panel_err("failed to copy rddpm resource\n");
-		return;
+		return -EINVAL;
 	}
 
 	panel_info("========== SHOW PANEL [0Ah:RDDPM] INFO (Before SLEEP_IN) ==========\n");
@@ -955,9 +956,10 @@ static void show_rddpm_before_sleep_in(struct dumpinfo *info)
 	panel_info("* Normal Mode   : %s\n", rddpm[0] & 0x08 ? "OK (GD)" : "SLEEP (NG)");
 	panel_info("* Display ON    : %s\n", rddpm[0] & 0x04 ? "ON (NG)" : "OFF (GD)");
 	panel_info("=================================================\n");
+	return 0;
 }
 
-static void show_rddsm(struct dumpinfo *info)
+static int show_rddsm(struct dumpinfo *info)
 {
 	int ret;
 	struct resinfo *res = info->res;
@@ -968,13 +970,13 @@ static void show_rddsm(struct dumpinfo *info)
 
 	if (!res || ARRAY_SIZE(rddsm) != res->dlen) {
 		panel_err("invalid resource\n");
-		return;
+		return -EINVAL;
 	}
 
 	ret = resource_copy(rddsm, info->res);
 	if (unlikely(ret < 0)) {
 		panel_err("failed to copy rddsm resource\n");
-		return;
+		return -EINVAL;
 	}
 
 	panel_info("========== SHOW PANEL [0Eh:RDDSM] INFO ==========\n");
@@ -985,9 +987,10 @@ static void show_rddsm(struct dumpinfo *info)
 #ifdef CONFIG_LOGGING_BIGDATA_BUG
 	g_rddsm = (unsigned int)rddsm[0];
 #endif
+	return 0;
 }
 
-static void show_dsi_err(struct dumpinfo *info)
+static int show_dsi_err(struct dumpinfo *info)
 {
 	int ret;
 	struct resinfo *res = info->res;
@@ -995,13 +998,13 @@ static void show_dsi_err(struct dumpinfo *info)
 
 	if (!res || ARRAY_SIZE(dsi_err) != res->dlen) {
 		panel_err("invalid resource\n");
-		return;
+		return -EINVAL;
 	}
 
 	ret = resource_copy(dsi_err, res);
 	if (unlikely(ret < 0)) {
 		panel_err("failed to copy dsi_err resource\n");
-		return;
+		return -EINVAL;
 	}
 
 	panel_info("========== SHOW PANEL [05h:DSIE_CNT] INFO ==========\n");
@@ -1014,9 +1017,10 @@ static void show_dsi_err(struct dumpinfo *info)
 #ifdef CONFIG_DISPLAY_USE_INFO
 	inc_dpui_u32_field(DPUI_KEY_PNDSIE, dsi_err[0]);
 #endif
+	return 0;
 }
 
-static void show_self_diag(struct dumpinfo *info)
+static int show_self_diag(struct dumpinfo *info)
 {
 	int ret;
 	struct resinfo *res = info->res;
@@ -1025,7 +1029,7 @@ static void show_self_diag(struct dumpinfo *info)
 	ret = resource_copy(self_diag, res);
 	if (unlikely(ret < 0)) {
 		panel_err("failed to copy self_diag resource\n");
-		return;
+		return -EINVAL;
 	}
 
 	panel_info("========== SHOW PANEL [0Fh:SELF_DIAG] INFO ==========\n");
@@ -1041,10 +1045,11 @@ static void show_self_diag(struct dumpinfo *info)
 #ifdef CONFIG_DISPLAY_USE_INFO
 	inc_dpui_u32_field(DPUI_KEY_PNSDRE, (self_diag[0] & 0x40) ? 0 : 1);
 #endif
+	return 0;
 }
 
 #ifdef CONFIG_SUPPORT_DDI_CMDLOG
-static void show_cmdlog(struct dumpinfo *info)
+static int show_cmdlog(struct dumpinfo *info)
 {
 	int ret;
 	struct resinfo *res = info->res;
@@ -1054,11 +1059,12 @@ static void show_cmdlog(struct dumpinfo *info)
 	ret = resource_copy(cmdlog, res);
 	if (unlikely(ret < 0)) {
 		panel_err("failed to copy cmdlog resource\n");
-		return;
+		return -EINVAL;
 	}
 
 	panel_info("dump:cmdlog\n");
 	print_data(cmdlog, ARRAY_SIZE(cmdlog));
+	return 0;
 }
 #endif
 
