@@ -80,7 +80,7 @@
 		};
 
 		fclamp {
-			max-freq = <1040000 0 0>;
+			max-freq = <1066000 0 0>;
 			max-target-period = <4 0 0>;
 			max-target-ratio = <80 0 0>;
 

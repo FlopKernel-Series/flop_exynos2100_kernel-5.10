@@ -45,7 +45,7 @@
 
 		/* Boosting margin applied to frequency selection */
 		freqboost {
-			top-app = <30 30 30>;
+			top-app = <20 20 20>;
 		};
 
 
@@ -62,13 +62,13 @@
 			domain0 {
 				cpus = "0-3";
 				lower-boundary = <0>;
-				upper-boundary = <21>;
+				upper-boundary = <45>;
 			};
 
 			domain1 {
 				cpus = "4-6";
-				lower-boundary = <8>;
-				upper-boundary = <75>;
+				lower-boundary = <7>;
+				upper-boundary = <69>;
 			};
 
 			domain2 {

@@ -20,18 +20,18 @@
 			domain0 {
 				cpus = "0-3";
 				lower-boundary = <0>;
-				upper-boundary = <21>;
+				upper-boundary = <45>;
 			};
 
 			domain1 {
 				cpus = "4-6";
-				lower-boundary = <8>;
-				upper-boundary = <66>;
+				lower-boundary = <7>;
+				upper-boundary = <76>;
 			};
 
 			domain2 {
 				cpus = "7";
-				lower-boundary = <43>;
+				lower-boundary = <54>;
 				upper-boundary = <100>;
 			};
 		};
@@ -72,7 +72,7 @@
 		};
 
 		fclamp {
-			max-freq = <1040000 0 0>;
+			max-freq = <1066000 0 0>;
 			max-target-period = <4 0 0>;
 			max-target-ratio = <80 0 0>;
 

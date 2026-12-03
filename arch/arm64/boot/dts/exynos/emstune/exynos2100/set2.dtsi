@@ -65,12 +65,12 @@
 			domain0 {
 				cpus = "0-3";
 				lower-boundary = <0>;
-				upper-boundary = <5>;
+				upper-boundary = <10>;
 			};
 			domain1 {
 				cpus = "4-6";
 				lower-boundary = <1>;
-				upper-boundary = <63>;
+				upper-boundary = <57>;
 			};
 			domain2 {
 				cpus = "7";
@@ -92,7 +92,7 @@
 		};
 
 		fclamp {
-			max-freq = <1248000 0 0>;
+			max-freq = <1274000 0 0>;
 			max-target-period = <4 0 0>;
 			max-target-ratio = <80 0 0>;
 

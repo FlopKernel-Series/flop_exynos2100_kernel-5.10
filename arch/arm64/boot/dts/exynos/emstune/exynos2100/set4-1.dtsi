@@ -25,16 +25,16 @@
 			domain0 {
 				cpus = "0-3";
 				lower-boundary = <0>;
-				upper-boundary = <21>;
+				upper-boundary = <45>;
 			};
 			domain1 {
 				cpus = "4-6";
-				lower-boundary = <8>;
-				upper-boundary = <66>;
+				lower-boundary = <7>;
+				upper-boundary = <76>;
 			};
 			domain2 {
 				cpus = "7";
-				lower-boundary = <43>;
+				lower-boundary = <54>;
 				upper-boundary = <100>;
 			};
 		};

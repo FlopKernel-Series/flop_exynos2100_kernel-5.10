@@ -19,16 +19,16 @@
 			domain0 {
 				cpus = "0-3";
 				lower-boundary = <0>;
-				upper-boundary = <31>;
+				upper-boundary = <45>;
 			};
 			domain1 {
 				cpus = "4-6";
-				lower-boundary = <8>;
-				upper-boundary = <66>;
+				lower-boundary = <7>;
+				upper-boundary = <76>;
 			};
 			domain2 {
 				cpus = "7";
-				lower-boundary = <43>;
+				lower-boundary = <54>;
 				upper-boundary = <100>;
 			};
 		};
@@ -55,7 +55,7 @@
 		};
 
 		fclamp {
-			max-freq = <1040000 0 2392000>;
+			max-freq = <1066000 0 2392000>;
 			max-target-period = <4 0 4>;
 			max-target-ratio = <80 0 80>;
 
@@ -67,9 +67,9 @@
 
 		cpufreq_gov {
 			up-rate-limit-ms = <16 16 16>;
-			up-rate-limit-freq = <1040000 2288000 2080000>;
+			up-rate-limit-freq = <1066000 2288000 2080000>;
 			pelt-margin = <6 6 6>;
-			pelt-margin-freq = <1040000 2288000 2080000>;
+			pelt-margin-freq = <1066000 2288000 2080000>;
 			dis-buck-share = <1 1 1>;
 		};
 	};
