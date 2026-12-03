@@ -42,6 +42,7 @@
 #include <exynos_drm_dpp.h>
 #include <exynos_drm_drv.h>
 #include <exynos_drm_fb.h>
+#include <exynos_drm_fb_hwc.h>
 #include <exynos_drm_decon.h>
 #include <exynos_drm_writeback.h>
 #include <exynos_drm_dp.h>
@@ -2144,6 +2145,8 @@ static irqreturn_t decon_te_irq_handler(int irq, void *dev_id)
 
 	if (decon->config.mode.op_mode == DECON_COMMAND_MODE) {
 		drm_crtc_handle_vblank(&exynos_crtc->base);
+		exynos_drm_fb_hwc_vsync_notify(exynos_crtc->base.dev,
+					       &exynos_crtc->base);
 		DPU_EVENT_LOG("SIGNAL_CRTC_OUT_FENCE", exynos_crtc,
 				EVENT_FLAG_REPEAT | EVENT_FLAG_FENCE, NULL);
 	}
