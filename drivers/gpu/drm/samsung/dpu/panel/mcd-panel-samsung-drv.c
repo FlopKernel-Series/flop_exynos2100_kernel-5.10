@@ -537,10 +537,8 @@ static int exynos_panel_attach_lp_mode(struct exynos_drm_connector *exynos_conn,
 	const size_t num_lp_modes = desc->num_lp_modes;
 	int ret = 0, i = 0;
 
-	if (!lp_modes) {
-		ret = -ENOENT;
+	if (!lp_modes || !num_lp_modes)
 		goto err;
-	}
 
 	umodes = kzalloc(num_lp_modes * sizeof(struct drm_mode_modeinfo), GFP_KERNEL);
 	if (!umodes) {
