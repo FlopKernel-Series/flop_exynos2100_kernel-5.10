@@ -53,18 +53,19 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <0>;
 		dpuf,id = <0>;
-		reg-names = "dma", "dpp", "dpp_debug", "votf";
+		reg-names = "dma", "dpp", "dpp_debug", "votf", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
 		reg = <
 			0x00 0x19cb0000 0x1000
 			0x00 0x19cd0000 0x1000
 			0x00 0x19cb0000 0x110
-			0x00 0x19ca0000 0x500>;
+			0x00 0x19ca0000 0x500
+			0x00 0x19cf0000 0x1000>;
 		interrupts =
 			<GIC_SPI INTREQ__DPUF0_DMA_L0 IRQ_TYPE_LEVEL_HIGH>,
 			<GIC_SPI INTREQ__DPUF0_DPP_L0 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x50004>;
+		attr = <0x50204>;
 		port = <0>;
 		src_f_w = <32 65534 1>;
 		src_f_h = <16 8190 1>;
@@ -93,15 +94,16 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <1>;
 		dpuf,id = <0>;
-		reg-names = "dma", "dpp";
+		reg-names = "dma", "dpp", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
-		reg = <0x00 0x19cb1000 0x1000 0x00 0x19cd1000 0x1000>;
+		reg = <0x00 0x19cb1000 0x1000 0x00 0x19cd1000 0x1000 0x00 0x19cf1000 0x1000>;
 		interrupts =
 			<GIC_SPI INTREQ__DPUF0_DMA_L1 IRQ_TYPE_LEVEL_HIGH>,
 			<GIC_SPI INTREQ__DPUF0_DPP_L1 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x5043d>;
+		attr = <0x507bd>;
 		port = <0>;
+		dpp,video;
 		scale_down = <4>;
 		scale_up = <8>;
 		fmt_cnt = <35>;
@@ -147,14 +149,14 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <2>;
 		dpuf,id = <0>;
-		reg-names = "dma", "dpp";
+		reg-names = "dma", "dpp", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
-		reg = <0x00 0x19cb2000 0x1000 0x00 0x19cd2000 0x1000>;
+		reg = <0x00 0x19cb2000 0x1000 0x00 0x19cd2000 0x1000 0x00 0x19cf2000 0x1000>;
 		interrupts =
 			<GIC_SPI INTREQ__DPUF0_DMA_L2 IRQ_TYPE_LEVEL_HIGH>,
 			<GIC_SPI INTREQ__DPUF0_DPP_L2 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x50005>;
+		attr = <0x50205>;
 		port = <0>;
 		scale_down = <1>;
 		scale_up = <1>;
@@ -168,15 +170,16 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <3>;
 		dpuf,id = <0>;
-		reg-names = "dma", "dpp";
+		reg-names = "dma", "dpp", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
-		reg = <0x00 0x19cb3000 0x1000 0x00 0x19cd3000 0x1000>;
+		reg = <0x00 0x19cb3000 0x1000 0x00 0x19cd3000 0x1000 0x00 0x19cf3000 0x1000>;
 		interrupts =
 			<GIC_SPI INTREQ__DPUF0_DMA_L3 IRQ_TYPE_LEVEL_HIGH>,
 			<GIC_SPI INTREQ__DPUF0_DPP_L3 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x50434>;
+		attr = <0x50634>;
 		port = <0>;
+		dpp,video;
 		scale_down = <4>;
 		scale_up = <8>;
 		fmt_cnt = <35>;
@@ -222,14 +225,14 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <4>;
 		dpuf,id = <0>;
-		reg-names = "dma", "dpp";
+		reg-names = "dma", "dpp", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
-		reg = <0x00 0x19cb4000 0x1000 0x00 0x19cd4000 0x1000>;
+		reg = <0x00 0x19cb4000 0x1000 0x00 0x19cd4000 0x1000 0x00 0x19cf4000 0x1000>;
 		interrupts =
 			<GIC_SPI INTREQ__DPUF0_DMA_L4 IRQ_TYPE_LEVEL_HIGH>,
 			<GIC_SPI INTREQ__DPUF0_DPP_L4 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x50005>;
+		attr = <0x50205>;
 		port = <1>;
 		scale_down = <1>;
 		scale_up = <1>;
@@ -243,15 +246,16 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <5>;
 		dpuf,id = <0>;
-		reg-names = "dma", "dpp";
+		reg-names = "dma", "dpp", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
-		reg = <0x00 0x19cb5000 0x1000 0x00 0x19cd5000 0x1000>;
+		reg = <0x00 0x19cb5000 0x1000 0x00 0x19cd5000 0x1000 0x00 0x19cf5000 0x1000>;
 		interrupts =
 				<GIC_SPI INTREQ__DPUF0_DMA_L5 IRQ_TYPE_LEVEL_HIGH>,
 				<GIC_SPI INTREQ__DPUF0_DPP_L5 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x50014>;
+		attr = <0x50214>;
 		port = <1>;
+		dpp,video;
 		scale_down = <1>;
 		scale_up = <1>;
 		fmt_cnt = <19>;
@@ -281,14 +285,14 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <6>;
 		dpuf,id = <0>;
-		reg-names = "dma", "dpp";
+		reg-names = "dma", "dpp", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
-		reg = <0x00 0x19cb6000 0x1000 0x00 0x19cd6000 0x1000>;
+		reg = <0x00 0x19cb6000 0x1000 0x00 0x19cd6000 0x1000 0x00 0x19cf6000 0x1000>;
 		interrupts =
 			<GIC_SPI INTREQ__DPUF0_DMA_L6 IRQ_TYPE_LEVEL_HIGH>,
 			<GIC_SPI INTREQ__DPUF0_DPP_L6 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x50004>;
+		attr = <0x50204>;
 		port = <1>;
 		scale_down = <1>;
 		scale_up = <1>;
@@ -302,15 +306,16 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <7>;
 		dpuf,id = <0>;
-		reg-names = "dma", "dpp";
+		reg-names = "dma", "dpp", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
-		reg = <0x00 0x19cb7000 0x1000 0x00 0x19cd7000 0x1000>;
+		reg = <0x00 0x19cb7000 0x1000 0x00 0x19cd7000 0x1000 0x00 0x19cf7000 0x1000>;
 		interrupts =
 				<GIC_SPI INTREQ__DPUF0_DMA_L7 IRQ_TYPE_LEVEL_HIGH>,
 				<GIC_SPI INTREQ__DPUF0_DPP_L7 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x50435>;
+		attr = <0x507b5>;
 		port = <1>;
+		dpp,video;
 		scale_down = <4>;
 		scale_up = <8>;
 		fmt_cnt = <35>;
@@ -356,17 +361,18 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <8>;
 		dpuf,id = <1>;
-		reg-names = "dma", "dpp", "votf";
+		reg-names = "dma", "dpp", "votf", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
 		reg = <
 			0x00 0x1aeb0000 0x1000
 			0x00 0x1aed0000 0x1000
-			0x00 0x1aea0000 0x500>;
+			0x00 0x1aea0000 0x500
+			0x00 0x1aef0000 0x1000>;
 		interrupts =
 			<GIC_SPI INTREQ__DPUF1_DMA_L0 IRQ_TYPE_LEVEL_HIGH>,
 			<GIC_SPI INTREQ__DPUF1_DPP_L0 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x50004>;
+		attr = <0x50204>;
 		port = <2>;
 		scale_down = <1>;
 		scale_up = <1>;
@@ -380,15 +386,16 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <9>;
 		dpuf,id = <1>;
-		reg-names = "dma", "dpp";
+		reg-names = "dma", "dpp", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
-		reg = <0x00 0x1aeb1000 0x1000 0x00 0x1aed1000 0x1000>;
+		reg = <0x00 0x1aeb1000 0x1000 0x00 0x1aed1000 0x1000 0x00 0x1aef1000 0x1000>;
 		interrupts =
 			<GIC_SPI INTREQ__DPUF1_DMA_L1 IRQ_TYPE_LEVEL_HIGH>,
 			<GIC_SPI INTREQ__DPUF1_DPP_L1 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x5043d>;
+		attr = <0x507bd>;
 		port = <2>;
+		dpp,video;
 		scale_down = <4>;
 		scale_up = <8>;
 		fmt_cnt = <35>;
@@ -434,14 +441,14 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <10>;
 		dpuf,id = <1>;
-		reg-names = "dma", "dpp";
+		reg-names = "dma", "dpp", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
-		reg = <0x00 0x1aeb2000 0x1000 0x00 0x1aed2000 0x1000>;
+		reg = <0x00 0x1aeb2000 0x1000 0x00 0x1aed2000 0x1000 0x00 0x1aef2000 0x1000>;
 		interrupts =
 			<GIC_SPI INTREQ__DPUF1_DMA_L2 IRQ_TYPE_LEVEL_HIGH>,
 			<GIC_SPI INTREQ__DPUF1_DPP_L2 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x50005>;
+		attr = <0x50205>;
 		port = <2>;
 		scale_down = <1>;
 		scale_up = <1>;
@@ -455,15 +462,16 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <11>;
 		dpuf,id = <1>;
-		reg-names = "dma", "dpp";
+		reg-names = "dma", "dpp", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
-		reg = <0x00 0x1aeb3000 0x1000 0x00 0x1aed3000 0x1000>;
+		reg = <0x00 0x1aeb3000 0x1000 0x00 0x1aed3000 0x1000 0x00 0x1aef3000 0x1000>;
 		interrupts =
 			<GIC_SPI INTREQ__DPUF1_DMA_L3 IRQ_TYPE_LEVEL_HIGH>,
 			<GIC_SPI INTREQ__DPUF1_DPP_L3 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x50434>;
+		attr = <0x50634>;
 		port = <2>;
+		dpp,video;
 		scale_down = <4>;
 		scale_up = <8>;
 		fmt_cnt = <35>;
@@ -510,14 +518,14 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <12>;
 		dpuf,id = <1>;
-		reg-names = "dma", "dpp";
+		reg-names = "dma", "dpp", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
-		reg = <0x00 0x1aeb4000 0x1000 0x00 0x1aed4000 0x1000>;
+		reg = <0x00 0x1aeb4000 0x1000 0x00 0x1aed4000 0x1000 0x00 0x1aef4000 0x1000>;
 		interrupts =
 			<GIC_SPI INTREQ__DPUF1_DMA_L4 IRQ_TYPE_LEVEL_HIGH>,
 			<GIC_SPI INTREQ__DPUF1_DPP_L4 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x50005>;
+		attr = <0x50205>;
 		port = <3>;
 		scale_down = <1>;
 		scale_up = <1>;
@@ -531,15 +539,16 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <13>;
 		dpuf,id = <1>;
-		reg-names = "dma", "dpp";
+		reg-names = "dma", "dpp", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
-		reg = <0x00 0x1aeb5000 0x1000 0x00 0x1aed5000 0x1000>;
+		reg = <0x00 0x1aeb5000 0x1000 0x00 0x1aed5000 0x1000 0x00 0x1aef5000 0x1000>;
 		interrupts =
 			<GIC_SPI INTREQ__DPUF1_DMA_L5 IRQ_TYPE_LEVEL_HIGH>,
 			<GIC_SPI INTREQ__DPUF1_DPP_L5 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x50014>;
+		attr = <0x50214>;
 		port = <3>;
+		dpp,video;
 		scale_down = <1>;
 		scale_up = <1>;
 		fmt_cnt = <19>;
@@ -569,14 +578,14 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <14>;
 		dpuf,id = <1>;
-		reg-names = "dma", "dpp";
+		reg-names = "dma", "dpp", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
-		reg = <0x00 0x1aeb6000 0x1000 0x00 0x1aed6000 0x1000>;
+		reg = <0x00 0x1aeb6000 0x1000 0x00 0x1aed6000 0x1000 0x00 0x1aef6000 0x1000>;
 		interrupts =
 			<GIC_SPI INTREQ__DPUF1_DMA_L6 IRQ_TYPE_LEVEL_HIGH>,
 			<GIC_SPI INTREQ__DPUF1_DPP_L6 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x50004>;
+		attr = <0x50204>;
 		port = <3>;
 		scale_down = <1>;
 		scale_up = <1>;
@@ -590,15 +599,16 @@
 		compatible = "samsung,exynos-dpp";
 		dpp,id = <15>;
 		dpuf,id = <1>;
-		reg-names = "dma", "dpp";
+		reg-names = "dma", "dpp", "mcd_hdr";
 		interrupt-names = "dma", "dpp";
 		#pb-id-cells = <3>;
-		reg = <0x00 0x1aeb7000 0x1000 0x00 0x1aed7000 0x1000>;
+		reg = <0x00 0x1aeb7000 0x1000 0x00 0x1aed7000 0x1000 0x00 0x1aef7000 0x1000>;
 		interrupts =
 			<GIC_SPI INTREQ__DPUF1_DMA_L7 IRQ_TYPE_LEVEL_HIGH>,
 			<GIC_SPI INTREQ__DPUF1_DPP_L7 IRQ_TYPE_LEVEL_HIGH>;
-		attr = <0x50435>;
+		attr = <0x507b5>;
 		port = <3>;
+		dpp,video;
 		scale_down = <4>;
 		scale_up = <8>;
 		fmt_cnt = <35>;
