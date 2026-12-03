@@ -46,7 +46,7 @@ static void __iomem *dp_debug_sfr;
 static struct device *dp_dma_devs[2];
 static void *dp_ado_reserved_mem = NULL;
 
-#if IS_ENABLED(CONFIG_EXYNOS_MIPI_DISPLAYPORT) || IS_ENABLED(CONFIG_EXYNOS_DISPLAYPORT)
+#if IS_ENABLED(CONFIG_EXYNOS_MIPI_DISPLAYPORT) || IS_ENABLED(CONFIG_EXYNOS_DISPLAYPORT) || IS_ENABLED(CONFIG_DRM_SAMSUNG_DP)
 extern struct blocking_notifier_head dp_ado_notifier_head;
 #endif
 
@@ -1051,7 +1051,7 @@ static int samsung_display_adma_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	}
 
-#if IS_ENABLED(CONFIG_EXYNOS_MIPI_DISPLAYPORT) || IS_ENABLED(CONFIG_EXYNOS_DISPLAYPORT)
+#if IS_ENABLED(CONFIG_EXYNOS_MIPI_DISPLAYPORT) || IS_ENABLED(CONFIG_EXYNOS_DISPLAYPORT) || IS_ENABLED(CONFIG_DRM_SAMSUNG_DP)
 	blocking_notifier_chain_register(&dp_ado_notifier_head, &dp_ado_nb);
 #endif
 
