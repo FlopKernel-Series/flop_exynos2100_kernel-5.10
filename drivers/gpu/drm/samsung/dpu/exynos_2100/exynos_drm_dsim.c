@@ -217,6 +217,7 @@ void dsim_exit_ulps(struct dsim_device *dsim)
 	dpu_init_freq_hop(dsim);
 
 	dsim_reg_init(dsim->id, &dsim->config, &dsim->clk_param, false);
+	dsim->burst_cmd.init_done = 0;
 	dsim_reg_exit_ulps_and_start(dsim->id, 0, 0x1F);
 
 	dsim->state = DSIM_STATE_HSCLKEN;
@@ -262,7 +263,13 @@ static void dsim_enable_locked(struct drm_encoder *encoder)
 
 	dpu_init_freq_hop(dsim);
 
-	dsim_reg_init(dsim->id, &dsim->config, &dsim->clk_param, true);
+	if (dsim->state == DSIM_STATE_INIT && dsim_reg_get_link_clock(dsim->id)) {
+		dsim_info(dsim, "dsim%d is already enabled in bootloader\n", dsim->id);
+		dsim_reg_clear_int(dsim->id, 0xffffffff);
+	} else {
+		dsim_reg_init(dsim->id, &dsim->config, &dsim->clk_param, true);
+		dsim->burst_cmd.init_done = 0;
+	}
 	dsim_reg_start(dsim->id);
 
 	dsim->state = DSIM_STATE_HSCLKEN;
