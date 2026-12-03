@@ -23,6 +23,7 @@ enum panel_notifier_event_t {
 	PANEL_EVENT_UB_CON_CHANGED,
 	PANEL_EVENT_POWER_STATE_CHANGED,
 	PANEL_EVENT_COPR_STATE_CHANGED,
+	PANEL_EVENT_SCREEN_MODE_CHANGED,
 };
 
 enum panel_notifier_event_ub_con_state {
@@ -58,12 +59,20 @@ struct panel_copr_event_data {
 struct panel_bl_event_data {
 	int brightness;
 	int aor_ratio;
+	int display_idx;
+	int finger_mask_hbm_on;
+	int acl_status;
 };
 
 struct panel_dms_data {
 	int fps;
 	int lfd_min_freq;
 	int lfd_max_freq;
+};
+
+struct panel_screen_mode_data {
+	int display_idx;
+	int mode;
 };
 
 #ifdef CONFIG_PANEL_NOTIFY
@@ -87,4 +96,3 @@ static inline int panel_notifier_call_chain(unsigned long val, void *v)
 };
 #endif /* CONFIG_PANEL_NOTIFY */
 #endif /* __PANEL_NOTIFY_H__ */
-
