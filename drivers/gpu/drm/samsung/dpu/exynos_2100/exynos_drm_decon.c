@@ -923,7 +923,8 @@ static void decon_atomic_flush(struct exynos_drm_crtc *exynos_crtc,
 		new_exynos_crtc_state->skip_frameupdate = true;
 	}
 
-	decon->config.in_bpc = new_exynos_crtc_state->in_bpc;
+	/* cal_2100 runs DECON/DPP at out_bpc; mismatched in_bpc=10 falsely enables 10->8 DISP_DITHER */
+	decon->config.in_bpc = decon->config.out_bpc;
 	decon_reg_set_bpc_and_dither(decon->id, &decon->config);
 	exynos_dqe_update(exynos_crtc->dqe, new_crtc_state);
 
