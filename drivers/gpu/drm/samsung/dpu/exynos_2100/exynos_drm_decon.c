@@ -2060,11 +2060,13 @@ static int decon_remap_regs(struct decon_device *decon)
 				REGS_DECON_WINCON))
 		goto err_sub;
 
-	if (decon_remap_by_name(decon, np, &decon->regs.sramc_d_regs[0],
+	if (of_property_match_string(np, "reg-names", "sramc_d") >= 0 &&
+	    decon_remap_by_name(decon, np, &decon->regs.sramc_d_regs[0],
 				"sramc_d", REGS_DECON_SRAMC))
 		goto err_wincon;
 
-	if (decon_remap_by_name(decon, np, &decon->regs.sramc_d_regs[1],
+	if (of_property_match_string(np, "reg-names", "sramc1_d") >= 0 &&
+	    decon_remap_by_name(decon, np, &decon->regs.sramc_d_regs[1],
 				"sramc1_d", REGS_DECON_SRAMC1))
 		goto err_sramc_d;
 
