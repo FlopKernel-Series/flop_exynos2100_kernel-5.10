@@ -418,7 +418,7 @@ void __init fdt_init_reserved_mem(void)
 				if (of_get_flat_dt_prop(node, "ion,recyclable", NULL))
 					reusable = true;
 #elif IS_ENABLED(CONFIG_RBIN)
-				if (!strcmp(rmem->name, "rbin")) {
+				if (!strcmp(rmem->name, "camera_heap")) {
 					if (under_8GB_device()) {
 						rbin_total = rmem->size >> PAGE_SHIFT;
 						reusable = true;
