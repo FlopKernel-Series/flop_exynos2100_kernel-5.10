@@ -390,7 +390,7 @@ static void set_protection(struct writeback_device *wb, uint64_t modifier)
 	if (wb->protection == protection)
 		return;
 
-	protection_id = PROT_WB0;
+	protection_id = PROT_WB1;
 
 	ret = exynos_smc(SMC_PROTECTION_SET, 0, protection_id,
 			(protection ? SMC_PROTECTION_ENABLE :

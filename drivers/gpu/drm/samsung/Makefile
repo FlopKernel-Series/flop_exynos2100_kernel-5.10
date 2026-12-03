@@ -3,7 +3,6 @@
 obj-$(CONFIG_MCD_PANEL)		  += panel/
 obj-$(CONFIG_DRM_SAMSUNG_DPU)	+= dpu/
 
-obj-$(CONFIG_SEC_DISPLAYPORT_EXT_FUNCTION)	+= dp_logger/
 subdir-ccflags-$(CONFIG_SEC_KUNIT) += \
 	-Wframe-larger-than=8192 \
 	-Wno-unused-variable \

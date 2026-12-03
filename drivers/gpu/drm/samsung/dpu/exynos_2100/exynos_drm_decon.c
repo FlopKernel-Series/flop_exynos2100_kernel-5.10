@@ -54,7 +54,7 @@
 
 #include <soc/samsung/exynos-pd.h>
 #include <soc/samsung/exynos-devfreq.h>
-#include <dt-bindings/soc/samsung/s5e9925-devfreq.h>
+#include <dt-bindings/soc/samsung/exynos2100-devfreq.h>
 #include <linux/sec_debug.h>
 
 #include <decon_cal.h>

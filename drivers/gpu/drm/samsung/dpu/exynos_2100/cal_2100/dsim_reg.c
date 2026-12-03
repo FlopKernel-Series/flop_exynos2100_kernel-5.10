@@ -15,10 +15,44 @@
  * published by the Free Software Foundation.
  */
 
-#include "../dsim.h"
-#include "../panels/exynos_panel_drv.h"
-#include "regs-decon.h"
-#include <linux/iopoll.h>
+#include <cal_config.h>
+#include <dsim_cal.h>
+#include <regs-dsim.h>
+#include <regs-decon.h>
+
+static struct cal_regs_desc regs_desc[REGS_DSIM_TYPE_MAX][MAX_DSI_CNT];
+
+#define dsim_regs_desc(id)				(&regs_desc[REGS_DSIM_DSI][id])
+#define dsim_read(id, offset)				cal_read(dsim_regs_desc(id), offset)
+#define dsim_write(id, offset, val)			cal_write(dsim_regs_desc(id), offset, val)
+#define dsim_read_mask(id, offset, mask)		cal_read_mask(dsim_regs_desc(id), offset, mask)
+#define dsim_write_mask(id, offset, val, mask)		cal_write_mask(dsim_regs_desc(id), offset, val, mask)
+
+#define dphy_regs_desc(id)				(&regs_desc[REGS_DSIM_PHY][id])
+#define dsim_phy_read(id, offset)			cal_read(dphy_regs_desc(id), offset)
+#define dsim_phy_write(id, offset, val)			cal_write(dphy_regs_desc(id), offset, val)
+#define dsim_phy_read_mask(id, offset, mask)		cal_read_mask(dphy_regs_desc(id), offset, mask)
+#define dsim_phy_write_mask(id, offset, val, mask)	cal_write_mask(dphy_regs_desc(id), offset, val, mask)
+
+#define dphy_bias_regs_desc(id)				(&regs_desc[REGS_DSIM_PHY_BIAS][id])
+#define dsim_phy_extra_write(id, offset, val)		cal_write(dphy_bias_regs_desc(id), offset, val)
+
+#define sys_regs_desc(id)				(&regs_desc[REGS_DSIM_SYS][id])
+#define dsim_sys_read(id, offset)			cal_read(sys_regs_desc(id), offset)
+#define dsim_sys_write(id, offset, val)			cal_write(sys_regs_desc(id), offset, val)
+#define dsim_sys_write_mask(id, offset, val, mask)	cal_write_mask(sys_regs_desc(id), offset, val, mask)
+
+#define dsim_err(fmt, ...)	cal_log_err(0, fmt, ##__VA_ARGS__)
+#define dsim_warn(fmt, ...)	cal_log_warn(0, fmt, ##__VA_ARGS__)
+#define dsim_info(fmt, ...)	cal_log_info(0, fmt, ##__VA_ARGS__)
+#define dsim_dbg(fmt, ...)	cal_log_debug(0, fmt, ##__VA_ARGS__)
+
+void dsim_regs_desc_init(void __iomem *regs, const char *name,
+		enum dsim_regs_type type, unsigned int id)
+{
+	cal_regs_desc_check(type, id, REGS_DSIM_TYPE_MAX, MAX_DSI_CNT);
+	cal_regs_desc_set(regs_desc, regs, name, type, id);
+}
 
 #ifndef AP_OSC_KHZ
 #define AP_OSC_KHZ	(26000)
@@ -626,13 +660,12 @@ static void dsim_reg_set_dpdn_swap(u32 id, u32 clk_swap)
 /******************* DSIM CAL functions *************************/
 static void dsim_reg_sw_reset(u32 id)
 {
-	struct dsim_device *dsim = get_dsim_drvdata(id);
 	u32 val;
 	int ret;
 
 	dsim_write_mask(id, DSIM_SWRST, ~0, DSIM_SWRST_RESET);
 
-	ret = readl_poll_timeout(dsim->res.regs + DSIM_SWRST, val,
+	ret = readl_poll_timeout(dsim_regs_desc(id)->regs + DSIM_SWRST, val,
 			!(val & DSIM_SWRST_RESET), 10, 2000);
 	if (ret)
 		dsim_err("dsim%d sw reset timeout\n", id);
@@ -666,11 +699,10 @@ static void dsim_reg_enable_lane(u32 id, u32 lane, u32 en)
 #if !defined(CONFIG_EXYNOS_EMUL_DISP)
 static int dsim_reg_wait_phy_ready_clane(u32 id, bool en)
 {
-	struct dsim_device *dsim = get_dsim_drvdata(id);
 	u32 val;
 	int ret;
 
-	ret = readl_poll_timeout(dsim->res.phy_regs + DSIM_PHY_MC_GNR_CON0,
+	ret = readl_poll_timeout(dphy_regs_desc(id)->regs + DSIM_PHY_MC_GNR_CON0,
 			val, (en == DSIM_PHY_PHY_READY_GET(val)), 10, 2000);
 	if (ret) {
 		dsim_err("PHY clock lane is not ready[timeout]\n");
@@ -682,13 +714,12 @@ static int dsim_reg_wait_phy_ready_clane(u32 id, bool en)
 
 static int dsim_reg_wait_phy_ready_dlane(u32 id, u32 lane_id, bool en)
 {
-	struct dsim_device *dsim = get_dsim_drvdata(id);
 	u32 val, reg_id;
 	int ret;
 
 	reg_id = DSIM_PHY_MD_GNR_CON0(lane_id);
 
-	ret = readl_poll_timeout(dsim->res.phy_regs + reg_id, val,
+	ret = readl_poll_timeout(dphy_regs_desc(id)->regs + reg_id, val,
 			(en == DSIM_PHY_PHY_READY_GET(val)), 10, 2000);
 	if (ret) {
 		dsim_err("PHY data lane%d is not ready[timeout]\n", lane_id);
@@ -776,7 +807,6 @@ static u32 dsim_reg_is_pll_stable(u32 id)
 
 static int dsim_reg_enable_pll(u32 id, u32 en)
 {
-	struct dsim_device *dsim = get_dsim_drvdata(id);
 	u32 val;
 	int ret;
 
@@ -785,7 +815,7 @@ static int dsim_reg_enable_pll(u32 id, u32 en)
 
 	dsim_reg_set_pll(id, en);
 
-	ret = readl_poll_timeout(dsim->res.phy_regs + DSIM_PHY_PLL_STAT0,
+	ret = readl_poll_timeout(dphy_regs_desc(id)->regs + DSIM_PHY_PLL_STAT0,
 			val,
 			en ? DSIM_PHY_PLL_LOCK_GET(val) :
 			!DSIM_PHY_PLL_LOCK_GET(val),
@@ -930,16 +960,16 @@ static void dsim_reg_set_sync_area(u32 id, u32 vsa, u32 hsa)
 	dsim_write(id, DSIM_SYNC, val);
 }
 
-static void dsim_reg_set_resol(u32 id, struct exynos_panel_info *lcd_info)
+static void dsim_reg_set_resol(u32 id, struct dsim_reg_config *config)
 {
 	u32 height, width, val;
 
-	if (lcd_info->dsc.en)
-		width = lcd_info->dsc.enc_sw * lcd_info->dsc.slice_num;
+	if (config->dsc.enabled)
+		width = config->dsc.slice_width * config->dsc.slice_count / 3;
 	else
-		width = lcd_info->xres;
+		width = config->p_timing.hactive;
 
-	height = lcd_info->yres;
+	height = config->p_timing.vactive;
 
 	val = DSIM_RESOL_VRESOL(height) | DSIM_RESOL_HRESOL(width);
 
@@ -953,12 +983,12 @@ static void dsim_reg_set_vresol(u32 id, u32 vresol)
 	dsim_write_mask(id, DSIM_RESOL, val, DSIM_RESOL_VRESOL_MASK);
 }
 
-static void dsim_reg_set_hresol(u32 id, u32 hresol, struct exynos_panel_info *lcd)
+static void dsim_reg_set_hresol(u32 id, u32 hresol, struct dsim_reg_config *config)
 {
 	u32 width, val;
 
-	if (lcd->dsc.en)
-		width = lcd->dsc.enc_sw * lcd->dsc.slice_num;
+	if (config->dsc.enabled)
+		width = config->dsc.slice_width * config->dsc.slice_count / 3;
 	else
 		width = hresol;
 
@@ -967,15 +997,15 @@ static void dsim_reg_set_hresol(u32 id, u32 hresol, struct exynos_panel_info *lc
 	dsim_write_mask(id, DSIM_RESOL, val, DSIM_RESOL_HRESOL_MASK);
 }
 
-static void dsim_reg_set_porch(u32 id, struct exynos_panel_info *lcd)
+void dsim_reg_set_porch(u32 id, struct dsim_reg_config *config)
 {
-	if (lcd->mode == DECON_VIDEO_MODE) {
-		dsim_reg_set_vporch(id, lcd->vbp, lcd->vfp);
+	if (config->mode == DSIM_VIDEO_MODE) {
+		dsim_reg_set_vporch(id, config->p_timing.vbp, config->p_timing.vfp);
 		dsim_reg_set_vfp_detail(id,
 				DSIM_CMD_ALLOW_VALUE,
 				DSIM_STABLE_VFP_VALUE);
-		dsim_reg_set_hporch(id, lcd->hfp, lcd->hbp);
-		dsim_reg_set_sync_area(id, lcd->vsa, lcd->hsa);
+		dsim_reg_set_hporch(id, config->p_timing.hfp, config->p_timing.hbp);
+		dsim_reg_set_sync_area(id, config->p_timing.vsa, config->p_timing.hsa);
 	}
 }
 
@@ -995,32 +1025,33 @@ static void dsim_reg_set_vt_htiming1(u32 id, u32 hfp_period, u32 hbp_period)
 	dsim_write(id, DSIM_VT_HTIMING1, val);
 }
 
-static void dsim_reg_set_hperiod(u32 id, struct exynos_panel_info *lcd)
+static void dsim_reg_set_hperiod(u32 id, struct dsim_reg_config *config,
+		struct dsim_clks *clks)
 {
-	u32 vclk,  wclk;
+	u32 vclk, wclk;
 	u32 hblank, vblank;
 	u32 width, height;
 	u32 hact_period, hsa_period, hbp_period, hfp_period;
 
-	if (lcd->dsc.en)
-		width = lcd->dsc.enc_sw * lcd->dsc.slice_num;
+	if (config->dsc.enabled)
+		width = config->p_timing.hactive / 3;
 	else
-		width = lcd->xres;
+		width = config->p_timing.hactive;
 
-	height = lcd->yres;
+	height = config->p_timing.vactive;
 
-	if (lcd->mode == DECON_VIDEO_MODE) {
-		hblank = lcd->hsa + lcd->hbp + lcd->hfp;
-		vblank = lcd->vsa + lcd->vbp + lcd->vfp;
+	if (config->mode == DSIM_VIDEO_MODE) {
+		hblank = config->p_timing.hsa + config->p_timing.hbp + config->p_timing.hfp;
+		vblank = config->p_timing.vsa + config->p_timing.vbp + config->p_timing.vfp;
 		vclk = DIV_ROUND_CLOSEST((width + hblank) * (height + vblank) *
-				lcd->fps, 1000000);
-		wclk = DIV_ROUND_CLOSEST(lcd->hs_clk, 16);
+				config->p_timing.vrefresh, 1000000);
+		wclk = DIV_ROUND_CLOSEST(clks->hs_clk, 16);
 
 		/* round calculation to reduce fps error */
 		hact_period = DIV_ROUND_CLOSEST(width * wclk, vclk);
-		hsa_period = DIV_ROUND_CLOSEST(lcd->hsa * wclk, vclk);
-		hbp_period = DIV_ROUND_CLOSEST(lcd->hbp * wclk, vclk);
-		hfp_period = DIV_ROUND_CLOSEST(lcd->hfp * wclk, vclk);
+		hsa_period = DIV_ROUND_CLOSEST(config->p_timing.hsa * wclk, vclk);
+		hbp_period = DIV_ROUND_CLOSEST(config->p_timing.hbp * wclk, vclk);
+		hfp_period = DIV_ROUND_CLOSEST(config->p_timing.hfp * wclk, vclk);
 
 		dsim_reg_set_vt_htiming0(id, hsa_period, hact_period);
 		dsim_reg_set_vt_htiming1(id, hfp_period, hbp_period);
@@ -1069,14 +1100,6 @@ static u32 dsim_reg_get_display_mode(u32 id)
 	return DSIM_CONFIG_DISPLAY_MODE_GET(val);
 }
 
-enum dsim_datalane_status dsim_reg_get_datalane_status(u32 id)
-{
-	u32 val;
-
-	val = dsim_read(id, DSIM_LINK_STATUS2);
-	return DSIM_LINK_STATUS2_DATALANE_STATUS_GET(val);
-}
-
 static void dsim_reg_enable_dsc(u32 id, u32 en)
 {
 	u32 val = en ? ~0 : 0;
@@ -1084,26 +1107,18 @@ static void dsim_reg_enable_dsc(u32 id, u32 en)
 	dsim_write_mask(id, DSIM_CONFIG, val, DSIM_CONFIG_CPRS_EN);
 }
 
-static void dsim_reg_set_cprl_ctrl(u32 id, struct exynos_panel_info *lcd_info)
+static void dsim_reg_set_cprl_ctrl(u32 id, struct dsim_reg_config *config)
 {
 	u32 multi_slice = 1;
 	u32 val;
 
-	/* if multi-slice(2~4 slices) DSC compression is used in video mode
-	 * MULTI_SLICE_PACKET configuration must be matched
-	 * to DDI's configuration
-	 */
-	if (lcd_info->mode == DECON_MIPI_COMMAND_MODE)
+	if (config->mode == DSIM_COMMAND_MODE)
 		multi_slice = 1;
-	else if (lcd_info->mode == DECON_VIDEO_MODE)
-		multi_slice = lcd_info->dsc.slice_num > 1 ? 1 : 0;
+	else if (config->mode == DSIM_VIDEO_MODE)
+		multi_slice = config->dsc.slice_count > 1 ? 1 : 0;
 
-	/* if MULTI_SLICE_PACKET is enabled,
-	 * only one packet header is transferred
-	 * for multi slice
-	 */
 	val = DSIM_CPRS_CTRL_MULI_SLICE_PACKET(multi_slice)
-		| DSIM_CPRS_CTRL_NUM_OF_SLICE(lcd_info->dsc.slice_num);
+		| DSIM_CPRS_CTRL_NUM_OF_SLICE(config->dsc.slice_count);
 
 	dsim_write(id, DSIM_CPRS_CTRL, val);
 }
@@ -1123,36 +1138,28 @@ static void dsim_reg_get_num_of_slice(u32 id, u32 *num_of_slice)
 	*num_of_slice = DSIM_CPRS_CTRL_NUM_OF_SLICE_GET(val);
 }
 
-static void dsim_reg_set_multi_slice(u32 id, struct exynos_panel_info *lcd_info)
+static void dsim_reg_set_multi_slice(u32 id, struct dsim_reg_config *config)
 {
 	u32 multi_slice = 1;
 	u32 val;
 
-	/* if multi-slice(2~4 slices) DSC compression is used in video mode
-	 * MULTI_SLICE_PACKET configuration must be matched
-	 * to DDI's configuration
-	 */
-	if (lcd_info->mode == DECON_MIPI_COMMAND_MODE)
+	if (config->mode == DSIM_COMMAND_MODE)
 		multi_slice = 1;
-	else if (lcd_info->mode == DECON_VIDEO_MODE)
-		multi_slice = lcd_info->dsc.slice_num > 1 ? 1 : 0;
+	else if (config->mode == DSIM_VIDEO_MODE)
+		multi_slice = config->dsc.slice_count > 1 ? 1 : 0;
 
-	/* if MULTI_SLICE_PACKET is enabled,
-	 * only one packet header is transferred
-	 * for multi slice
-	 */
 	val = multi_slice ? ~0 : 0;
 	dsim_write_mask(id, DSIM_CPRS_CTRL, val,
 				DSIM_CPRS_CTRL_MULI_SLICE_PACKET_MASK);
 }
 
-static void dsim_reg_set_size_of_slice(u32 id, struct exynos_panel_info *lcd_info)
+static void dsim_reg_set_size_of_slice(u32 id, struct dsim_reg_config *config)
 {
-	u32 slice_w = lcd_info->dsc.dec_sw;
+	u32 slice_w = DIV_ROUND_UP(config->dsc.slice_width * config->bpc, 8);
 	u32 val_01 = 0;
 	u32 val_23 = 0;
 
-	if (lcd_info->dsc.slice_num == 4) {
+	if (config->dsc.slice_count == 4) {
 		val_01 = DSIM_SLICE01_SIZE_OF_SLICE1(slice_w) |
 			DSIM_SLICE01_SIZE_OF_SLICE0(slice_w);
 		val_23 = DSIM_SLICE23_SIZE_OF_SLICE3(slice_w) |
@@ -1160,18 +1167,18 @@ static void dsim_reg_set_size_of_slice(u32 id, struct exynos_panel_info *lcd_inf
 
 		dsim_write(id, DSIM_SLICE01, val_01);
 		dsim_write(id, DSIM_SLICE23, val_23);
-	} else if (lcd_info->dsc.slice_num == 2) {
+	} else if (config->dsc.slice_count == 2) {
 		val_01 = DSIM_SLICE01_SIZE_OF_SLICE1(slice_w) |
 			DSIM_SLICE01_SIZE_OF_SLICE0(slice_w);
 
 		dsim_write(id, DSIM_SLICE01, val_01);
-	} else if (lcd_info->dsc.slice_num == 1) {
+	} else if (config->dsc.slice_count == 1) {
 		val_01 = DSIM_SLICE01_SIZE_OF_SLICE0(slice_w);
 
 		dsim_write(id, DSIM_SLICE01, val_01);
 	} else {
 		dsim_err("not supported slice mode. dsc(%d), slice(%d)\n",
-				lcd_info->dsc.cnt, lcd_info->dsc.slice_num);
+				config->dsc.dsc_count, config->dsc.slice_count);
 	}
 }
 
@@ -1222,18 +1229,18 @@ static void dsim_reg_get_cmd_timer(unsigned int fps, unsigned int *te_protect,
 	*te_timeout = hs_clk * (100 + TE_MARGIN * 2) * 100 / fps / 16;
 }
 
-void dsim_reg_set_cmd_ctrl(u32 id, struct exynos_panel_info *lcd_info,
+void dsim_reg_set_cmd_ctrl(u32 id, struct dsim_reg_config *config,
 						struct dsim_clks *clks)
 {
 	unsigned int time_stable_vfp;
 	unsigned int time_te_protect_on;
 	unsigned int time_te_tout;
 
-	if (lcd_info->dsc.en)
-		time_stable_vfp = lcd_info->xres * DSIM_STABLE_VFP_VALUE / 100;
+	if (config->dsc.enabled)
+		time_stable_vfp = config->p_timing.hactive * DSIM_STABLE_VFP_VALUE / 100;
 	else
-		time_stable_vfp = lcd_info->xres * DSIM_STABLE_VFP_VALUE * 3 / 100;
-	dsim_reg_get_cmd_timer(lcd_info->fps, &time_te_protect_on,
+		time_stable_vfp = config->p_timing.hactive * DSIM_STABLE_VFP_VALUE * 3 / 100;
+	dsim_reg_get_cmd_timer(config->p_timing.vrefresh, &time_te_protect_on,
 			&time_te_tout, clks->hs_clk);
 	dsim_reg_set_cmd_te_ctrl0(id, time_stable_vfp);
 	dsim_reg_set_cmd_te_ctrl1(id, time_te_protect_on, time_te_tout);
@@ -1296,7 +1303,7 @@ static void dsim_reg_set_link_clock(u32 id, u32 en)
 	dsim_write_mask(id, DSIM_CLK_CTRL, val, DSIM_CLK_CTRL_CLOCK_SEL);
 }
 
-static int dsim_reg_get_link_clock(u32 id)
+int dsim_reg_get_link_clock(u32 id)
 {
 	int val = 0;
 
@@ -1621,23 +1628,19 @@ static int dsim_reg_get_dphy_timing(u32 hs_clk, u32 esc_clk,
 	return 0;
 }
 
-static void dsim_reg_set_config(u32 id, struct exynos_panel_info *lcd_info,
+static void dsim_reg_set_config(u32 id, struct dsim_reg_config *config,
 		struct dsim_clks *clks)
 {
 	u32 threshold;
 	u32 num_of_slice;
 	u32 num_of_transfer;
-#if !IS_ENABLED(CONFIG_MCD_PANEL)
-	u32 idx;
-#endif
 
 #if !defined(BRINGUP_DSIM_BIST)
 	/* shadow read disable */
 	dsim_reg_enable_shadow_read(id, 1);
-	/* dsim_reg_enable_shadow(id, 1); */
 #endif
 
-	if (lcd_info->mode == DECON_VIDEO_MODE)
+	if (config->mode == DSIM_VIDEO_MODE)
 		dsim_reg_enable_clocklane(id, 0);
 	else
 		dsim_reg_enable_noncont_clock(id, 1);
@@ -1650,43 +1653,36 @@ static void dsim_reg_set_config(u32 id, struct exynos_panel_info *lcd_info,
 	dsim_reg_set_cmd_transfer_mode(id, 0);
 	dsim_reg_set_stop_state_cnt(id);
 
-	if (lcd_info->mode == DECON_MIPI_COMMAND_MODE) {
-#if IS_ENABLED(CONFIG_MCD_PANEL)
-		dsim_reg_set_cm_underrun_lp_ref(id,
-				lcd_info->cmd_lp_ref);
-#else
-		idx = lcd_info->cur_mode_idx;
-		dsim_reg_set_cm_underrun_lp_ref(id,
-				lcd_info->display_mode[idx].cmd_lp_ref);
-#endif
-	}
+	if (config->mode == DSIM_COMMAND_MODE)
+		dsim_reg_set_cm_underrun_lp_ref(id, config->cmd_underrun_cnt);
 
-	if (lcd_info->dsc.en)
-		threshold = lcd_info->dsc.enc_sw * lcd_info->dsc.slice_num;
+	if (config->dsc.enabled)
+		threshold = config->dsc.slice_width * config->dsc.slice_count / 3;
 	else
-		threshold = lcd_info->xres;
+		threshold = config->p_timing.hactive;
 
 	dsim_reg_set_threshold(id, threshold);
 
-	dsim_reg_set_resol(id, lcd_info);
-	dsim_reg_set_porch(id, lcd_info);
+	dsim_reg_set_resol(id, config);
+	dsim_reg_set_porch(id, config);
 
-	if (lcd_info->mode == DECON_MIPI_COMMAND_MODE) {
-		if (lcd_info->dsc.en)
+	if (config->mode == DSIM_COMMAND_MODE) {
+		if (config->dsc.enabled)
 			/* use 1-line transfer only */
-			num_of_transfer = lcd_info->yres;
+			num_of_transfer = config->p_timing.vactive;
 		else
-			num_of_transfer = lcd_info->xres * lcd_info->yres
-							/ threshold;
+			num_of_transfer = config->p_timing.hactive *
+				config->p_timing.vactive / threshold;
 
 		dsim_reg_set_num_of_transfer(id, num_of_transfer);
 	} else {
-		num_of_transfer = lcd_info->xres * lcd_info->yres / threshold;
+		num_of_transfer = config->p_timing.hactive *
+			config->p_timing.vactive / threshold;
 		dsim_reg_set_num_of_transfer(id, num_of_transfer);
 	}
 
 	/* set number of lanes, eotp enable, per_frame_read, pixformat, vc_id */
-	dsim_reg_set_config_options(id, lcd_info->data_lane -1, 1, 0,
+	dsim_reg_set_config_options(id, config->data_lane_cnt - 1, 1, 0,
 			DSIM_PIXEL_FORMAT_RGB24, 0);
 
 	/* CPSR & VIDEO MODE can be set when shadow enable on */
@@ -1695,20 +1691,20 @@ static void dsim_reg_set_config(u32 id, struct exynos_panel_info *lcd_info,
 	dsim_reg_enable_shadow(id, 1);
 #endif
 
-	if (lcd_info->mode == DECON_VIDEO_MODE) {
+	if (config->mode == DSIM_VIDEO_MODE) {
 		dsim_reg_set_video_mode(id, DSIM_CONFIG_VIDEO_MODE);
-		dsim_reg_set_hperiod(id, lcd_info);
+		dsim_reg_set_hperiod(id, config, clks);
 		dsim_dbg("%s: video mode set\n", __func__);
 	} else {
 		dsim_reg_set_video_mode(id, 0);
 		dsim_dbg("%s: command mode set\n", __func__);
 	}
 
-	dsim_reg_enable_dsc(id, lcd_info->dsc.en);
-	if (lcd_info->mode == DECON_MIPI_COMMAND_MODE)
+	dsim_reg_enable_dsc(id, config->dsc.enabled);
+	if (config->mode == DSIM_COMMAND_MODE)
 		dsim_reg_enable_shadow(id, 0);
 
-	if (lcd_info->mode == DECON_VIDEO_MODE) {
+	if (config->mode == DSIM_VIDEO_MODE) {
 		dsim_reg_disable_hsa(id, 0);
 		dsim_reg_disable_hbp(id, 0);
 		dsim_reg_disable_hfp(id, 1);
@@ -1718,26 +1714,26 @@ static void dsim_reg_set_config(u32 id, struct exynos_panel_info *lcd_info,
 		dsim_reg_enable_clocklane(id, 0);
 	}
 
-	if (lcd_info->dsc.en) {
+	if (config->dsc.enabled) {
 		dsim_dbg("%s: dsc configuration is set\n", __func__);
-		dsim_reg_set_cprl_ctrl(id, lcd_info);
-		dsim_reg_set_size_of_slice(id, lcd_info);
+		dsim_reg_set_cprl_ctrl(id, config);
+		dsim_reg_set_size_of_slice(id, config);
 
 		dsim_reg_get_num_of_slice(id, &num_of_slice);
 		dsim_dbg("dsim%d: number of DSC slice(%d)\n", id, num_of_slice);
 		dsim_reg_print_size_of_slice(id);
 	}
 
-	if (lcd_info->mode == DECON_VIDEO_MODE) {
+	if (config->mode == DSIM_VIDEO_MODE) {
 		dsim_reg_set_multi_packet_count(id, DSIM_PH_FIFOCTRL_THRESHOLD);
 		dsim_reg_enable_multi_cmd_packet(id, 0);
 	}
 	dsim_reg_enable_packetgo(id, 0);
 
-	if (lcd_info->mode == DECON_MIPI_COMMAND_MODE) {
-		dsim_reg_set_cmd_ctrl(id, lcd_info, clks);
-	} else if (lcd_info->mode == DECON_VIDEO_MODE) {
-		dsim_reg_set_vt_compensate(id, lcd_info->vt_compensation);
+	if (config->mode == DSIM_COMMAND_MODE) {
+		dsim_reg_set_cmd_ctrl(id, config, clks);
+	} else if (config->mode == DSIM_VIDEO_MODE) {
+		dsim_reg_set_vt_compensate(id, config->vt_compensation);
 		dsim_reg_set_vstatus_int(id, DSIM_VSYNC);
 	}
 
@@ -2103,28 +2099,25 @@ static void dsim_reg_set_dphy_pll_stable_cnt(u32 id, u32 cnt)
 
 /******************** EXPORTED DSIM CAL APIs ********************/
 
-void dpu_sysreg_select_dphy_rst_control(void __iomem *sysreg, u32 dsim_id,
-		u32 sel)
+static void dpu_sysreg_select_dphy_rst_control(u32 dsim_id, u32 sel)
 {
 	u32 phy_num = dsim_id;
-	u32 old = readl(sysreg + DISP_DPU_MIPI_PHY_CON);
 	u32 val = sel ? ~0 : 0;
 	u32 mask = SEL_RESET_DPHY_MASK(phy_num);
 
-	val = (val & mask) | (old & ~mask);
-	writel(val, sysreg + DISP_DPU_MIPI_PHY_CON);
-	dsim_dbg("%s: phy_con_sel val=0x%x", __func__, val);
+	dsim_sys_write_mask(dsim_id, DISP_DPU_MIPI_PHY_CON, val, mask);
+	dsim_dbg("%s: phy_con_sel val=0x%x", __func__,
+		 dsim_sys_read(dsim_id, DISP_DPU_MIPI_PHY_CON));
 }
 
-void dpu_sysreg_dphy_reset(void __iomem *sysreg, u32 dsim_id, u32 rst)
+static void dpu_sysreg_dphy_reset(u32 dsim_id, u32 rst)
 {
-	u32 old = readl(sysreg + DISP_DPU_MIPI_PHY_CON);
 	u32 val = rst ? ~0 : 0;
 	u32 mask = dsim_id ? M_RESETN_M4S4_MODULE_MASK : M_RESETN_M4S4_TOP_MASK;
 
-	val = (val & mask) | (old & ~mask);
-	writel(val, sysreg + DISP_DPU_MIPI_PHY_CON);
-	dsim_dbg("%s: phy_con_rst val=0x%x", __func__, val);
+	dsim_sys_write_mask(dsim_id, DISP_DPU_MIPI_PHY_CON, val, mask);
+	dsim_dbg("%s: phy_con_rst val=0x%x", __func__,
+		 dsim_sys_read(dsim_id, DISP_DPU_MIPI_PHY_CON));
 }
 
 static u32 dsim_reg_translate_lanecnt_to_lanes(u32 lanecnt)
@@ -2138,85 +2131,15 @@ static u32 dsim_reg_translate_lanecnt_to_lanes(u32 lanecnt)
 	return lanes;
 }
 
-/* This function is just for dsim basic initialization for reading panel id */
-void dsim_reg_preinit(u32 id)
-{
-	u32 lanes;
-	struct dsim_device *dsim = get_dsim_drvdata(id);
-	struct dsim_clks clks;
-	struct exynos_panel_info lcd_info;
-	u32 idx;
-
-	/* default configuration just for reading panel id */
-	memset(&clks, 0, sizeof(struct dsim_clks));
-	clks.hs_clk = 898;
-	clks.esc_clk = 20;
-	memset(&lcd_info, 0, sizeof(struct exynos_panel_info));
-	lcd_info.mode = DECON_MIPI_COMMAND_MODE;
-	lcd_info.xres = 1080;
-	lcd_info.yres = 1920;
-	lcd_info.dphy_pms.p = 0x02;
-	lcd_info.dphy_pms.m = 0x8A;
-	lcd_info.dphy_pms.s = 0x01;
-	lcd_info.data_lane = 4;
-	lcd_info.cur_mode_idx = 0;
-	idx = lcd_info.cur_mode_idx;
-	lcd_info.display_mode[idx].cmd_lp_ref = 3022;
-#if IS_ENABLED(CONFIG_MCD_PANEL)
-	lcd_info.cmd_lp_ref = 3022;
-#endif
-
-	/* DPHY reset control from SYSREG(0) */
-	dpu_sysreg_select_dphy_rst_control(dsim->res.ss_regs, dsim->id, 0);
-
-	lanes = dsim_reg_translate_lanecnt_to_lanes(lcd_info.data_lane);
-
-	/* choose OSC_CLK */
-	dsim_reg_set_link_clock(id, 0);
-
-	dsim_reg_sw_reset(id);
-	dsim_reg_set_lanes(id, lanes, 1);
-	dsim_reg_set_esc_clk_on_lane(id, 1, lanes);
-	dsim_reg_enable_word_clock(id, 1);
-
-	/* Enable DPHY reset : DPHY reset start */
-	dpu_sysreg_dphy_reset(dsim->res.ss_regs, id, 0);
-
-	/* panel power on and reset are mandatory for reading panel id */
-	dsim_set_panel_power(dsim, 1);
-
-	dsim_reg_set_clocks(id, &clks, &lcd_info.dphy_pms, 1);
-	dsim_reg_set_lanes_dphy(id, lanes, true);
-	dpu_sysreg_dphy_reset(dsim->res.ss_regs, id, 1); /* Release DPHY reset */
-
-	dsim_reg_set_link_clock(id, 1);	/* Selection to word clock */
-
-	dsim_reg_set_config(id, &lcd_info, &clks);
-
-	dsim_reset_panel(dsim);
-}
-
-void dsim_reg_init(u32 id, struct exynos_panel_info *lcd_info, struct dsim_clks *clks,
+void dsim_reg_init(u32 id, struct dsim_reg_config *config, struct dsim_clks *clks,
 		bool panel_ctrl)
 {
 	u32 lanes;
-#if !defined(CONFIG_EXYNOS_LCD_ON_UBOOT)
-	struct dsim_device *dsim = get_dsim_drvdata(id);
-#endif
-
-	if (dsim->state == DSIM_STATE_INIT) {
-		if (dsim_reg_get_link_clock(dsim->id)) {
-			dsim_info("dsim%d is already enabled in bootloader\n", dsim->id);
-			/* to prevent irq storm that may occur in the OFF STATE */
-			dsim_reg_clear_int(id, 0xffffffff);
-			return;
-		}
-	}
 
 	/* DPHY reset control from SYSREG(0) */
-	dpu_sysreg_select_dphy_rst_control(dsim->res.ss_regs, dsim->id, 0);
+	dpu_sysreg_select_dphy_rst_control(id, 0);
 
-	lanes = dsim_reg_translate_lanecnt_to_lanes(lcd_info->data_lane);
+	lanes = dsim_reg_translate_lanecnt_to_lanes(config->data_lane_cnt);
 
 	/* choose OSC_CLK */
 	dsim_reg_set_link_clock(id, 0);
@@ -2230,37 +2153,22 @@ void dsim_reg_init(u32 id, struct exynos_panel_info *lcd_info, struct dsim_clks 
 	dsim_reg_enable_word_clock(id, 1);
 
 	/* Enable DPHY reset : DPHY reset start */
-	dpu_sysreg_dphy_reset(dsim->res.ss_regs, id, 0);
-
-#if defined(CONFIG_EXYNOS_LCD_ON_UBOOT)
-	/* TODO: This code will be implemented as uboot style */
-#else
-	/* Panel power on */
-	if (panel_ctrl)
-		dsim_set_panel_power(dsim, 1);
-#endif
+	dpu_sysreg_dphy_reset(id, 0);
 
 #if !defined(CONFIG_EXYNOS_EMUL_DISP)
-	dsim_reg_set_clocks(id, clks, &lcd_info->dphy_pms, 1);
+	dsim_reg_set_clocks(id, clks, &config->dphy_pms, 1);
 
 	dsim_reg_set_lanes_dphy(id, lanes, true);
 #endif
 
-	dpu_sysreg_dphy_reset(dsim->res.ss_regs, id, 1); /* Release DPHY reset */
+	dpu_sysreg_dphy_reset(id, 1); /* Release DPHY reset */
 
 	dsim_reg_set_link_clock(id, 1);	/* Selection to word clock */
 
-	dsim_reg_set_config(id, lcd_info, clks);
+	dsim_reg_set_config(id, config, clks);
 
 #if defined(CONFIG_EXYNOS_PLL_SLEEP)
 	dsim_reg_set_pll_sleep_enable(id, true); /* PHY pll sleep enable */
-#endif
-
-#if defined(CONFIG_EXYNOS_LCD_ON_UBOOT)
-	/* TODO: This code will be implemented as uboot style */
-#else
-	if (panel_ctrl)
-		dsim_reset_panel(dsim);
 #endif
 }
 
@@ -2269,6 +2177,7 @@ void dsim_reg_start(u32 id)
 {
 	dsim_reg_set_hs_clock(id, 1);
 	dsim_reg_set_int(id, 1);
+	dsim_reg_clear_int(id, 0xffffffff);
 }
 
 /* Unset clocks and lanes and stop_state */
@@ -2276,10 +2185,6 @@ int dsim_reg_stop(u32 id, u32 lanes)
 {
 	int err = 0;
 	u32 is_vm;
-
-#if !defined(CONFIG_EXYNOS_EMUL_DISP)
-	struct dsim_device *dsim = get_dsim_drvdata(id);
-#endif
 
 	dsim_reg_clear_int(id, 0xffffffff);
 	/* disable interrupts */
@@ -2300,7 +2205,7 @@ int dsim_reg_stop(u32 id, u32 lanes)
 
 #if !defined(CONFIG_EXYNOS_EMUL_DISP)
 	/* 2. master resetn */
-	dpu_sysreg_dphy_reset(dsim->res.ss_regs, id, 0);
+	dpu_sysreg_dphy_reset(id, 0);
 	/* 3. disable lane */
 	dsim_reg_set_lanes_dphy(id, lanes, false);
 #endif
@@ -2320,29 +2225,29 @@ int dsim_reg_stop(u32 id, u32 lanes)
 	return err;
 }
 
-void dsim_reg_recovery_process(struct dsim_device *dsim)
+void dsim_reg_recovery_process(u32 id)
 {
 	dsim_info("%s +\n", __func__);
 
-	dsim_reg_clear_int(dsim->id, 0xffffffff);
+	dsim_reg_clear_int(id, 0xffffffff);
 
 	/* 0. disable HS clock */
-	if (dsim_reg_set_hs_clock(dsim->id, 0) < 0)
+	if (dsim_reg_set_hs_clock(id, 0) < 0)
 		dsim_err("The CLK lane doesn't be switched to LP mode\n");
 
 	/* 1. clock selection : OSC */
-	dsim_reg_set_link_clock(dsim->id, 0);
+	dsim_reg_set_link_clock(id, 0);
 
 	/* 2. reset & release */
-	dpu_sysreg_dphy_reset(dsim->res.ss_regs, dsim->id, 0);
-	dsim_reg_function_reset(dsim->id);
-	dpu_sysreg_dphy_reset(dsim->res.ss_regs, dsim->id, 1);
+	dpu_sysreg_dphy_reset(id, 0);
+	dsim_reg_function_reset(id);
+	dpu_sysreg_dphy_reset(id, 1);
 
 	/* 3. clock selection : PLL */
-	dsim_reg_set_link_clock(dsim->id, 1);
+	dsim_reg_set_link_clock(id, 1);
 
 	/* 4. enable HS clock */
-	dsim_reg_set_hs_clock(dsim->id, 1);
+	dsim_reg_set_hs_clock(id, 1);
 
 	dsim_info("%s -\n", __func__);
 }
@@ -2363,8 +2268,6 @@ int dsim_reg_stop_and_enter_ulps(u32 id, u32 ddi_type, u32 lanes)
 {
 	int ret = 0;
 	u32 is_vm;
-	struct dsim_device *dsim = get_dsim_drvdata(id);
-	struct dsim_regs regs;
 
 	dsim_reg_clear_int(id, 0xffffffff);
 	/* disable interrupts */
@@ -2389,11 +2292,6 @@ int dsim_reg_stop_and_enter_ulps(u32 id, u32 ddi_type, u32 lanes)
 	/* 3.3 off DPHY */
 	dsim_reg_set_lanes_dphy(id, lanes, false);
 	dsim_reg_set_clocks(id, NULL, NULL, 0);
-
-	if (ret < 0) {
-		dsim_to_regs_param(dsim, &regs);
-		__dsim_dump(id, &regs);
-	}
 
 	/* 3.4 sw reset */
 	dsim_reg_sw_reset(id);
@@ -2434,14 +2332,14 @@ u32 dsim_reg_header_fifo_is_empty(u32 id)
 	return dsim_read_mask(id, DSIM_FIFOCTRL, DSIM_FIFOCTRL_EMPTY_PH_SFR);
 }
 
-u32 dsim_reg_is_writable_fifo_state(u32 id)
+bool dsim_reg_is_writable_fifo_state(u32 id)
 {
 	u32 val = dsim_read(id, DSIM_FIFOCTRL);
 
 	if (DSIM_FIFOCTRL_NUMBER_OF_PH_SFR_GET(val) < DSIM_FIFOCTRL_THRESHOLD)
-		return 1;
+		return true;
 	else
-		return 0;
+		return false;
 }
 
 u32 dsim_reg_payload_fifo_is_empty(u32 id)
@@ -2485,10 +2383,10 @@ int dsim_reg_get_linecount(u32 id, u32 mode)
 {
 	u32 val = 0;
 
-	if (mode == DECON_VIDEO_MODE) {
+	if (mode == DSIM_VIDEO_MODE) {
 		val = dsim_read(id, DSIM_LINK_STATUS0);
 		return DSIM_LINK_STATUS0_VM_LINE_CNT_GET(val);
-	} else if (mode == DECON_MIPI_COMMAND_MODE) {
+	} else if (mode == DSIM_COMMAND_MODE) {
 		val = dsim_read(id, DSIM_LINK_STATUS1);
 		return DSIM_LINK_STATUS1_CMD_TRANSF_CNT_GET(val);
 	}
@@ -2554,71 +2452,61 @@ void dsim_reg_enable_shadow_read(u32 id, u32 en)
 
 void dsim_reg_function_reset(u32 id)
 {
-	struct dsim_device *dsim = get_dsim_drvdata(id);
 	u32 val;
 	int ret;
 
 	dsim_write_mask(id, DSIM_SWRST, ~0, DSIM_SWRST_FUNCRST);
-	ret = readl_poll_timeout(dsim->res.regs + DSIM_SWRST, val,
+	ret = readl_poll_timeout(dsim_regs_desc(id)->regs + DSIM_SWRST, val,
 			!(val & DSIM_SWRST_FUNCRST), 10, 2000);
 	if (ret)
 		dsim_err("dsim%d function reset timeout\n", id);
 }
 
 /* Set porch and resolution to support Partial update */
-void dsim_reg_set_partial_update(u32 id, struct exynos_panel_info *lcd_info)
+void dsim_reg_set_partial_update(u32 id, struct dsim_reg_config *config)
 {
-	dsim_reg_set_vresol(id, lcd_info->yres);
-	dsim_reg_set_hresol(id, lcd_info->xres, lcd_info);
-	dsim_reg_set_porch(id, lcd_info);
-	dsim_reg_set_num_of_transfer(id, lcd_info->yres);
+	dsim_reg_set_vresol(id, config->p_timing.vactive);
+	dsim_reg_set_hresol(id, config->p_timing.hactive, config);
+	dsim_reg_set_porch(id, config);
+	dsim_reg_set_num_of_transfer(id, config->p_timing.vactive);
 }
 
-void dsim_reg_set_mres(u32 id, struct exynos_panel_info *lcd_info)
+void dsim_reg_set_mres(u32 id, struct dsim_reg_config *config)
 {
 	u32 threshold;
 	u32 num_of_slice;
 	u32 num_of_transfer;
-#if !IS_ENABLED(CONFIG_MCD_PANEL)
-	u32 idx;
-#endif
 
-	if (lcd_info->mode != DECON_MIPI_COMMAND_MODE) {
+	if (config->mode != DSIM_COMMAND_MODE) {
 		dsim_info("%s: mode[%d] doesn't support multi resolution\n",
-				__func__, lcd_info->mode);
+				__func__, config->mode);
 		return;
 	}
 
-#if IS_ENABLED(CONFIG_MCD_PANEL)
-	dsim_reg_set_cm_underrun_lp_ref(id,
-			lcd_info->cmd_lp_ref);
-#else
-	idx = lcd_info->cur_mode_idx;
-	dsim_reg_set_cm_underrun_lp_ref(id,
-			lcd_info->display_mode[idx].cmd_lp_ref);
-#endif
+	dsim_reg_set_cm_underrun_lp_ref(id, config->cmd_underrun_cnt);
 
-	if (lcd_info->dsc.en) {
-		threshold = lcd_info->dsc.enc_sw * lcd_info->dsc.slice_num;
+	if (config->dsc.enabled) {
+		threshold = config->dsc.slice_width * config->dsc.slice_count / 3;
 		/* use 1-line transfer only */
-		num_of_transfer = lcd_info->yres;
+		num_of_transfer = config->p_timing.vactive;
 	} else {
-		threshold = lcd_info->xres;
-		num_of_transfer = lcd_info->xres * lcd_info->yres / threshold;
+		threshold = config->p_timing.hactive;
+		num_of_transfer = config->p_timing.hactive *
+			config->p_timing.vactive / threshold;
 	}
 
 	dsim_reg_set_threshold(id, threshold);
-	dsim_reg_set_vresol(id, lcd_info->yres);
-	dsim_reg_set_hresol(id, lcd_info->xres, lcd_info);
-	dsim_reg_set_porch(id, lcd_info);
+	dsim_reg_set_vresol(id, config->p_timing.vactive);
+	dsim_reg_set_hresol(id, config->p_timing.hactive, config);
+	dsim_reg_set_porch(id, config);
 	dsim_reg_set_num_of_transfer(id, num_of_transfer);
 
-	dsim_reg_enable_dsc(id, lcd_info->dsc.en);
-	if (lcd_info->dsc.en) {
+	dsim_reg_enable_dsc(id, config->dsc.enabled);
+	if (config->dsc.enabled) {
 		dsim_dbg("%s: dsc configuration is set\n", __func__);
-		dsim_reg_set_num_of_slice(id, lcd_info->dsc.slice_num);
-		dsim_reg_set_multi_slice(id, lcd_info); /* multi slice */
-		dsim_reg_set_size_of_slice(id, lcd_info);
+		dsim_reg_set_num_of_slice(id, config->dsc.slice_count);
+		dsim_reg_set_multi_slice(id, config); /* multi slice */
+		dsim_reg_set_size_of_slice(id, config);
 
 		dsim_reg_get_num_of_slice(id, &num_of_slice);
 		dsim_dbg("dsim%d: number of DSC slice(%d)\n", id, num_of_slice);
@@ -2626,14 +2514,15 @@ void dsim_reg_set_mres(u32 id, struct exynos_panel_info *lcd_info)
 	}
 }
 
-void dsim_reg_set_bist(u32 id, u32 en)
+void dsim_reg_set_bist(u32 id, bool en, u32 mode)
 {
 	if (en) {
 		dsim_reg_set_bist_te_interval(id, 4505);
-		dsim_reg_set_bist_mode(id, DSIM_GRAY_GRADATION);
+		dsim_reg_set_bist_mode(id, mode);
 		dsim_reg_enable_bist_pattern_move(id, true);
-		dsim_reg_enable_bist(id, en);
 	}
+
+	dsim_reg_enable_bist(id, en);
 }
 
 void dsim_reg_set_cmd_transfer_mode(u32 id, u32 lp)
@@ -2665,10 +2554,7 @@ void dsim_reg_set_dphy_freq_hopping(u32 id, u32 p, u32 m, u32 k, u32 en)
 {
 	u32 val, mask;
 	u32 pll_stable_cnt = (PLL_SLEEP_CNT_MULT + PLL_SLEEP_CNT_MARGIN) * p;
-	u32 time_te_protect_on;
-	u32 time_te_tout;
 	u32 pll_freq;
-	struct dsim_device *dsim = get_dsim_drvdata(id);
 
 	if (en) {
 #if defined(CONFIG_EXYNOS_PLL_SLEEP)
@@ -2689,11 +2575,6 @@ void dsim_reg_set_dphy_freq_hopping(u32 id, u32 p, u32 m, u32 k, u32 en)
 
 		pll_freq = dsim_reg_get_pll_freq(id);
 		dsim_dbg("calculated hsclk is %u MHz\n", pll_freq);
-		dsim_reg_get_cmd_timer(dsim->panel->lcd_info.fps,
-			&time_te_protect_on,
-			&time_te_tout,
-			pll_freq);
-		dsim_reg_set_cmd_te_ctrl1(id, time_te_protect_on, time_te_tout);
 
 		dsim_reg_set_dphy_shadow_update_req(id, 1);
 	} else {
@@ -2773,3 +2654,23 @@ void __dsim_dump(u32 id, struct dsim_regs *regs)
 	dsim_print_hex_dump(regs->regs, regs->regs + 0x0000, 0x124);
 }
 #endif
+
+void dsim_reg_set_burst_cmd(u32 id, enum dsim_panel_mode mode)
+{
+	if (mode == DSIM_VIDEO_MODE) {
+		dsim_reg_set_multi_packet_count(id, DSIM_PH_FIFOCTRL_THRESHOLD);
+		dsim_reg_enable_multi_cmd_packet(id, 1);
+	}
+
+	dsim_reg_enable_packetgo(id, true);
+}
+
+u32 dsim_reg_get_link_status2(u32 id)
+{
+	return dsim_read(id, DSIM_LINK_STATUS2);
+}
+
+u32 dsim_reg_get_dphy_status(u32 id)
+{
+	return dsim_read(id, DSIM_DPHY_STATUS);
+}

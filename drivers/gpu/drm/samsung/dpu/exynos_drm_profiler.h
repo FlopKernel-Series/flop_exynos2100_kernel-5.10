@@ -27,7 +27,7 @@ struct exynos_profiler {
 	ktime_t ems_fence_cnt_time;
 };
 
-#if IS_ENABLED(CONFIG_EXYNOS_GPU_PROFILER)
+#if IS_ENABLED(CONFIG_EXYNOS_GPU_PROFILER) && !IS_ENABLED(CONFIG_SOC_EXYNOS2100)
 void exynos_profiler_update_vsync_cnt(struct exynos_profiler *profiler);
 void exynos_profiler_update_ems_frame_cnt(struct exynos_profiler *profiler);
 void exynos_profiler_update_ems_fence_cnt(struct exynos_profiler *profiler);
