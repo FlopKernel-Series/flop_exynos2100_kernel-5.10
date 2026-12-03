@@ -37,4 +37,11 @@ void stui_close_touch(void);
 void stui_close_display(void);
 long stui_process_cmd(struct file *f, unsigned int cmd, unsigned long arg);
 
+#define STUI_BUFFER_NUM     3
+
+struct stui_buf_info {
+	uint64_t pa[STUI_BUFFER_NUM];
+	size_t size[STUI_BUFFER_NUM];
+};
+
 #endif /* __STUI_CORE_H_ */

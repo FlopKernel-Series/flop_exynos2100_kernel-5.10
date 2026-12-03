@@ -25,6 +25,7 @@
 #include <exynos_drm_tui.h>
 
 #define ION_EXYNOS_FLAG_PROTECTED       (1 << 16)
+#define DEFAULT_BPP			32
 
 static struct dma_buf *g_dma_buf;
 struct dma_buf_attachment *g_attachment;
