@@ -134,7 +134,7 @@
 	secmem: secmem {
 		compatible = "samsung,exynos-secmem";
 		power-domains = <&pd_hsi0>;
-		memory-region = <&crypto>, <&vstream>;
+		memory-region = <&crypto_heap>, <&vstream_heap>;
 		dma-coherent;
 	};
 

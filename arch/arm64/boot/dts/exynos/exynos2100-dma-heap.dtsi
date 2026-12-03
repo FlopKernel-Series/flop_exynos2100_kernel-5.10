@@ -22,14 +22,14 @@
 
 	crypto_dma_heap {
 		compatible = "samsung,dma-heap-cma";
-		memory-region = <&crypto>;
+		memory-region = <&crypto_heap>;
 		dma-heap,name = "crypto";
 		dma-heap,alignment = <0x10000>;
 	};
 
 	video_stream_dma_heap {
 		compatible = "samsung,dma-heap-cma";
-		memory-region = <&vstream>;
+		memory-region = <&vstream_heap>;
 		dma-heap,name = "system-secure-vstream";
 		dma-heap,video_aligned;
 		dma-heap,secure;
@@ -39,7 +39,7 @@
 
 	video_frame_dma_heap {
 		compatible = "samsung,dma-heap-carveout";
-		memory-region = <&vframe>;
+		memory-region = <&vframe_heap>;
 		dma-heap,name = "vframe";
 		dma-heap,secure;
 		dma-heap,protection_id = <5>;
@@ -48,7 +48,7 @@
 
 	video_scaler_dma_heap {
 		compatible = "samsung,dma-heap-carveout";
-		memory-region = <&vscaler>;
+		memory-region = <&vscaler_heap>;
 		dma-heap,name = "vscaler";
 		dma-heap,secure;
 		dma-heap,protection_id = <6>;
@@ -66,7 +66,7 @@
 
 	secure_camera_dma_heap {
 		compatible = "samsung,dma-heap-carveout";
-		memory-region = <&secure_camera>;
+		memory-region = <&secure_camera_heap>;
 		dma-heap,name = "secure_camera";
 		dma-heap,untouchable;
 		dma-heap,secure;
@@ -76,7 +76,7 @@
 
 	tui_dma_heap {
 		compatible = "samsung,dma-heap-cma";
-		memory-region = <&tui>;
+		memory-region = <&tui_heap>;
 		dma-heap,name = "tui";
 		dma-heap,secure;
 		dma-heap,protection_id = <20>;
@@ -85,7 +85,7 @@
 
 	rbin_dma_heap {
 		compatible = "samsung,dma-heap-rbin";
-		memory-region = <&rbin>;
+		memory-region = <&camera_heap>;
 		dma-heap,name = "camera";
 		dma-heap,alignment = <0x10000>;
 	};
@@ -95,27 +95,23 @@
 	#address-cells = <2>;
 	#size-cells = <1>;
 
-	crypto: crypto {
+	crypto_heap: crypto_heap {
 		compatible = "shared-dma-pool";
 		size = <0x3000000>;
-		alloc-ranges = <0x8 0xa0000000 0x60000000>,
-			<0x9 0x00000000 0x80000000>,
-			<0x9 0x80000000 0x80000000>;
+		alloc-ranges = <0x0a 0x00 0x10000000 0x00 0x40000000 0xb0000000>;
 		alignment = <0x00 0x400000>;
 		reusable;
 	};
 
-	vstream: vstream {
+	vstream_heap: vstream_heap {
 		compatible = "shared-dma-pool";
 		size = <0x4800000>;
-		alloc-ranges = <0x8 0xa0000000 0x60000000>,
-			<0x9 0x00000000 0x80000000>,
-			<0x9 0x80000000 0x80000000>;
+		alloc-ranges = <0x00 0x40000000 0xb0000000>;
 		alignment = <0x00 0x400000>;
 		reusable;
 	};
 
-	tui: tui {
+	tui_heap: tui_heap {
 		compatible = "shared-dma-pool";
 		size = <0x4800000>;
 		alignment = <0x00 0x400000>;
@@ -123,17 +119,17 @@
 		reusable;
 	};
 
-	secure_camera: secure_camera {
+	secure_camera_heap: secure_camera_heap {
 		reg = <0x00 0x96000000 0x38b0000>;
 		alignment = <0x00 0x10000>;
 	};
 
-	vframe: vframe {
+	vframe_heap: vframe_heap {
 		size = <0x20000000>;
 		alignment = <0x00 0x10000>;
 	};
 
-	vscaler: vscaler {
+	vscaler_heap: vscaler_heap {
 		size = <0x3400000>;
 		alignment = <0x00 0x10000>;
 	};
@@ -143,10 +139,9 @@
 		alignment = <0x00 0x10000>;
 	};
 
-	rbin: rbin {
-		size = <0x19000000>;
-		alloc-ranges = <0x9 0x80000000 0x80000000>,
-			<0x9 0x00000000 0x80000000>,
-			<0x8 0xa0000000 0x60000000>;
+	camera_heap: camera_heap {
+		size = <0x27900000>;
+		alloc-ranges = <0x0a 0x00 0xffffffff 0x09 0x00 0xffffffff>;
+		alignment = <0x00 0x400000>;
 	};
 };
