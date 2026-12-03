@@ -4737,7 +4737,7 @@
 
 				gpios {
 
-					disp-reset {
+					disp_reset: disp-reset {
 						gpios = <&gpa3 0x04 0x01>;
 						dir = <0>;
 						irq-type = <0>;
@@ -4769,36 +4769,117 @@
 
 				regulators {
 
-					ddi-vci {
+					ddi_vci: ddi-vci {
 						regulator = <&s_l9_reg>;
+						type = <1>;
 						def-voltage = <3000000>;
 						lpm-voltage = <3000000>;
 					};
 
-					ddi-vdd3 {
+					ddi_vdd3: ddi-vdd3 {
 						regulator = <&l32_reg>;
+						type = <1>;
 						def-voltage = <1800000>;
 						lpm-voltage = <1800000>;
 					};
 
-					ddr-vddr {
+					ddr_vddr: ddr-vddr {
 						regulator = <&ddi_vddr_buck>;
+						type = <1>;
 						def-voltage = <1600000>;
 						lpm-voltage = <1600000>;
 					};
 				};
 
-				panel-lookup {
-					panel-name = "s6e3fab_unbound1_a3_s0", "ea8082_r9_a2_s0", "s6e3fc3_r9_a4_s0";
-					panel-ddi-info = <&s6e3fab>, <&ea8082>, <&s6e3fc3>;
-					panel-display-modes =
-							<&m1s_panel_display_modes>,
-							<&r9s_panel_display_modes>,
-							<&r9s_panel_display_modes>;
-					panel-lut = <
-							0x00 0xf0 0x00 0x00 0x40 0xf0
-							0x01 0x01 0x80 0xf0 0x02 0x02
-							0x00 0x00 0x01 0x01>;
+				r9_power_ctrl: r9_power_ctrl {
+					actions {
+						vci_set: vci-set {
+							type = <0x05>;
+							reg = <&ddi_vci>;
+							value = <3000000>;
+						};
+						vdd3_set: vdd3-set {
+							type = <0x05>;
+							reg = <&ddi_vdd3>;
+							value = <1800000>;
+						};
+						vci_on: vci-on {
+							type = <0x03>;
+							reg = <&ddi_vci>;
+						};
+						vdd3_on: vdd3-on {
+							type = <0x03>;
+							reg = <&ddi_vdd3>;
+						};
+						vddr_on: vddr-on {
+							type = <0x03>;
+							reg = <&ddr_vddr>;
+						};
+						vddr_off: vddr-off {
+							type = <0x04>;
+							reg = <&ddr_vddr>;
+						};
+						vci_off: vci-off {
+							type = <0x04>;
+							reg = <&ddi_vci>;
+						};
+						vdd3_off: vdd3-off {
+							type = <0x04>;
+							reg = <&ddi_vdd3>;
+						};
+						delay_1ms: delay-1ms {
+							type = <0x01>;
+							value = <1>;
+						};
+						delay_5ms: delay-5ms {
+							type = <0x01>;
+							value = <5>;
+						};
+						delay_10ms: delay-10ms {
+							type = <0x01>;
+							value = <10>;
+						};
+						reset_high: reset-high {
+							type = <0x07>;
+							gpio = <&disp_reset>;
+						};
+						reset_low: reset-low {
+							type = <0x08>;
+							gpio = <&disp_reset>;
+						};
+					};
+					sequences {
+						panel_boot_on = <&vci_set &vdd3_set &vci_on &vdd3_on &vddr_on>;
+						panel_power_on = <&vci_on &vdd3_on &vddr_on &delay_10ms &reset_high &delay_5ms>;
+						panel_power_off = <&reset_low &delay_1ms &vddr_off &delay_1ms &vdd3_off &vci_off>;
+					};
+				};
+
+				panels {
+					s6e3fab_unbound1_a3_s0: s6e3fab_unbound1_a3_s0 {
+						ddi = <&s6e3fab>;
+						display-mode = <&m1s_panel_display_modes>;
+						power-ctrl = <&r9_power_ctrl>;
+						id-mask = <0x00 0xf0>;
+					};
+					ea8082_r9_a2_s0: ea8082_r9_a2_s0 {
+						ddi = <&ea8082>;
+						display-mode = <&r9s_panel_display_modes>;
+						power-ctrl = <&r9_power_ctrl>;
+						id-mask = <0x40 0xf0>;
+					};
+					s6e3fc3_r9_a4_s0: s6e3fc3_r9_a4_s0 {
+						ddi = <&s6e3fc3>;
+						display-mode = <&r9s_panel_display_modes>;
+						power-ctrl = <&r9_power_ctrl>;
+						id-mask = <0x80 0xf0>;
+					};
+				};
+
+				panel-lut {
+					panel_0 = <&s6e3fab_unbound1_a3_s0>;
+					panel_1 = <&ea8082_r9_a2_s0>;
+					panel_2 = <&s6e3fc3_r9_a4_s0>;
 				};
 			};
 		};
@@ -4971,6 +5052,8 @@
 					dsc_slice_w = <540>;
 					dsc_slice_h = <30>;
 					cmd_lp_ref = <2266>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 
 				r9s_panel_display_mode_1080x2340_60phs: r9s_panel_display_mode_1080x2340_60phs {
@@ -4993,6 +5076,8 @@
 					dsc_slice_h = <30>;
 					/* dsi parameters */
 					cmd_lp_ref = <2266>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 
 				r9s_panel_display_mode_1080x2340_60hs: r9s_panel_display_mode_1080x2340_60hs {
@@ -5013,6 +5098,8 @@
 					dsc_slice_w = <540>;
 					dsc_slice_h = <30>;
 					cmd_lp_ref = <8062>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 			};
 
