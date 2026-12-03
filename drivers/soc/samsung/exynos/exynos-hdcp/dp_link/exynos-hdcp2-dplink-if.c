@@ -18,7 +18,7 @@
 #include "exynos-hdcp2-dplink-reg.h"
 #include "exynos-hdcp2-dplink-if.h"
 
-#if defined(CONFIG_EXYNOS_DISPLAYPORT)
+#if defined(CONFIG_EXYNOS_DISPLAYPORT) || IS_ENABLED(CONFIG_DRM_SAMSUNG_DP)
 void (*pdisplayport_hdcp22_enable)(u32 en);
 int (*pdisplayport_dpcd_read_for_hdcp22)(u32 address, u32 length, u8 *data);
 int (*pdisplayport_dpcd_write_for_hdcp22)(u32 address, u32 length, u8 *data);
@@ -250,7 +250,7 @@ int hdcp_dplink_send(uint32_t msg_name, uint8_t *data, uint32_t size)
 }
 #endif
 
-#if defined(CONFIG_EXYNOS_DISPLAYPORT)
+#if defined(CONFIG_EXYNOS_DISPLAYPORT) || IS_ENABLED(CONFIG_DRM_SAMSUNG_DP)
 void displayport_register_func(void (*func0)(u32 en), int (*func1)(u32 address, u32 length, u8 *data), int (*func2)(u32 address, u32 length, u8 *data))
 {
 	pdisplayport_hdcp22_enable = func0;
