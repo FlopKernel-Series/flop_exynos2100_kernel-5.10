@@ -275,3 +275,9 @@ config SUPPORT_PANEL_VCOM_TRIM_TEST
 	depends on MCD_PANEL
 	default n
 
+source "drivers/gpu/drm/samsung/panel/s6e3fab/Kconfig"
+source "drivers/gpu/drm/samsung/panel/s6e3hab/Kconfig"
+source "drivers/gpu/drm/samsung/panel/s6e3had/Kconfig"
+source "drivers/gpu/drm/samsung/panel/ea8082/Kconfig"
+source "drivers/gpu/drm/samsung/panel/s6e3fc3/Kconfig"
+
