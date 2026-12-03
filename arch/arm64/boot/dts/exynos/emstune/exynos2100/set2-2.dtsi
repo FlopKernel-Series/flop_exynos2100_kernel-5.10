@@ -47,13 +47,6 @@
 			active-ratio 		= < 25   3   5>;
 		};
 
-		prio_pinning {
-			top-app		= <1>;
-
-			mask = "4-7";
-			prio = <110>;
-		};
-
 		tex {
 			top-app = <1>;
 			prio = <110>;

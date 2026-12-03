@@ -52,14 +52,6 @@
 			top-app = <0 0 0>;
 		};
 
-		esg {
-			step = <4 6 8>;
-			pelt-margin = <25 25 25>;
-			up-rate-limit-ms = <4>;
-			down-rate-limit-ms = <8>;
-			rapid-scale-up = <1>;
-		};
-
 		frt {
 			active-ratio = <25 100 100>;
 		};
@@ -73,13 +65,13 @@
 			domain0 {
 				cpus = "0-3";
 				lower-boundary = <0>;
-				upper-boundary = <21>;
+				upper-boundary = <45>;
 			};
 
 			domain1 {
 				cpus = "4-6";
-				lower-boundary = <8>;
-				upper-boundary = <75>;
+				lower-boundary = <7>;
+				upper-boundary = <69>;
 			};
 
 			domain2 {

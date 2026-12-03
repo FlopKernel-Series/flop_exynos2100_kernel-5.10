@@ -16,20 +16,6 @@
 		compatible = "samsung,ems";
 		status = "okay";
 
-/*
-		pe-list {
-			list@0 {
-				cpus = "0-3", "4-6", "7";
-			};
-			list@1 {
-				cpus = "4-6", "7", "0-3";
-			};
-			list@2 {
-				cpus = "7", "4-6", "0-3";
-			};
-		};
-*/
-
 		cpu-selection-domain {
 			ananke {
 				cpus = "0-3";
@@ -39,20 +25,6 @@
 			};
 			hera {
 				cpus = "7";
-			};
-		};
-
-		esg {
-			thread-run-on = "0-6";
-
-			domain@0 {
-				shared-cpus = "0-3";
-			};
-			domain@1 {
-				shared-cpus = "4-6";
-			};
-			domain@2 {
-				shared-cpus = "7";
 			};
 		};
 
@@ -203,7 +175,6 @@
 				};
 			};
 
-/*
 			mode5 {
 				desc = "camera";
 
@@ -220,7 +191,6 @@
 					set = <&set5_2>;
 				};
 			};
-*/
 		};
 
 		sysbusy {
