@@ -986,7 +986,7 @@ static ssize_t req_mode_store(struct device *dev,
 
 DEVICE_ATTR_RW(req_mode);
 
-static ssize_t req_level_show(struct device *dev,
+ssize_t req_level_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
 	int ret;
@@ -999,7 +999,7 @@ static ssize_t req_level_show(struct device *dev,
 	return ret;
 }
 
-static ssize_t req_level_store(struct device *dev,
+ssize_t req_level_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t count)
 {
 	int level;

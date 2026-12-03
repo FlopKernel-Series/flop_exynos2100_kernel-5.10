@@ -355,6 +355,21 @@ extern void tex_replace_next_task_fair(struct rq *rq, struct task_struct **p_ptr
 extern int emstune_init(struct kobject *ems_kobj, struct device_node *dn);
 extern void emstune_ontime_init(void);
 
+#ifdef CONFIG_SCHED_EMS_COMPAT_5_4
+extern struct kobject *ecs_kobj;
+extern ssize_t show_ecs_cpus(struct kobject *kobj,
+			struct kobj_attribute *attr, char *buf);
+extern ssize_t store_ecs_cpus(struct kobject *kobj,
+			struct kobj_attribute *attr, const char *buf, size_t count);
+extern ssize_t req_level_show(struct device *dev,
+			struct device_attribute *attr, char *buf);
+extern ssize_t req_level_store(struct device *dev,
+			struct device_attribute *attr, const char *buf, size_t count);
+extern void ems_compat_init(struct kobject *ems_kobj);
+#else
+static inline void ems_compat_init(struct kobject *ems_kobj) {}
+#endif
+
 /* emstune - energy table */
 struct emstune_specific_energy_table {
 	unsigned int mips_mhz[VENDOR_NR_CPUS];

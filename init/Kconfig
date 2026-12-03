@@ -1252,6 +1252,15 @@ config SCHED_EMS_TUNE
 
 	  If unsure, say N.
 
+config SCHED_EMS_COMPAT_5_4
+	bool "5.4 EMS sysfs compatibility shims"
+	depends on SCHED_EMS && SCHED_EMS_TUNE
+	default n
+	help
+	  Expose legacy 5.4 EMS sysfs compatibility nodes (emstune/req_mode_level,
+	  emstune/req_cam_sub_mode, emstune/req_gsdk_sub_mode, ecs/req_cpus)
+	  for older Samsung vendor userspace.
+
 config CHECKPOINT_RESTORE
 	bool "Checkpoint/restore support"
 	select PROC_CHILDREN
