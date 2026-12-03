@@ -36,6 +36,7 @@ enum hdr_state {
 #define MAX_HDR_CONTEXT 3 // 3 ctx buffer per layer
 struct hdr_context {
 	char *data;
+	size_t size;
 };
 
 struct exynos_hdr {
