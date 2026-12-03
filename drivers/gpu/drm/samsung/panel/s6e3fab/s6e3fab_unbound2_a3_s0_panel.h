@@ -2046,7 +2046,6 @@ static void *unbound2_a3_s0_dummy_cmdtbl[] = {
 static struct seqinfo unbound2_a3_s0_seqtbl[MAX_PANEL_SEQ] = {
 	[PANEL_INIT_SEQ] = SEQINFO_INIT("init-seq", unbound2_a3_s0_init_cmdtbl),
 	[PANEL_RES_INIT_SEQ] = SEQINFO_INIT("resource-init-seq", unbound2_a3_s0_res_init_cmdtbl),
-	[PANEL_ID_READ_SEQ] = SEQINFO_INIT("id-read-seq", unbound2_a3_s0_id_read_cmdtbl),
 	[PANEL_SET_BL_SEQ] = SEQINFO_INIT("set-bl-seq", unbound2_a3_s0_set_bl_cmdtbl),
 #ifdef CONFIG_SUPPORT_HMD
 	[PANEL_HMD_ON_SEQ] = SEQINFO_INIT("hmd-on-seq", unbound2_a3_s0_hmd_on_cmdtbl),
