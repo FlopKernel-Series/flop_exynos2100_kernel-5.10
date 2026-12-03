@@ -336,8 +336,8 @@ static uint64_t *dpp_get_modifiers(struct dpp_device *dpp)
 	add_modifier(DRM_FORMAT_MOD_PROTECTION, modifiers, dpp, i);
 	add_modifier(DRM_FORMAT_MOD_SAMSUNG_VOTF(0), modifiers, dpp, i);
 
-	if (test_bit(DPP_ATTR_SAJC, &dpp->attr))
-		add_modifier(DRM_FORMAT_MOD_SAMSUNG_SAJC(0), modifiers, dpp, i);
+	if (test_bit(DPP_ATTR_AFBC, &dpp->attr))
+		add_modifier(DRM_FORMAT_MOD_ARM_AFBC(0), modifiers, dpp, i);
 
 	if (test_bit(DPP_ATTR_SBWC, &dpp->attr))
 		add_modifier(DRM_FORMAT_MOD_SAMSUNG_SBWC(0, 0), modifiers, dpp, i);
@@ -752,9 +752,9 @@ static int dpp_check(const struct exynos_drm_plane *exynos_plane,
 		goto err;
 
 	fmt_info = dpu_find_fmt_info(config.format);
-	if (!test_bit(DPP_ATTR_SAJC, &dpp->attr) &&
-			(config.comp_type == COMP_TYPE_SAJC)) {
-		dpp_err(dpp, "SAJC is not supported\n");
+	if (!test_bit(DPP_ATTR_AFBC, &dpp->attr) &&
+			(config.comp_type == COMP_TYPE_AFBC)) {
+		dpp_err(dpp, "AFBC is not supported\n");
 		goto err;
 	}
 
@@ -810,7 +810,9 @@ static int dpp_update(struct exynos_drm_plane *exynos_plane,
 	exynos_hdr_update(dpp->hdr, state);
 
 #if IS_ENABLED(CONFIG_DRM_MCD_HDR)
-	dpp_reg_set_hdrc_dither(dpp->id, dpp->hdr->enable, config->in_bpc);
+	dpp_reg_set_hdrc_dither(dpp->id,
+				dpp->hdr ? dpp->hdr->enable : false,
+				config->in_bpc);
 #endif
 	dpp_debug(dpp, "-\n");
 
