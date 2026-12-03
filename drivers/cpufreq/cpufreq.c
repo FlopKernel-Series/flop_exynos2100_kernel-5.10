@@ -804,6 +804,11 @@ static ssize_t store_scaling_governor(struct cpufreq_policy *policy,
 	} else {
 		struct cpufreq_governor *new_gov;
 
+#ifdef CONFIG_CPU_FREQ_GOV_ENERGYAWARE
+		if (!strncasecmp(str_governor, "energy_step", CPUFREQ_NAME_LEN))
+			strscpy(str_governor, "energy_aware", sizeof(str_governor));
+#endif
+
 		new_gov = cpufreq_parse_governor(str_governor);
 		if (!new_gov)
 			return -EINVAL;
