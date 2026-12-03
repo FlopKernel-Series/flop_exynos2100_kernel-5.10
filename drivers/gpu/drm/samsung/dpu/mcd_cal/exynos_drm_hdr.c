@@ -123,6 +123,9 @@ static int hdr_import_buffer(struct exynos_hdr *hdr,
 		if (hdr->dma_vbuf)
 			dma_buf_vunmap(hdr->dma_buf, hdr->dma_vbuf);
 		dma_buf_put(hdr->dma_buf);
+		hdr->dma_buf = NULL;
+		hdr->dma_vbuf = NULL;
+		hdr->hdr_fd = -1;
 	}
 
 	vaddr = dma_buf_vmap(buf);
@@ -135,8 +138,15 @@ static int hdr_import_buffer(struct exynos_hdr *hdr,
 	hdr->dma_buf = buf;
 	hdr->dma_vbuf = vaddr;
 	for (i = 0; i < MAX_HDR_CONTEXT; i++) {
-		if (!hdr->ctx[i].data)
-			hdr->ctx[i].data = kzalloc(buf->size, GFP_KERNEL);
+		if (hdr->ctx[i].size < buf->size) {
+			void *new_data = krealloc(hdr->ctx[i].data, buf->size,
+						 GFP_KERNEL | __GFP_ZERO);
+
+			if (!new_data)
+				goto error;
+			hdr->ctx[i].data = new_data;
+			hdr->ctx[i].size = buf->size;
+		}
 	}
 done:
 	return 0;
@@ -176,7 +186,8 @@ static int hdr_prepare_context(struct exynos_hdr *hdr,
 		return -1;
 	}
 
-	if (!coef_h->total_bytesize || (coef_h->total_bytesize < sizeof(*coef_h))) {
+	if (!coef_h->total_bytesize || (coef_h->total_bytesize < sizeof(*coef_h)) ||
+	    (coef_h->total_bytesize > hdr->dma_buf->size)) {
 		hdr_err(hdr, "invalid size: total %d\n", coef_h->total_bytesize);
 		return -1;
 	}
@@ -220,7 +231,7 @@ static int hdr_update_lut(struct exynos_hdr *hdr, u32 *lut, int lut_offset)
 	}
 
 	for (i = 0; i < reg_length; i++) {
-		if (reg_offset + (i * 4) > HDR_ADDR_RANGE) {
+		if (reg_offset + (i * 4) >= HDR_ADDR_RANGE) {
 			hdr_err(hdr, "out of address range: %x(offset:%d: length:%d)\n",
 				reg_offset + (i * 4), reg_offset, reg_length);
 			goto exit_update;
@@ -415,18 +426,21 @@ static int hdr_remap_regs(struct exynos_hdr *hdr, struct device *dev)
 	i = of_property_match_string(np, "reg-names", "mcd_hdr");
 	if (i < 0) {
 		hdr_err(hdr, "failed to find hdr regs\n");
-		goto err;
+		return -EINVAL;
 	}
 
 	if (of_address_to_resource(np, i, &res)) {
 		hdr_err(hdr, "failed to map to resource\n");
-		goto err;
+		return -EINVAL;
 	}
 
 	hdr->regs.hdr_base_regs = devm_ioremap_resource(dev, &res);
-	if (!hdr->regs.hdr_base_regs) {
-		hdr_err(hdr, "failed to remap hdr registers\n");
-		goto err;
+	if (IS_ERR(hdr->regs.hdr_base_regs)) {
+		int err = PTR_ERR(hdr->regs.hdr_base_regs);
+
+		hdr->regs.hdr_base_regs = NULL;
+		hdr_err(hdr, "failed to remap hdr registers: %d\n", err);
+		return err;
 	}
 	hdr->reg_size = resource_size(&res);
 
@@ -434,12 +448,6 @@ static int hdr_remap_regs(struct exynos_hdr *hdr, struct device *dev)
 
 	hdr_info(hdr, "start(0x%x), size(0x%x)\n", (u32)res.start, hdr->reg_size);
 	return 0;
-
-err:
-	if (hdr->regs.hdr_base_regs)
-		iounmap(hdr->regs.hdr_base_regs);
-
-	return -EINVAL;
 }
 
 static int hdr_init_resources(struct exynos_hdr *hdr, struct device *dev)
@@ -462,7 +470,7 @@ static int hdr_init_resources(struct exynos_hdr *hdr, struct device *dev)
 	}
 
 	sprintf(name, "hdr%d", hdr->id);
-	hdr->dev = device_create(hdr_cls, NULL, 0, &hdr, name);
+	hdr->dev = device_create(hdr_cls, NULL, 0, hdr, name);
 	if (IS_ERR_OR_NULL(hdr->dev)) {
 		hdr_err(hdr, "failed to create hdr device\n");
 		goto err;
@@ -586,18 +594,33 @@ static void __exynos_hdr_update(struct exynos_hdr *hdr,
 {
 	int ret;
 
-	hdr_debug(hdr, "%s +\n", __func__);	
+	hdr_debug(hdr, "%s +\n", __func__);
+	if (exynos_plane_state->hdr_fd < 3 && !exynos_plane_state->hdr_ctx) {
+		if (hdr->state == HDR_STATE_ENABLE || hdr->enable) {
+			hdr_write_reg(hdr->id, HDR_REG_CON, 0);
+			hdr->enable = false;
+			hdr->state = HDR_STATE_DISABLE;
+		}
+		goto out;
+	}
+
 	ret = hdr_update_context(hdr, exynos_plane_state);
 	if (ret == 0) {
-		hdr->state = HDR_STATE_ENABLE;
-		wake_up(&hdr->wait_update);
+		hdr->state = hdr->enable ? HDR_STATE_ENABLE : HDR_STATE_DISABLE;
+		if (hdr->state == HDR_STATE_ENABLE)
+			wake_up(&hdr->wait_update);
 	}
+out:
 	hdr_debug(hdr, "%s -\n", __func__);
 }
 
 static void __exynos_hdr_disable(struct exynos_hdr *hdr)
 {
 	hdr_debug(hdr, "%s +\n", __func__);
+	if (hdr->state == HDR_STATE_ENABLE || hdr->enable) {
+		hdr_write_reg(hdr->id, HDR_REG_CON, 0);
+		hdr->enable = false;
+	}
 	hdr->state = HDR_STATE_DISABLE;
 	hdr_debug(hdr, "%s -\n", __func__);
 }
@@ -670,9 +693,12 @@ struct exynos_hdr *exynos_hdr_register(struct dpp_device *dpp)
 		return NULL;
 	}
 
-	dpp->attr |= (1 << DPP_ATTR_C_HDR);
-	dpp->attr |= (1 << DPP_ATTR_C_HDR10_PLUS);
-	dpp->attr |= (1 << DPP_ATTR_WCG);
+	if (!(dpp->attr & (BIT(DPP_ATTR_C_HDR) | BIT(DPP_ATTR_C_HDR10_PLUS) |
+			   BIT(DPP_ATTR_WCG)))) {
+		dpp->attr |= (1 << DPP_ATTR_C_HDR);
+		dpp->attr |= (1 << DPP_ATTR_C_HDR10_PLUS);
+		dpp->attr |= (1 << DPP_ATTR_WCG);
+	}
 
 	hdr = devm_kzalloc(dpp->dev, sizeof(struct exynos_hdr), GFP_KERNEL);
 	if (!hdr)
