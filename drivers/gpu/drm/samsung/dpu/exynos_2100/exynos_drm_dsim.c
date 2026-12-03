@@ -50,6 +50,7 @@
 #include <exynos_drm_connector.h>
 #include <exynos_drm_dsim.h>
 #include <exynos_drm_decon.h>
+#include <exynos_drm_fb_hwc.h>
 #include <exynos_drm_profiler.h>
 #include <exynos_drm_freq_hop.h>
 #include <regs-dsim.h>
@@ -1001,6 +1002,8 @@ static irqreturn_t dsim_irq_handler(int irq, void *dev_id)
 		dsim_debug(dsim, "vt_status irq occurs\n");
 		if ((dsim->config.mode == DSIM_VIDEO_MODE) && exynos_crtc) {
 			drm_crtc_handle_vblank(&exynos_crtc->base);
+			exynos_drm_fb_hwc_vsync_notify(exynos_crtc->base.dev,
+						       &exynos_crtc->base);
 			DPU_EVENT_LOG("SIGNAL_CRTC_OUT_FENCE", exynos_crtc,
 				EVENT_FLAG_REPEAT | EVENT_FLAG_FENCE, NULL);
 			if (exynos_crtc->profiler)
