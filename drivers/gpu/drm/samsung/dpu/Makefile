@@ -3,6 +3,18 @@
 # Makefile for the drm device driver.  This driver provides support for the
 # Direct Rendering Infrastructure (DRI) in XFree86 4.1.0 and higher.
 
+ifdef CONFIG_SOC_EXYNOS2100
+dpu-dir := exynos_2100
+cal-dir := $(dpu-dir)/cal_2100
+dp-cal-obj := $(cal-dir)/displayport_reg.o
+dsimfc-cal-obj := $(cal-dir)/fcmd_reg.o
+hdr-cal-obj :=
+else
+dp-cal-obj := $(cal-dir)/dp_reg.o
+dsimfc-cal-obj := $(cal-dir)/dsimfc_reg.o
+hdr-cal-obj := $(cal-dir)/hdr_reg.o
+endif
+
 ifdef CONFIG_SOC_S5E9925
 dpu-dir := exynos_p1
 cal-dir := $(dpu-dir)/cal_pm
@@ -53,15 +65,15 @@ exynos-drm-$(CONFIG_DRM_SAMSUNG_DP)	+= $(dpu-dir)/exynos_drm_dp.o		\
 					   $(dpu-dir)/exynos_drm_dp_edid.o	\
 					   $(dpu-dir)/exynos_drm_dp_hdcp13.o	\
 					   $(dpu-dir)/exynos_drm_dp_hdcp22_if.o	\
-					   $(cal-dir)/dp_reg.o
+					   $(dp-cal-obj)
 exynos-drm-$(CONFIG_EXYNOS_DMA_DSIMFC)	+= $(dpu-dir)/exynos_drm_dsimfc.o	\
-					   $(cal-dir)/dsimfc_reg.o
+					   $(dsimfc-cal-obj)
 
 exynos-drm-y				+= $(cal-dir)/decon_reg.o		\
 					   $(cal-dir)/dsim_reg.o		\
 					   $(cal-dir)/dpp_reg.o			\
 					   $(cal-dir)/dqe_reg.o			\
-					   $(cal-dir)/hdr_reg.o			\
+					   $(hdr-cal-obj)			\
 
 exynos-drm-$(CONFIG_EXYNOS_BTS)		+= $(dpu-dir)/exynos_drm_bts.o
 exynos-drm-$(CONFIG_EXYNOS_GPU_PROFILER)	+= exynos_drm_profiler.o
