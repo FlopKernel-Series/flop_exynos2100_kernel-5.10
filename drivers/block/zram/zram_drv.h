@@ -40,23 +40,6 @@ enum zram_entry_type {
 	ZRAM_HUGE_TYPE,
 };
 
-static inline void show_val_meminfo(struct seq_file *m,
-				    const char *str, long size)
-{
-	char name[17];
-	int len = strlen(str);
-
-	if (len <= 15) {
-		sprintf(name, "%s:", str);
-	} else {
-		strncpy(name, str, 15);
-		name[15] = ':';
-		name[16] = '\0';
-	}
-
-	seq_printf(m, "%-16s%8ld kB\n", name, size);
-}
-
 #define SECTORS_PER_PAGE_SHIFT	(PAGE_SHIFT - SECTOR_SHIFT)
 #define SECTORS_PER_PAGE	(1 << SECTORS_PER_PAGE_SHIFT)
 #define ZRAM_LOGICAL_BLOCK_SHIFT 12
