@@ -119,6 +119,10 @@ static int dsimfc_parse_dt(struct dsimfc_device *dsimfc, struct device *dev)
 	}
 
 	dsimfc->id = of_alias_get_id(dev->of_node, "dsimfc");
+	if (dsimfc->id < 0) {
+		dsimfc_err(dsimfc, "failed to get dsimfc alias id (%d)\n", dsimfc->id);
+		return dsimfc->id;
+	}
 	dsimfc_info(dsimfc, "probe start..\n");
 	of_property_read_u32(node, "port", (u32 *)&dsimfc->port);
 	dsimfc_info(dsimfc, "AXI port = %d\n", dsimfc->port);
