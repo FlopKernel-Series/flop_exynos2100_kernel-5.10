@@ -57,6 +57,7 @@ exynos-drm-y := exynos_drm_drv.o  exynos_drm_fb.o exynos_drm_format.o		\
 exynos-drm-$(CONFIG_DRM_MCD_COMMON) += mcd_cal/mcd_drm_decon.o mcd_cal/mcd_drm_dsim.o mcd_cal/mcd_drm_helper.o
 
 exynos-drm-$(CONFIG_DRM_FBDEV_EMULATION) += exynos_drm_fbdev.o
+exynos-drm-$(CONFIG_DRM_SAMSUNG_DPU30_FBDEV) += exynos_drm_fb_hwc.o
 exynos-drm-$(CONFIG_DRM_SAMSUNG_DECON)	+= $(dpu-dir)/exynos_drm_decon.o
 exynos-drm-$(CONFIG_DRM_SAMSUNG_DPP)	+= $(dpu-dir)/exynos_drm_dpp.o
 exynos-drm-$(CONFIG_DRM_SAMSUNG_DSI)	+= $(dpu-dir)/exynos_drm_dsim.o

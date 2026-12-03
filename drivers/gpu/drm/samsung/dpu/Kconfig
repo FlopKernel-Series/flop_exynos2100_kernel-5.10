@@ -137,6 +137,14 @@ config DRM_DPU_EVENT_LOG_FOR_USER
 	help
 	  This enables support for DRM DPU Event log for user
 
+config DRM_SAMSUNG_DPU30_FBDEV
+	bool "DPU30 fbdev HWC compatibility layer"
+	depends on DRM_SAMSUNG_DECON && DRM_FBDEV_EMULATION
+	default DRM_FBDEV_EMULATION
+	help
+	  Exposes legacy dpu30 fbdev ioctls and sysfs nodes over the Exynos DRM
+	  DPU backend for legacy vendor HWC compatibility.
+
 source "drivers/gpu/drm/samsung/dpu/panel/Kconfig"
 source "drivers/gpu/drm/samsung/dpu/dp_ext_func/Kconfig"
 source "drivers/gpu/drm/samsung/dpu/mcd_cal/Kconfig"

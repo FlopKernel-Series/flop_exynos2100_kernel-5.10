@@ -16,15 +16,18 @@
 #include <drm/drm_crtc.h>
 #include <drm/drm_fb_helper.h>
 #include <drm/drm_crtc_helper.h>
+#include <drm/drm_fourcc.h>
 
 #include <linux/console.h>
+#include <linux/dma-buf.h>
+#include <linux/dma-heap.h>
 
 #include <exynos_drm_drv.h>
 #include <exynos_drm_fb.h>
 #include <exynos_drm_fbdev.h>
-#include <exynos_drm_iommu.h>
+#include <exynos_drm_fb_hwc.h>
+#include <exynos_drm_gem.h>
 
-#define MAX_CONNECTOR		4
 #define PREFERRED_BPP		32
 
 #define to_exynos_fbdev(x)	container_of(x, struct exynos_drm_fbdev,\
@@ -33,6 +36,7 @@
 struct exynos_drm_fbdev {
 	struct drm_fb_helper	drm_fb_helper;
 	struct exynos_drm_gem	*exynos_gem;
+	void			*kvaddr;
 };
 
 static int exynos_drm_fb_mmap(struct fb_info *info,
@@ -41,31 +45,37 @@ static int exynos_drm_fb_mmap(struct fb_info *info,
 	struct drm_fb_helper *helper = info->par;
 	struct exynos_drm_fbdev *exynos_fbd = to_exynos_fbdev(helper);
 	struct exynos_drm_gem *exynos_gem = exynos_fbd->exynos_gem;
-	unsigned long vm_size;
-	int ret;
+	unsigned long vm_size = vma->vm_end - vma->vm_start;
 
-	vma->vm_flags |= VM_IO | VM_DONTEXPAND | VM_DONTDUMP;
-
-	vm_size = vma->vm_end - vma->vm_start;
-
-	if (vm_size > exynos_gem->size)
+	if (!exynos_gem || vm_size > exynos_gem->base.size)
 		return -EINVAL;
 
-	ret = dma_mmap_attrs(to_dma_dev(helper->dev), vma, exynos_gem->cookie,
-			     exynos_gem->dma_addr, exynos_gem->size,
-			     exynos_gem->dma_attrs);
-	if (ret < 0) {
-		DRM_ERROR("failed to mmap.\n");
-		return ret;
-	}
+	return exynos_drm_gem_mmap_object(exynos_gem, vma);
+}
 
-	return 0;
+static int exynos_drm_fb_blank(int blank, struct fb_info *info)
+{
+	if (IS_ENABLED(CONFIG_DRM_SAMSUNG_DPU30_FBDEV))
+		return exynos_drm_fb_hwc_blank(blank, info);
+	return drm_fb_helper_blank(blank, info);
+}
+
+static int exynos_drm_fb_set_par(struct fb_info *info)
+{
+	if (IS_ENABLED(CONFIG_DRM_SAMSUNG_DPU30_FBDEV))
+		return 0;
+	return drm_fb_helper_set_par(info);
 }
 
 static struct fb_ops exynos_drm_fb_ops = {
 	.owner		= THIS_MODULE,
 	DRM_FB_HELPER_DEFAULT_OPS,
+	.fb_set_par	= exynos_drm_fb_set_par,
+	.fb_blank	= exynos_drm_fb_blank,
 	.fb_mmap        = exynos_drm_fb_mmap,
+	.fb_ioctl	= exynos_drm_fb_hwc_ioctl,
+	.fb_compat_ioctl = exynos_drm_fb_hwc_compat_ioctl,
+	.fb_release	= exynos_drm_fb_hwc_release,
 	.fb_fillrect	= drm_fb_helper_cfb_fillrect,
 	.fb_copyarea	= drm_fb_helper_cfb_copyarea,
 	.fb_imageblit	= drm_fb_helper_cfb_imageblit,
@@ -75,10 +85,11 @@ static int exynos_drm_fbdev_update(struct drm_fb_helper *helper,
 				   struct drm_fb_helper_surface_size *sizes,
 				   struct exynos_drm_gem *exynos_gem)
 {
+	struct exynos_drm_fbdev *exynos_fbd = to_exynos_fbdev(helper);
+	struct dma_buf *dmabuf;
 	struct fb_info *fbi;
 	struct drm_framebuffer *fb = helper->fb;
-	unsigned int size = fb->width * fb->height * fb->format->cpp[0];
-	unsigned int nr_pages;
+	unsigned int size = exynos_gem->base.size;
 	unsigned long offset;
 
 	fbi = drm_fb_helper_alloc_fbi(helper);
@@ -91,14 +102,20 @@ static int exynos_drm_fbdev_update(struct drm_fb_helper *helper,
 	fbi->flags = FBINFO_FLAG_DEFAULT;
 	fbi->fbops = &exynos_drm_fb_ops;
 
-	drm_fb_helper_fill_fix(fbi, fb->pitches[0], fb->format->depth);
-	drm_fb_helper_fill_var(fbi, helper, sizes->fb_width, sizes->fb_height);
+	drm_fb_helper_fill_info(fbi, helper, sizes);
+	strscpy(fbi->fix.id, "s3cfb", sizeof(fbi->fix.id));
+	if (IS_ENABLED(CONFIG_DRM_SAMSUNG_DPU30_FBDEV)) {
+		fbi->var.reserved[0] = fbi->var.xres;
+		fbi->var.reserved[1] = fbi->var.yres;
+	}
 
-	nr_pages = exynos_gem->size >> PAGE_SHIFT;
-
-	exynos_gem->kvaddr = (void __iomem *) vmap(exynos_gem->pages, nr_pages,
-				VM_MAP, pgprot_writecombine(PAGE_KERNEL));
-	if (!exynos_gem->kvaddr) {
+	if (!exynos_gem->base.import_attach) {
+		DRM_ERROR("missing import attach on fbdev gem.\n");
+		return -EINVAL;
+	}
+	dmabuf = exynos_gem->base.import_attach->dmabuf;
+	exynos_fbd->kvaddr = dma_buf_vmap(dmabuf);
+	if (!exynos_fbd->kvaddr) {
 		DRM_ERROR("failed to map pages to kernel space.\n");
 		return -EIO;
 	}
@@ -106,11 +123,37 @@ static int exynos_drm_fbdev_update(struct drm_fb_helper *helper,
 	offset = fbi->var.xoffset * fb->format->cpp[0];
 	offset += fbi->var.yoffset * fb->pitches[0];
 
-	fbi->screen_base = exynos_gem->kvaddr + offset;
+	fbi->screen_base = exynos_fbd->kvaddr + offset;
 	fbi->screen_size = size;
 	fbi->fix.smem_len = size;
 
 	return 0;
+}
+
+static struct exynos_drm_gem *exynos_drm_fbdev_alloc_gem(struct drm_device *dev,
+							 size_t size)
+{
+	struct dma_heap *heap;
+	struct dma_buf *dmabuf;
+	struct drm_gem_object *obj;
+
+	heap = dma_heap_find("system-uncached");
+	if (!heap)
+		heap = dma_heap_find("system");
+	if (!heap)
+		return ERR_PTR(-ENODEV);
+
+	dmabuf = dma_heap_buffer_alloc(heap, PAGE_ALIGN(size), 0, 0);
+	dma_heap_put(heap);
+	if (IS_ERR(dmabuf))
+		return ERR_CAST(dmabuf);
+
+	obj = exynos_drm_gem_prime_import(dev, dmabuf);
+	dma_buf_put(dmabuf);
+	if (IS_ERR(obj))
+		return ERR_CAST(obj);
+
+	return to_exynos_gem(obj);
 }
 
 static int exynos_drm_fbdev_create(struct drm_fb_helper *helper,
@@ -120,33 +163,36 @@ static int exynos_drm_fbdev_create(struct drm_fb_helper *helper,
 	struct exynos_drm_gem *exynos_gem;
 	struct drm_device *dev = helper->dev;
 	struct drm_mode_fb_cmd2 mode_cmd = { 0 };
+	struct drm_gem_object *obj;
 	unsigned long size;
 	int ret;
 
-	DRM_DEBUG_KMS("surface width(%d), height(%d) and bpp(%d\n",
+	DRM_DEBUG_KMS("surface width(%d), height(%d) and bpp(%d)\n",
 			sizes->surface_width, sizes->surface_height,
 			sizes->surface_bpp);
 
 	mode_cmd.width = sizes->surface_width;
-	mode_cmd.height = sizes->surface_height;
+	mode_cmd.height = sizes->surface_height * 2;
 	mode_cmd.pitches[0] = sizes->surface_width * (sizes->surface_bpp >> 3);
 	mode_cmd.pixel_format = drm_mode_legacy_fb_format(sizes->surface_bpp,
 							  sizes->surface_depth);
 
 	size = mode_cmd.pitches[0] * mode_cmd.height;
 
-	exynos_gem = exynos_drm_gem_create(dev, EXYNOS_BO_CONTIG, size);
+	exynos_gem = exynos_drm_fbdev_alloc_gem(dev, size);
 	if (IS_ERR(exynos_gem))
 		return PTR_ERR(exynos_gem);
 
+	obj = &exynos_gem->base;
+	drm_gem_object_get(obj);
 	exynos_fbdev->exynos_gem = exynos_gem;
 
-	helper->fb =
-		exynos_drm_framebuffer_init(dev, &mode_cmd, &exynos_gem, 1);
+	helper->fb = exynos_drm_framebuffer_init(dev, &mode_cmd, &obj, 1);
 	if (IS_ERR(helper->fb)) {
 		DRM_ERROR("failed to create drm framebuffer.\n");
 		ret = PTR_ERR(helper->fb);
-		goto err_destroy_gem;
+		helper->fb = NULL;
+		goto err_put_gems;
 	}
 
 	ret = exynos_drm_fbdev_update(helper, sizes, exynos_gem);
@@ -156,16 +202,14 @@ static int exynos_drm_fbdev_create(struct drm_fb_helper *helper,
 	return ret;
 
 err_destroy_framebuffer:
-	drm_framebuffer_cleanup(helper->fb);
-err_destroy_gem:
-	exynos_drm_gem_destroy(exynos_gem);
+	drm_framebuffer_remove(helper->fb);
+	helper->fb = NULL;
+	drm_gem_object_put(&exynos_gem->base);
+	return ret;
 
-	/*
-	 * if failed, all resources allocated above would be released by
-	 * drm_mode_config_cleanup() when drm_load() had been called prior
-	 * to any specific driver such as fimd or hdmi driver.
-	 */
-
+err_put_gems:
+	drm_gem_object_put(&exynos_gem->base);
+	drm_gem_object_put(&exynos_gem->base);
 	return ret;
 }
 
@@ -191,17 +235,10 @@ int exynos_drm_fbdev_init(struct drm_device *dev)
 
 	drm_fb_helper_prepare(dev, helper, &exynos_drm_fb_helper_funcs);
 
-	ret = drm_fb_helper_init(dev, helper, MAX_CONNECTOR);
+	ret = drm_fb_helper_init(dev, helper);
 	if (ret < 0) {
 		DRM_ERROR("failed to initialize drm fb helper.\n");
 		goto err_init;
-	}
-
-	ret = drm_fb_helper_single_add_all_connectors(helper);
-	if (ret < 0) {
-		DRM_ERROR("failed to register drm_fb_helper_connector.\n");
-		goto err_setup;
-
 	}
 
 	ret = drm_fb_helper_initial_config(helper, PREFERRED_BPP);
@@ -209,6 +246,8 @@ int exynos_drm_fbdev_init(struct drm_device *dev)
 		DRM_ERROR("failed to set up hw configuration.\n");
 		goto err_setup;
 	}
+
+	exynos_drm_fb_hwc_init(dev, helper->fbdev);
 
 	return 0;
 
@@ -229,14 +268,20 @@ static void exynos_drm_fbdev_destroy(struct drm_device *dev,
 	struct exynos_drm_gem *exynos_gem = exynos_fbd->exynos_gem;
 	struct drm_framebuffer *fb;
 
-	vunmap(exynos_gem->kvaddr);
+	exynos_drm_fb_hwc_fini(dev);
 
-	/* release drm framebuffer and real buffer */
+	if (exynos_fbd->kvaddr && exynos_gem && exynos_gem->base.import_attach)
+		dma_buf_vunmap(exynos_gem->base.import_attach->dmabuf,
+			       exynos_fbd->kvaddr);
+
 	if (fb_helper->fb && fb_helper->fb->funcs) {
 		fb = fb_helper->fb;
 		if (fb)
 			drm_framebuffer_remove(fb);
 	}
+
+	if (exynos_gem)
+		drm_gem_object_put(&exynos_gem->base);
 
 	drm_fb_helper_unregister_fbi(fb_helper);
 
@@ -262,6 +307,9 @@ void exynos_drm_fbdev_restore_mode(struct drm_device *dev)
 {
 	struct exynos_drm_private *private = dev->dev_private;
 
+	if (IS_ENABLED(CONFIG_DRM_SAMSUNG_DPU30_FBDEV))
+		return;
+
 	if (!private || !private->fb_helper)
 		return;
 
@@ -274,6 +322,8 @@ void exynos_drm_output_poll_changed(struct drm_device *dev)
 	struct drm_fb_helper *fb_helper = private->fb_helper;
 
 	drm_fb_helper_hotplug_event(fb_helper);
+	if (fb_helper && fb_helper->fbdev)
+		exynos_drm_fb_hwc_init(dev, fb_helper->fbdev);
 }
 
 void exynos_drm_fbdev_suspend(struct drm_device *dev)

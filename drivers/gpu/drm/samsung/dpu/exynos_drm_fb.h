@@ -29,6 +29,11 @@ static inline bool exynos_drm_fb_is_colormap(const struct drm_framebuffer *fb)
 }
 
 dma_addr_t exynos_drm_fb_dma_addr(const struct drm_framebuffer *fb, int index);
+struct drm_framebuffer *
+exynos_drm_framebuffer_init(struct drm_device *dev,
+			    const struct drm_mode_fb_cmd2 *mode_cmd,
+			    struct drm_gem_object **obj,
+			    int count);
 
 void exynos_drm_mode_config_init(struct drm_device *dev);
 #endif
