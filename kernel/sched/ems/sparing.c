@@ -822,9 +822,9 @@ void ecs_ioctl_set_stage_threshold(unsigned int threshold)
 /******************************************************************************
  *                                    sysfs                                   *
  ******************************************************************************/
-static struct kobject *ecs_kobj;
+struct kobject *ecs_kobj;
 
-static ssize_t show_ecs_cpus(struct kobject *kobj,
+ssize_t show_ecs_cpus(struct kobject *kobj,
 		struct kobj_attribute *attr, char *buf)
 {
 	int ret = 0, id = 0;
@@ -864,7 +864,7 @@ static ssize_t show_ecs_cpus(struct kobject *kobj,
 }
 
 #define STR_LEN (6)
-static ssize_t store_ecs_cpus(struct kobject *kobj,
+ssize_t store_ecs_cpus(struct kobject *kobj,
 		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	int ret;

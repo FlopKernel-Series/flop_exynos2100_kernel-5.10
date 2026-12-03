@@ -742,6 +742,7 @@ static int ems_probe(struct platform_device *pdev)
 	ecs_init(ems_kobj);
 	sysbusy_init(ems_kobj);
 	emstune_init(ems_kobj, pdev->dev.of_node);
+	ems_compat_init(ems_kobj);
 	stt_init(ems_kobj);
 	gsc_init(ems_kobj);
 

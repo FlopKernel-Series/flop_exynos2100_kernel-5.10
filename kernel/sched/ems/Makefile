@@ -17,6 +17,7 @@ ems-$(CONFIG_CPU_FREQ_GOV_ENERGYAWARE) += ego.o
 ems-y += cpufreq.o
 ems-$ += frt.o
 ems-$(CONFIG_SCHED_EMS_TUNE) += tune.o
+ems-$(CONFIG_SCHED_EMS_COMPAT_5_4) += compat_5_4.o
 ems-y += gsc.o
 ems-y += balance.o
 
