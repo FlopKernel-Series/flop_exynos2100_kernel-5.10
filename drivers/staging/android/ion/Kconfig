@@ -13,3 +13,10 @@ menuconfig ION
 
 source "drivers/staging/android/ion/heaps/Kconfig"
 source "drivers/staging/android/ion/exynos/Kconfig"
+
+config ION_COMPAT
+	tristate "ION /dev/ion compatibility shim over DMA-BUF heaps"
+	depends on !ION && DMABUF_SAMSUNG_HEAPS
+	help
+	  Provide a /dev/ion userspace compatibility device backed by
+	  Samsung DMA-BUF heaps when native ION is disabled.
