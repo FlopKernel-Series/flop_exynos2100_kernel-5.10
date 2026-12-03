@@ -15,13 +15,87 @@
  * published by the Free Software Foundation.
  */
 
-#include "../decon.h"
-#include "../format.h"
-#include <linux/iopoll.h>
+#include <cal_config.h>
+#include <decon_cal.h>
+#include <regs-decon.h>
+#include <exynos_drm_decon.h>
 
-#if defined(CONFIG_EXYNOS_DECON_DQE)
-#include "../dqe.h"
-#endif
+enum decon_dsc_id {
+	DECON_DSC_ENC0 = 0x0,
+	DECON_DSC_ENC1 = 0x1,
+	DECON_DSC_ENC2 = 0x2,
+};
+
+enum decon_win_alpha_coef {
+	BND_COEF_ZERO		  = 0x0,
+	BND_COEF_ONE		  = 0x1,
+	BND_COEF_AF		  = 0x2,
+	BND_COEF_1_M_AF		  = 0x3,
+	BND_COEF_AB		  = 0x4,
+	BND_COEF_1_M_AB		  = 0x5,
+	BND_COEF_PLANE_ALPHA0	  = 0x6,
+	BND_COEF_1_M_PLANE_ALPHA0 = 0x7,
+	BND_COEF_PLANE_ALPHA1	  = 0x8,
+	BND_COEF_1_M_PLANE_ALPHA1 = 0x9,
+	BND_COEF_ALPHA_MULT	  = 0xA,
+	BND_COEF_1_M_ALPHA_MULT	  = 0xB,
+};
+
+enum decon_win_alpha_sel {
+	ALPHA_MULT_SRC_SEL_ALPHA0 = 0,
+	ALPHA_MULT_SRC_SEL_ALPHA1 = 1,
+	ALPHA_MULT_SRC_SEL_AF = 2,
+	ALPHA_MULT_SRC_SEL_AB = 3,
+};
+
+#define MSEC 1000
+
+static struct cal_regs_desc regs_decon[REGS_DECON_TYPE_MAX][REGS_DECON_ID_MAX];
+
+#define decon_regs_desc(id)			(&regs_decon[REGS_DECON][id])
+#define decon_read(id, offset)			cal_read(decon_regs_desc(id), offset)
+#define decon_readq(id, offset)			cal_readq(decon_regs_desc(id), offset)
+#define decon_write(id, offset, val)		cal_write(decon_regs_desc(id), offset, val)
+#define decon_read_mask(id, offset, mask)	cal_read_mask(decon_regs_desc(id), offset, mask)
+#define decon_write_mask(id, offset, val, mask)	cal_write_mask(decon_regs_desc(id), offset, val, mask)
+
+#define win_regs_desc(id)			(&regs_decon[REGS_DECON_WIN][id])
+#define win_read(id, offset)			cal_read(win_regs_desc(0), offset)
+#define win_write(id, offset, val)		cal_write(win_regs_desc(0), offset, val)
+#define win_read_mask(id, offset, mask)		cal_read_mask(win_regs_desc(0), offset, mask)
+#define win_write_mask(id, offset, val, mask)	cal_write_mask(win_regs_desc(0), offset, val, mask)
+
+#define wincon_regs_desc(id)			(&regs_decon[REGS_DECON_WINCON][id])
+#define wincon_read(id, offset)			cal_read(wincon_regs_desc(id), offset)
+#define wincon_write(id, offset, val)		cal_write(wincon_regs_desc(id), offset, val)
+#define wincon_read_mask(id, offset, mask)	cal_read_mask(wincon_regs_desc(id), offset, mask)
+#define wincon_write_mask(id, offset, val, mask) cal_write_mask(wincon_regs_desc(id), offset, val, mask)
+
+#define sub_regs_desc(id)			(&regs_decon[REGS_DECON_SUB][id])
+#define dsimif_read(offset)			cal_read(sub_regs_desc(0), offset)
+#define dsimif_write(offset, val)		cal_write(sub_regs_desc(0), offset, val)
+#define dsimif_read_mask(offset, mask)		cal_read_mask(sub_regs_desc(0), offset, mask)
+#define dsimif_write_mask(offset, val, mask)	cal_write_mask(sub_regs_desc(0), offset, val, mask)
+#define dpif_read(offset)			cal_read(sub_regs_desc(0), offset)
+#define dpif_write(offset, val)			cal_write(sub_regs_desc(0), offset, val)
+#define dpif_read_mask(offset, mask)		cal_read_mask(sub_regs_desc(0), offset, mask)
+#define dpif_write_mask(offset, val, mask)	cal_write_mask(sub_regs_desc(0), offset, val, mask)
+#define dsc_read(offset)			cal_read(sub_regs_desc(0), offset)
+#define dsc_write(offset, val)			cal_write(sub_regs_desc(0), offset, val)
+#define dsc_read_mask(offset, mask)		cal_read_mask(sub_regs_desc(0), offset, mask)
+#define dsc_write_mask(offset, val, mask)	cal_write_mask(sub_regs_desc(0), offset, val, mask)
+
+#define decon_err(fmt, ...)	cal_log_err(0, fmt, ##__VA_ARGS__)
+#define decon_warn(fmt, ...)	cal_log_warn(0, fmt, ##__VA_ARGS__)
+#define decon_info(fmt, ...)	cal_log_info(0, fmt, ##__VA_ARGS__)
+#define decon_dbg(fmt, ...)	cal_log_debug(0, fmt, ##__VA_ARGS__)
+
+void decon_regs_desc_init(void __iomem *regs, const char *name,
+		enum decon_regs_type type, unsigned int id)
+{
+	cal_regs_desc_check(type, id, REGS_DECON_TYPE_MAX, REGS_DECON_ID_MAX);
+	cal_regs_desc_set(regs_decon, regs, name, type, id);
+}
 
 #define VERBOSE	0
 
@@ -30,39 +104,17 @@
 #define DECON_MAIN_SHADOW_SFR_COUNT	((0x2D8 - DECON_MAIN_SHADOW_DUMP_OFFSET) / 4)
 #define DECON_WIN_SHADOW_SFR_COUNT	(0x20 / 4)
 u32 decon_main_shadow_sfr[DECON_MAIN_SHADOW_SFR_COUNT];
-u32 decon_win_shadow_sfr[MAX_DECON_WIN][DECON_WIN_SHADOW_SFR_COUNT];
+u32 decon_win_shadow_sfr[MAX_WIN_PER_DECON][DECON_WIN_SHADOW_SFR_COUNT];
 #endif
 
 /******************* DECON CAL functions *************************/
 int decon_reg_reset(u32 id)
 {
-
-	struct decon_device *decon = get_decon_drvdata(id);
 	u32 val;
 	int ret;
-	int offset = 0;
-
-	switch (id) {
-	case 0:
-		offset = 0x0000;
-		break;
-	case 1:
-		offset = 0x1000;
-		break;
-	case 2:
-		offset = 0x2000;
-		break;
-#if !defined(CONFIG_SOC_EXYNOS2100_EVT0)
-	case 3:
-		offset = 0x3000;
-		break;
-#endif
-	default:
-		offset = 0x0000;
-	}
 
 	decon_write_mask(id, GLOBAL_CON, ~0, GLOBAL_CON_SRESET);
-	ret = readl_poll_timeout(decon->res.regs + offset + GLOBAL_CON, val,
+	ret = readl_poll_timeout(decon_regs_desc(id)->regs + GLOBAL_CON, val,
 			!(val & GLOBAL_CON_SRESET), 10, 2000);
 	if (ret)
 		decon_err("failed to reset decon%d\n", id);
@@ -71,12 +123,12 @@ int decon_reg_reset(u32 id)
 }
 
 /* select op mode */
-static void decon_reg_set_operation_mode(u32 id, enum decon_psr_mode mode)
+static void decon_reg_set_operation_mode(u32 id, enum decon_op_mode mode)
 {
 	u32 val, mask;
 
 	mask = GLOBAL_CON_OPERATION_MODE_F;
-	if (mode == DECON_MIPI_COMMAND_MODE)
+	if (mode == DECON_COMMAND_MODE)
 		val = GLOBAL_CON_OPERATION_MODE_CMD_F;
 	else
 		val = GLOBAL_CON_OPERATION_MODE_VIDEO_F;
@@ -97,7 +149,7 @@ static void decon_reg_per_frame_off(u32 id)
 	decon_write_mask(id, GLOBAL_CON, 0, GLOBAL_CON_DECON_EN_F);
 }
 
-static u32 decon_reg_get_idle_status(u32 id)
+u32 decon_reg_get_idle_status(u32 id)
 {
 	u32 val;
 
@@ -121,29 +173,10 @@ u32 decon_reg_get_run_status(u32 id)
 
 static int decon_reg_wait_run_status_timeout(u32 id, unsigned long timeout)
 {
-	struct decon_device *decon = get_decon_drvdata(id);
 	u32 val;
 	int ret;
-	int offset = 0;
 
-	switch (id) {
-	case 0:
-		offset = 0x0000;
-		break;
-	case 1:
-		offset = 0x1000;
-		break;
-	case 2:
-		offset = 0x2000;
-		break;
-	case 3:
-		offset = 0x3000;
-		break;
-	default:
-		offset = 0x0000;
-	}
-
-	ret = readl_poll_timeout(decon->res.regs + offset + GLOBAL_CON, val,
+	ret = readl_poll_timeout(decon_regs_desc(id)->regs + GLOBAL_CON, val,
 			(val & GLOBAL_CON_RUN_STATUS), 10, timeout);
 	if (ret) {
 		decon_err("failed to change running status of DECON%d\n", id);
@@ -156,29 +189,10 @@ static int decon_reg_wait_run_status_timeout(u32 id, unsigned long timeout)
 /* Determine that DECON is perfectly shut off through checking this function */
 static int decon_reg_wait_run_is_off_timeout(u32 id, unsigned long timeout)
 {
-	struct decon_device *decon = get_decon_drvdata(id);
 	u32 val;
 	int ret;
-	int offset = 0;
 
-	switch (id) {
-	case 0:
-		offset = 0x0000;
-		break;
-	case 1:
-		offset = 0x1000;
-		break;
-	case 2:
-		offset = 0x2000;
-		break;
-	case 3:
-		offset = 0x3000;
-		break;
-	default:
-		offset = 0x0000;
-	}
-
-	ret = readl_poll_timeout(decon->res.regs + offset + GLOBAL_CON, val,
+	ret = readl_poll_timeout(decon_regs_desc(id)->regs + GLOBAL_CON, val,
 			!(val & GLOBAL_CON_RUN_STATUS), 10, timeout);
 	if (ret) {
 		decon_err("failed to change off status of DECON%d\n", id);
@@ -471,21 +485,21 @@ static void decon_reg_set_data_path_size(u32 id, u32 width, u32 height,
  */
 static void decon_reg_config_data_path_size(u32 id,
 	u32 width, u32 height, u32 overlap_w,
-	struct decon_dsc *p, struct decon_param *param)
+	struct decon_dsc *p, struct decon_config *config)
 {
 	u32 width_f;
 	u32 sw;
 
 	/* OUTFIFO */
-	if (param->lcd_info->dsc.en) {
+	if (config->dsc.enabled) {
 		width_f = p->width_per_enc;
-		sw = param->lcd_info->dsc.enc_sw;
+		sw = get_comp_dsc_width(&config->dsc, config->out_bpc);
 		/* DSC 1EA */
-		if (param->lcd_info->dsc.cnt == 1) {
+		if (config->dsc.dsc_count == 1) {
 			decon_reg_set_outfifo_size_ctl0(id, width_f, height);
 			decon_reg_set_outfifo_size_ctl2(id,
 					sw, p->slice_height);
-		} else if (param->lcd_info->dsc.cnt == 2) {	/* DSC 2EA */
+		} else if (config->dsc.dsc_count == 2) {	/* DSC 2EA */
 			decon_reg_set_outfifo_size_ctl0(id, width_f, height);
 			decon_reg_set_outfifo_size_ctl1(id, width_f);
 			decon_reg_set_outfifo_size_ctl2(id,
@@ -572,11 +586,11 @@ static void decon_reg_set_interface_dp(u32 id)
 static inline void decon_reg_set_interface_dp(u32 id) { }
 #endif
 
-static void decon_reg_set_bpc(u32 id, struct exynos_panel_info *lcd_info)
+void decon_reg_set_bpc_and_dither(u32 id, struct decon_config *config)
 {
 	u32 val = 0, mask;
 
-	if (lcd_info->bpc == 10)
+	if (config->out_bpc == 10)
 		val = GLOBAL_CON_TEN_BPC_MODE_F;
 
 	mask = GLOBAL_CON_TEN_BPC_MODE_MASK;
@@ -646,6 +660,10 @@ void decon_reg_update_ewr_control(u32 id, u32 fps)
 
 	decon_reg_set_ewr_timer(id, cnt);
 }
+#else
+void decon_reg_update_ewr_control(u32 id, u32 fps)
+{
+}
 #endif
 
 static void dsc_reg_swreset(u32 dsc_id)
@@ -698,15 +716,15 @@ static void dsc_reg_set_pps_58_59_rc_range_param0(u32 dsc_id,
 }
 
 /* full size default value */
-static u32 dsc_get_dual_slice_mode(struct exynos_panel_info *lcd_info)
+static u32 dsc_get_dual_slice_mode(struct decon_config *config)
 {
 	u32 dual_slice_en = 0;
 
-	if (lcd_info->dsc.cnt == 1) {
-		if (lcd_info->dsc.slice_num == 2)
+	if (config->dsc.dsc_count == 1) {
+		if (config->dsc.slice_count == 2)
 			dual_slice_en = 1;
-	} else if (lcd_info->dsc.cnt == 2) {
-		if (lcd_info->dsc.slice_num == 4)
+	} else if (config->dsc.dsc_count == 2) {
+		if (config->dsc.slice_count == 4)
 			dual_slice_en = 1;
 	} else {
 		dual_slice_en = 0;
@@ -716,12 +734,12 @@ static u32 dsc_get_dual_slice_mode(struct exynos_panel_info *lcd_info)
 }
 
 /* full size default value */
-static u32 dsc_get_slice_mode_change(struct exynos_panel_info *lcd_info)
+static u32 dsc_get_slice_mode_change(struct decon_config *config)
 {
 	u32 slice_mode_ch = 0;
 
-	if (lcd_info->dsc.cnt == 2) {
-		if (lcd_info->dsc.slice_num == 2)
+	if (config->dsc.dsc_count == 2) {
+		if (config->dsc.slice_count == 2)
 			slice_mode_ch = 1;
 	}
 
@@ -809,7 +827,7 @@ static void dsc_reg_config_control(u32 dsc_id, u32 ds_en, u32 sm_ch,
  *    --> must check if DDI module is supporting this feature !!!
  */
 #define NUM_EXTRA_MUX_BITS	246
-static void dsc_calc_pps_info(struct exynos_panel_info *lcd_info, u32 dscc_en,
+static void dsc_calc_pps_info(struct decon_config *config, u32 dscc_en,
 	struct decon_dsc *dsc_enc)
 {
 	u32 width, height;
@@ -842,8 +860,8 @@ static void dsc_calc_pps_info(struct exynos_panel_info *lcd_info, u32 dscc_en,
 	u32 dsc_enc1_w = 0;
 	u32 i, j;
 
-	width = lcd_info->xres;
-	height = lcd_info->yres;
+	width = config->image_width;
+	height = config->image_height;
 
 	overlap_w = dsc_enc->overlap_w;
 
@@ -854,14 +872,14 @@ static void dsc_calc_pps_info(struct exynos_panel_info *lcd_info, u32 dscc_en,
 		width_eff = width + overlap_w;
 
 	pic_width = width_eff;
-	dual_slice_en = dsc_get_dual_slice_mode(lcd_info);
+	dual_slice_en = dsc_get_dual_slice_mode(config);
 	if (dual_slice_en)
 		slice_width = width_eff >> 1;
 	else
 		slice_width = width_eff;
 
 	pic_height = height;
-	slice_height = lcd_info->dsc.slice_h;
+	slice_height = config->dsc.slice_height;
 
 	bpp = 8;
 	chunk_size = slice_width;
@@ -1190,25 +1208,22 @@ static const unsigned char DDI_PPS_INFO[] = {
 	0x74, 0x6B, 0xF4, 0x00, 0x00
 };
 
-static void dsc_reg_set_encoder(u32 id, struct decon_param *p,
+static void dsc_reg_set_encoder(u32 id, struct decon_config *config,
 	struct decon_dsc *dsc_enc, u32 chk_en)
 {
 	u32 dsc_id;
 	u32 ds_en = 0;
 	u32 sm_ch = 0;
-	struct exynos_panel_info *lcd_info = p->lcd_info;
-	/* DDI PPS table : for compare with ENC PPS value */
 	struct decon_dsc dsc_dec;
-	/* set corresponding table like 'SEQ_PPS_SLICE4' */
 	const unsigned char *pps_t = DDI_PPS_INFO;
 
-	ds_en = dsc_get_dual_slice_mode(lcd_info);
+	ds_en = dsc_get_dual_slice_mode(config);
 	decon_dbg("dual slice(%d)\n", ds_en);
 
-	sm_ch = dsc_get_slice_mode_change(lcd_info);
+	sm_ch = dsc_get_slice_mode_change(config);
 	decon_dbg("slice mode change(%d)\n", sm_ch);
 
-	dsc_calc_pps_info(lcd_info, (lcd_info->dsc.cnt == 2) ? 1 : 0, dsc_enc);
+	dsc_calc_pps_info(config, (config->dsc.dsc_count == 2) ? 1 : 0, dsc_enc);
 
 	if (id == 1) {
 		dsc_reg_config_control(DECON_DSC_ENC1, ds_en, sm_ch,
@@ -1219,7 +1234,7 @@ static void dsc_reg_set_encoder(u32 id, struct decon_param *p,
 				dsc_enc->slice_width);
 		dsc_reg_set_pps(DECON_DSC_ENC2, dsc_enc);
 	} else {
-		for (dsc_id = 0; dsc_id < lcd_info->dsc.cnt; dsc_id++) {
+		for (dsc_id = 0; dsc_id < config->dsc.dsc_count; dsc_id++) {
 			dsc_reg_config_control(dsc_id, ds_en, sm_ch,
 					dsc_enc->slice_width);
 			dsc_reg_set_pps(dsc_id, dsc_enc);
@@ -1231,25 +1246,23 @@ static void dsc_reg_set_encoder(u32 id, struct decon_param *p,
 		if (dsc_cmp_pps_enc_dec(dsc_enc, &dsc_dec))
 			decon_dbg("[WARNING] Check PPS value!!\n");
 	}
-
 }
 
-static int dsc_reg_init(u32 id, struct decon_param *p, u32 overlap_w, u32 swrst)
+static int dsc_reg_init(u32 id, struct decon_config *config, u32 overlap_w, u32 swrst)
 {
 	u32 dsc_id;
-	struct exynos_panel_info *lcd_info = p->lcd_info;
 	struct decon_dsc dsc_enc;
 
 	/* Basically, all SW-resets in DPU are not necessary */
 	if (swrst) {
-		for (dsc_id = 0; dsc_id < lcd_info->dsc.cnt; dsc_id++)
+		for (dsc_id = 0; dsc_id < config->dsc.dsc_count; dsc_id++)
 			dsc_reg_swreset(dsc_id);
 	}
 
 	dsc_enc.overlap_w = overlap_w;
-	dsc_reg_set_encoder(id, p, &dsc_enc, 0);
+	dsc_reg_set_encoder(id, config, &dsc_enc, 0);
 	decon_reg_config_data_path_size(id,
-		dsc_enc.width_per_enc, lcd_info->yres, overlap_w, &dsc_enc, p);
+		dsc_enc.width_per_enc, config->image_height, overlap_w, &dsc_enc, config);
 
 	return 0;
 }
@@ -1266,38 +1279,35 @@ static void decon_reg_clear_int_all(u32 id)
 	decon_write_mask(id, DECON_INT_PEND_EXTRA, ~0, mask);
 }
 
-static void decon_reg_configure_lcd(u32 id, struct decon_param *p)
+static void decon_reg_configure_lcd(u32 id, struct decon_config *config)
 {
 	u32 overlap_w = 0;
 	enum decon_data_path d_path = DPATH_DSCENC0_OUTFIFO0_DSIMIF0;
 	enum decon_enhance_path e_path = ENHANCEPATH_ENHANCE_ALL_OFF;
 
-	struct exynos_panel_info *lcd_info = p->lcd_info;
-	struct decon_mode_info *psr = &p->psr;
-	enum decon_dsi_mode dsi_mode = psr->dsi_mode;
+	struct decon_mode *mode = &config->mode;
+	enum decon_dsi_mode dsi_mode = mode->dsi_mode;
 	enum decon_rgb_order rgb_order = DECON_RGB;
 
-	if ((psr->out_type == DECON_OUT_DSI)
-		&& !(lcd_info->dsc.en))
+	if ((config->out_type == DECON_OUT_DSI) && !(config->dsc.enabled))
 		rgb_order = DECON_BGR;
 	else
 		rgb_order = DECON_RGB;
 	decon_reg_set_rgb_order(id, rgb_order);
 
-	if (lcd_info->dsc.en) {
-		if (lcd_info->dsc.cnt == 1)
+	if (config->dsc.enabled) {
+		if (config->dsc.dsc_count == 1)
 			d_path = (id == 0) ?
 				DPATH_DSCENC0_OUTFIFO0_DSIMIF0 :
 				DECON2_DSCENC2_OUTFIFO2_DPIF;
-		else if (lcd_info->dsc.cnt == 2 && !id)
+		else if (config->dsc.dsc_count == 2 && !id)
 			d_path = DPATH_DSCC_DSCENC01_OUTFIFO01_DSIMIF0;
 		else
 			decon_err("[decon%d] dsc_cnt=%d : not supported\n",
-				id, lcd_info->dsc.cnt);
+				id, config->dsc.dsc_count);
 
 		decon_reg_set_data_path(id, d_path, e_path);
-		/* call decon_reg_config_data_path_size () inside */
-		dsc_reg_init(id, p, overlap_w, 0);
+		dsc_reg_init(id, config, overlap_w, 0);
 
 		decon_reg_cmp_shadow_update_req(id);
 	} else {
@@ -1311,10 +1321,10 @@ static void decon_reg_configure_lcd(u32 id, struct decon_param *p)
 		decon_reg_set_data_path(id, d_path, e_path);
 
 		decon_reg_config_data_path_size(id,
-			lcd_info->xres, lcd_info->yres, overlap_w, NULL, p);
+			config->image_width, config->image_height, overlap_w, NULL, config);
 
-		if (psr->out_type == DECON_OUT_DP)
-			decon_reg_set_bpc(id, lcd_info);
+		if (config->out_type == DECON_OUT_DP)
+			decon_reg_set_bpc_and_dither(id, config);
 	}
 
 	decon_reg_per_frame_off(id);
@@ -1333,24 +1343,23 @@ static void decon_reg_set_blender_bg_size(u32 id, enum decon_dsi_mode dsi_mode,
 	decon_write(id, BLD_BG_IMG_SIZE_PRI, val);
 }
 
-static void decon_reg_init_probe(u32 id, u32 dsi_idx, struct decon_param *p)
+static void decon_reg_init_probe(u32 id, u32 dsi_idx, struct decon_config *config)
 {
-	struct exynos_panel_info *lcd_info = p->lcd_info;
-	struct decon_mode_info *psr = &p->psr;
+	struct decon_mode *mode = &config->mode;
 	enum decon_data_path d_path = DPATH_DSCENC0_OUTFIFO0_DSIMIF0;
 	enum decon_enhance_path e_path = ENHANCEPATH_ENHANCE_ALL_OFF;
 	enum decon_rgb_order rgb_order = DECON_RGB;
-	enum decon_dsi_mode dsi_mode = psr->dsi_mode;
-	u32 overlap_w = 0; /* default=0 : range=[0, 32] & (multiples of 2) */
+	enum decon_dsi_mode dsi_mode = mode->dsi_mode;
+	u32 overlap_w = 0;
 
 	decon_reg_set_clkgate_mode(id, 0);
 
 	decon_reg_set_sram_enable(id);
 
-	decon_reg_set_operation_mode(id, psr->psr_mode);
+	decon_reg_set_operation_mode(id, mode->op_mode);
 
-	decon_reg_set_blender_bg_size(id, psr->dsi_mode,
-					lcd_info->xres, lcd_info->yres);
+	decon_reg_set_blender_bg_size(id, mode->dsi_mode,
+					config->image_width, config->image_height);
 
 #if defined(CONFIG_EXYNOS_LATENCY_MONITOR)
 	/* once enable at init */
@@ -1362,26 +1371,25 @@ static void decon_reg_init_probe(u32 id, u32 dsi_idx, struct decon_param *p)
 	 * except using decon_reg_update_req_global(id)
 	 * instead of decon_reg_direct_on_off(id, 0)
 	 */
-	if (lcd_info->dsc.en)
+	if (config->dsc.enabled)
 		rgb_order = DECON_RGB;
 	else
 		rgb_order = DECON_BGR;
 	decon_reg_set_rgb_order(id, rgb_order);
 
-	if (lcd_info->dsc.en) {
-		if (lcd_info->dsc.cnt == 1)
+	if (config->dsc.enabled) {
+		if (config->dsc.dsc_count == 1)
 			d_path = (id == 0) ?
 				DPATH_DSCENC0_OUTFIFO0_DSIMIF0 :
 				DECON2_DSCENC2_OUTFIFO2_DPIF;
-		else if (lcd_info->dsc.cnt == 2 && !id)
+		else if (config->dsc.dsc_count == 2 && !id)
 			d_path = DPATH_DSCC_DSCENC01_OUTFIFO01_DSIMIF0;
 		else
 			decon_err("[decon%d] dsc_cnt=%d : not supported\n",
-				id, lcd_info->dsc.cnt);
+				id, config->dsc.dsc_count);
 
 		decon_reg_set_data_path(id, d_path, e_path);
-		/* call decon_reg_config_data_path_size () inside */
-		dsc_reg_init(id, p, overlap_w, 0);
+		dsc_reg_init(id, config, overlap_w, 0);
 	} else {
 		if (dsi_mode == DSI_MODE_DUAL_DSI)
 			d_path = DPATH_NOCOMP_SPLITTER_OUTFIFO01_DSIMIF01;
@@ -1393,24 +1401,21 @@ static void decon_reg_init_probe(u32 id, u32 dsi_idx, struct decon_param *p)
 		decon_reg_set_data_path(id, d_path, e_path);
 
 		decon_reg_config_data_path_size(id,
-			lcd_info->xres, lcd_info->yres, overlap_w, NULL, p);
+			config->image_width, config->image_height, overlap_w, NULL, config);
 	}
 }
 
-static int decon_reg_stop_perframe(u32 id, u32 dsi_idx,
-		struct decon_mode_info *psr, u32 fps)
+static int decon_reg_stop_perframe(u32 id, struct decon_config *config, u32 fps)
 {
 	int ret = 0;
 	int timeout_value = 0;
-#if defined(CONFIG_EXYNOS_DISPLAYPORT)
-	u32 sst_id = SST1;
-#endif
+	struct decon_mode *mode = &config->mode;
 
 	decon_dbg("%s +\n", __func__);
 
-	if ((psr->psr_mode == DECON_MIPI_COMMAND_MODE) &&
-			(psr->trig_mode == DECON_HW_TRIG)) {
-		decon_reg_set_trigger(id, psr, DECON_TRIG_DISABLE);
+	if ((mode->op_mode == DECON_COMMAND_MODE) &&
+			(mode->trig_mode == DECON_HW_TRIG)) {
+		decon_reg_set_trigger(id, mode, DECON_TRIG_MASK);
 	}
 
 	/* perframe stop */
@@ -1421,45 +1426,26 @@ static int decon_reg_stop_perframe(u32 id, u32 dsi_idx,
 	timeout_value = 1000 / fps * 12 / 10 + 5;
 	ret = decon_reg_wait_run_is_off_timeout(id, timeout_value * MSEC);
 
-#if defined(CONFIG_EXYNOS_DISPLAYPORT)
-	if (psr->out_type == DECON_OUT_DP) {
-		sst_id = displayport_get_sst_id_with_decon_id(id);
-
-		displayport_reg_lh_p_ch_power(sst_id, 0);
-	}
-#endif
-
 	decon_dbg("%s -\n", __func__);
 	return ret;
 }
 
-int decon_reg_stop_inst(u32 id, u32 dsi_idx, struct decon_mode_info *psr,
-		u32 fps)
+static int decon_reg_stop_inst(u32 id, struct decon_config *config, u32 fps)
 {
 	int ret = 0;
 	int timeout_value = 0;
-#if defined(CONFIG_EXYNOS_DISPLAYPORT)
-	u32 sst_id = SST1;
-#endif
+	struct decon_mode *mode = &config->mode;
 
 	decon_dbg("%s +\n", __func__);
 
-	if ((psr->psr_mode == DECON_MIPI_COMMAND_MODE) &&
-			(psr->trig_mode == DECON_HW_TRIG)) {
-		decon_reg_set_trigger(id, psr, DECON_TRIG_DISABLE);
+	if ((mode->op_mode == DECON_COMMAND_MODE) &&
+			(mode->trig_mode == DECON_HW_TRIG)) {
+		decon_reg_set_trigger(id, mode, DECON_TRIG_MASK);
 	}
 
 	/* instant stop */
 	decon_reg_direct_on_off(id, 0);
 	decon_reg_update_req_global(id);
-
-#if defined(CONFIG_EXYNOS_DISPLAYPORT)
-	if (psr->out_type == DECON_OUT_DP) {
-		sst_id = displayport_get_sst_id_with_decon_id(id);
-
-		displayport_reg_lh_p_ch_power(sst_id, 0);
-	}
-#endif
 
 	/* timeout : 1 / fps + 20% margin */
 	timeout_value = 1000 / fps * 12 / 10 + 5;
@@ -1580,7 +1566,7 @@ static void decon_reg_set_win_bnd_function(u32 id, u32 win_idx,
 		struct decon_window_regs *regs)
 {
 	int plane_a = regs->plane_alpha;
-	enum decon_blending blend = regs->blend;
+	u32 blend = regs->blend;
 	enum decon_win_func pd_func = PD_FUNC_USER_DEFINED;
 	u8 alpha0 = 0xff;
 	u8 alpha1 = 0xff;
@@ -1595,30 +1581,30 @@ static void decon_reg_set_win_bnd_function(u32 id, u32 win_idx,
 	} else
 		decon_warn("%s:plane_a(%d) is out of range(0~255)\n", __func__, plane_a);
 
-	if ((blend == DECON_BLENDING_NONE) && (is_plane_a && plane_a)) {
-		af_d = BND_COEF_PLNAE_ALPHA0;
+	if ((blend == DRM_MODE_BLEND_PIXEL_NONE) && (is_plane_a && plane_a)) {
+		af_d = BND_COEF_PLANE_ALPHA0;
 		ab_d = BND_COEF_ZERO;
-		af_a = BND_COEF_PLNAE_ALPHA0;
+		af_a = BND_COEF_PLANE_ALPHA0;
 		ab_a = BND_COEF_ZERO;
-	} else if ((blend == DECON_BLENDING_COVERAGE) && !is_plane_a) {
+	} else if ((blend == DRM_MODE_BLEND_COVERAGE) && !is_plane_a) {
 		af_d = BND_COEF_AF;
 		ab_d = BND_COEF_1_M_AF;
 		af_a = BND_COEF_AF;
 		ab_a = BND_COEF_1_M_AF;
-	} else if ((blend == DECON_BLENDING_COVERAGE) && is_plane_a) {
+	} else if ((blend == DRM_MODE_BLEND_COVERAGE) && is_plane_a) {
 		af_d = BND_COEF_ALPHA_MULT;
 		ab_d = BND_COEF_1_M_ALPHA_MULT;
 		af_a = BND_COEF_ALPHA_MULT;
 		ab_a = BND_COEF_1_M_ALPHA_MULT;
-	} else if ((blend == DECON_BLENDING_PREMULT) && !is_plane_a) {
+	} else if ((blend == DRM_MODE_BLEND_PREMULTI) && !is_plane_a) {
 		af_d = BND_COEF_ONE;
 		ab_d = BND_COEF_1_M_AF;
 		af_a = BND_COEF_ONE;
 		ab_a = BND_COEF_1_M_AF;
-	} else if ((blend == DECON_BLENDING_PREMULT) && is_plane_a) {
-		af_d = BND_COEF_PLNAE_ALPHA0;
+	} else if ((blend == DRM_MODE_BLEND_PREMULTI) && is_plane_a) {
+		af_d = BND_COEF_PLANE_ALPHA0;
 		ab_d = BND_COEF_1_M_ALPHA_MULT;
-		af_a = BND_COEF_PLNAE_ALPHA0;
+		af_a = BND_COEF_PLANE_ALPHA0;
 		ab_a = BND_COEF_1_M_ALPHA_MULT;
 	} else {
 		decon_dbg("%s:%d undefined blending mode\n",
@@ -1662,8 +1648,7 @@ void decon_reg_set_pll_sleep(u32 id, u32 en)
 void decon_reg_set_pll_wakeup(u32 id, u32 en)
 {
 	u32 val, mask;
-	u32 delay_val = 0;
-	struct decon_device *decon = get_decon_drvdata(id);
+	u32 delay_val = 40;
 
 	if (id >= 2) {
 		decon_info("%s:%d decon(%d) not allowed\n",
@@ -1674,14 +1659,11 @@ void decon_reg_set_pll_wakeup(u32 id, u32 en)
 	mask = (id == 0) ? PLL_SLEEP_MASK_OUTIF0 : PLL_SLEEP_MASK_OUTIF1;
 	decon_write_mask(id, PLL_SLEEP_CON, val, mask);
 
-	if (en) {
-		delay_val = 20 * decon->lcd_info->dphy_pms.p;
+	if (en)
 		usleep_range(delay_val, delay_val + 1);
-	}
 }
 
 /******************** EXPORTED DECON CAL APIs ********************/
-/* TODO: maybe this function will be moved to internal DECON CAL function */
 void decon_reg_update_req_global(u32 id)
 {
 	decon_write_mask(id, SHD_REG_UP_REQ, ~0, SHD_REG_UP_REQ_GLOBAL);
@@ -1689,171 +1671,110 @@ void decon_reg_update_req_global(u32 id)
 
 void decon_reg_update_req_dqe(u32 id)
 {
-#if defined(CONFIG_EXYNOS_DECON_DQE)
-	struct decon_device *decon = get_decon_drvdata(id);
-#endif
 	if (id != 0)
 		return;
 
 	decon_write_mask(id, SHD_REG_UP_REQ, ~0, SHD_REG_UP_REQ_DQE);
-
-#if defined(CONFIG_EXYNOS_DECON_DQE)
-	decon_dqe_restore_cgc_context(decon);
-	decon->dqe_cgc_idx = !decon->dqe_cgc_idx;
-#endif
 }
 
-int decon_reg_init(u32 id, u32 dsi_idx, struct decon_param *p)
+int decon_reg_init(u32 id, struct decon_config *config)
 {
-	struct exynos_panel_info *lcd_info = p->lcd_info;
-	struct decon_mode_info *psr = &p->psr;
+	struct decon_mode *mode = &config->mode;
 	enum decon_enhance_path e_path = ENHANCEPATH_ENHANCE_ALL_OFF;
 
-	/*
-	 * DECON does not need to start, if DECON is already
-	 * running(enabled in LCD_ON_LK)
-	 */
 	if (decon_reg_get_run_status(id)) {
 		decon_info("%s already called by BOOTLOADER\n", __func__);
-		decon_reg_init_probe(id, dsi_idx, p);
-		if (psr->psr_mode == DECON_MIPI_COMMAND_MODE)
-			decon_reg_set_trigger(id, psr, DECON_TRIG_DISABLE);
+		decon_reg_init_probe(id, 0, config);
+		if (mode->op_mode == DECON_COMMAND_MODE)
+			decon_reg_set_trigger(id, mode, DECON_TRIG_MASK);
 		return -EBUSY;
 	}
 
 	decon_reg_set_clkgate_mode(id, 0);
 
-	if (psr->out_type == DECON_OUT_DP) {
-		/* Can not use qactive pll at 2100
-		 * Must use ewr instead of qactive at 2100
-		 * decon_reg_set_te_qactive_pll_mode(id, 1);
-		 */
+	if (config->out_type == DECON_OUT_DP)
 		decon_reg_set_ewr_mode(id, 1);
-	}
 
 	decon_reg_set_sram_enable(id);
 
-	decon_reg_set_operation_mode(id, psr->psr_mode);
+	decon_reg_set_operation_mode(id, mode->op_mode);
 
-	decon_reg_set_blender_bg_size(id, psr->dsi_mode,
-					lcd_info->xres, lcd_info->yres);
+	decon_reg_set_blender_bg_size(id, mode->dsi_mode,
+					config->image_width, config->image_height);
 
 #if defined(CONFIG_EXYNOS_LATENCY_MONITOR)
-	/* enable once at init time */
 	decon_reg_set_latency_monitor_enable(id, 1);
 #endif
 
 	if (id == 3) {
-		/* Set a TRIG mode */
-		/* This code is for only DECON 2 s/w trigger mode */
-		decon_reg_configure_trigger(id, psr->trig_mode);
-		decon_reg_configure_lcd(id, p);
+		decon_reg_configure_trigger(id, mode->trig_mode);
+		decon_reg_configure_lcd(id, config);
 	} else {
-		decon_reg_configure_lcd(id, p);
-		if (psr->psr_mode == DECON_MIPI_COMMAND_MODE) {
-#if defined(CONFIG_EXYNOS_EWR)
-			/* 60fps: request wakeup at 16.566ms after TE rising */
-			decon_reg_set_ewr_control(id,
-				decon_get_ewr_cycle(lcd_info->fps, 100), 1);
-#endif
-			decon_reg_set_trigger(id, psr, DECON_TRIG_DISABLE);
-		}
+		decon_reg_configure_lcd(id, config);
+		if (mode->op_mode == DECON_COMMAND_MODE)
+			decon_reg_set_trigger(id, mode, DECON_TRIG_MASK);
 	}
 
-	/* FIXME: DECON_T dedicated to PRE_WB */
-	if (p->psr.out_type == DECON_OUT_WB)
+	if (config->out_type == DECON_OUT_WB)
 		decon_reg_set_data_path(id, DPATH_NOCOMP_OUTFIFO0_WBIF, e_path);
 
-	/* asserted interrupt should be cleared before initializing decon hw */
 	decon_reg_clear_int_all(id);
 
-	/* Configure DECON dsim connection  : 'data_path' setting is required */
-	if (psr->out_type == DECON_OUT_DSI)
+	if (config->out_type == DECON_OUT_DSI)
 		decon_reg_set_interface_dsi(id);
-	else if (psr->out_type == DECON_OUT_DP)
+	else if (config->out_type == DECON_OUT_DP)
 		decon_reg_set_interface_dp(id);
 
-
-
 #if defined(CONFIG_EXYNOS_PLL_SLEEP)
-	/* TODO : register for outfifo2 doesn't exist, needs a confirm */
-	if (psr->psr_mode == DECON_MIPI_COMMAND_MODE &&
-			psr->dsi_mode != DSI_MODE_DUAL_DSI)
+	if (mode->op_mode == DECON_COMMAND_MODE &&
+			mode->dsi_mode != DSI_MODE_DUAL_DSI)
 		decon_reg_set_pll_sleep(id, 1);
 #endif
 
 	return 0;
 }
 
-int decon_reg_start(u32 id, struct decon_mode_info *psr)
+int decon_reg_start(u32 id, struct decon_config *config)
 {
 	int ret = 0;
-	struct decon_device *decon = get_decon_drvdata(id);
-	struct exynos_panel_info *lcd_info = decon->lcd_info;
-
-#if defined(CONFIG_EXYNOS_DISPLAYPORT)
-	u32 sst_id = SST1;
-
-	if (psr->out_type == DECON_OUT_DP) {
-		sst_id = displayport_get_sst_id_with_decon_id(id);
-
-		displayport_reg_lh_p_ch_power(sst_id, 1);
-	}
-#endif
+	struct decon_mode *mode = &config->mode;
 
 	decon_reg_direct_on_off(id, 1);
 #if defined(CONFIG_EXYNOS_DECON_DQE)
 	decon_reg_update_req_dqe(id);
 #endif
 
-	if (lcd_info->dsc.en)
+	if (config->dsc.enabled)
 		decon_reg_cmp_shadow_update_req(id);
 	decon_reg_update_req_global(id);
 
-	/*
-	 * DECON goes to run-status as soon as
-	 * request shadow update without HW_TE
-	 */
-	ret = decon_reg_wait_run_status_timeout(id, 2 * 1000); /* timeout 2ms */
+	ret = decon_reg_wait_run_status_timeout(id, 2 * 1000);
 
-	/* wait until run-status, then trigger */
-	if (psr->psr_mode == DECON_MIPI_COMMAND_MODE)
-		decon_reg_set_trigger(id, psr, DECON_TRIG_ENABLE);
+	if (mode->op_mode == DECON_COMMAND_MODE)
+		decon_reg_set_trigger(id, mode, DECON_TRIG_UNMASK);
 	return ret;
 }
 
-/*
- * stop sequence should be carefully for stability
- * try sequecne
- *	1. perframe off
- *	2. instant off
- */
-int decon_reg_stop(u32 id, u32 dsi_idx, struct decon_mode_info *psr, bool rst,
-		u32 fps)
+int decon_reg_stop(u32 id, struct decon_config *config, bool rst, u32 fps)
 {
 	int ret = 0;
+	struct decon_mode *mode = &config->mode;
 
 #if defined(CONFIG_EXYNOS_PLL_SLEEP)
-	/* when pll is asleep, need to wake it up before stopping */
-	if (psr->psr_mode == DECON_MIPI_COMMAND_MODE &&
-			psr->dsi_mode != DSI_MODE_DUAL_DSI)
+	if (mode->op_mode == DECON_COMMAND_MODE &&
+			mode->dsi_mode != DSI_MODE_DUAL_DSI)
 		decon_reg_set_pll_wakeup(id, 1);
 #endif
 
-	if (psr->out_type == DECON_OUT_DP) {
-		/* Can not use qactive pll at 2100
-		 * Must use ewr instead of qactive at 2100
-		 * decon_reg_set_te_qactive_pll_mode(id, 0);
-		 */
+	if (config->out_type == DECON_OUT_DP)
 		decon_reg_set_ewr_mode(id, 0);
-	}
 
 	/* call perframe stop */
-	ret = decon_reg_stop_perframe(id, dsi_idx, psr, fps);
+	ret = decon_reg_stop_perframe(id, config, fps);
 	if (ret < 0) {
 		decon_err("%s, failed to perframe_stop\n", __func__);
 		/* if fails, call decon instant off */
-		ret = decon_reg_stop_inst(id, dsi_idx, psr, fps);
+		ret = decon_reg_stop_inst(id, config, fps);
 		if (ret < 0)
 			decon_err("%s, failed to instant_stop\n", __func__);
 	}
@@ -1885,19 +1806,15 @@ void decon_reg_all_win_shadow_update_req(u32 id)
 void decon_reg_set_window_control(u32 id, int win_idx,
 		struct decon_window_regs *regs, u32 winmap_en)
 {
-	u32 win_en = regs->wincon & _WIN_EN_F ? 1 : 0;
-
-	if (win_en) {
-		decon_dbg("%s: win id = %d\n", __func__, win_idx);
-		decon_reg_set_win_bnd_function(0, win_idx, regs);
-		win_write(id, WIN_START_POSITION(win_idx), regs->start_pos);
-		win_write(id, WIN_END_POSITION(win_idx), regs->end_pos);
-		win_write(id, WIN_START_TIME_CON(win_idx), regs->start_time);
-		decon_reg_set_winmap(id, win_idx, regs->colormap, winmap_en);
-	}
+	decon_dbg("%s: win id = %d\n", __func__, win_idx);
+	decon_reg_set_win_bnd_function(0, win_idx, regs);
+	win_write(id, WIN_START_POSITION(win_idx), regs->start_pos);
+	win_write(id, WIN_END_POSITION(win_idx), regs->end_pos);
+	win_write(id, WIN_START_TIME_CON(win_idx), regs->start_time);
+	decon_reg_set_winmap(id, win_idx, regs->colormap, winmap_en);
 
 	decon_reg_config_win_channel(id, win_idx, regs->ch);
-	decon_reg_set_win_enable(id, win_idx, win_en);
+	decon_reg_set_win_enable(id, win_idx, 1);
 
 	decon_dbg("%s: regs->ch(%d)\n", __func__, regs->ch);
 }
@@ -1919,21 +1836,21 @@ void decon_reg_update_req_window(u32 id, u32 win_idx)
 	decon_write_mask(id, SHD_REG_UP_REQ, ~0, mask);
 }
 
-void decon_reg_set_trigger(u32 id, struct decon_mode_info *psr,
+void decon_reg_set_trigger(u32 id, struct decon_mode *mode,
 		enum decon_set_trig en)
 {
 	u32 val, mask;
 
-	if (psr->psr_mode == DECON_VIDEO_MODE)
+	if (mode->op_mode == DECON_VIDEO_MODE)
 		return;
 
-	if (psr->trig_mode == DECON_SW_TRIG) {
-		val = (en == DECON_TRIG_ENABLE) ?
+	if (mode->trig_mode == DECON_SW_TRIG) {
+		val = (en == DECON_TRIG_UNMASK) ?
 				(SW_TRIG_EN | SW_TRIG_DET_EN) : 0;
 		mask = HW_TRIG_EN | SW_TRIG_EN | SW_TRIG_DET_EN;
 	} else { /* DECON_HW_TRIG */
 		val = HW_TRIG_EN;
-		if (en == DECON_TRIG_DISABLE)
+		if (en == DECON_TRIG_MASK)
 			val |= HW_TRIG_MASK_DECON;
 		mask = HW_TRIG_EN | HW_TRIG_MASK_DECON;
 	}
@@ -1941,12 +1858,12 @@ void decon_reg_set_trigger(u32 id, struct decon_mode_info *psr,
 	decon_write_mask(id, TRIG_CON, val, mask);
 }
 
-void decon_reg_update_req_and_unmask(u32 id, struct decon_mode_info *psr)
+void decon_reg_update_req_and_unmask(u32 id, struct decon_mode *mode)
 {
 	decon_reg_update_req_global(id);
 
-	if (psr->psr_mode == DECON_MIPI_COMMAND_MODE)
-		decon_reg_set_trigger(id, psr, DECON_TRIG_ENABLE);
+	if (mode->op_mode == DECON_COMMAND_MODE)
+		decon_reg_set_trigger(id, mode, DECON_TRIG_UNMASK);
 }
 
 int decon_reg_wait_update_done_timeout(u32 id, unsigned long timeout)
@@ -1966,7 +1883,7 @@ int decon_reg_wait_update_done_timeout(u32 id, unsigned long timeout)
 }
 
 int decon_reg_wait_update_done_and_mask(u32 id,
-		struct decon_mode_info *psr, u32 timeout)
+		struct decon_mode *mode, u32 timeout)
 {
 	int result;
 #if defined(CONFIG_SOC_EXYNOS2100)
@@ -1975,14 +1892,14 @@ int decon_reg_wait_update_done_and_mask(u32 id,
 
 	result = decon_reg_wait_update_done_timeout(id, timeout);
 
-	if (psr->psr_mode == DECON_MIPI_COMMAND_MODE)
-		decon_reg_set_trigger(id, psr, DECON_TRIG_DISABLE);
+	if (mode->op_mode == DECON_COMMAND_MODE)
+		decon_reg_set_trigger(id, mode, DECON_TRIG_MASK);
 
 #if defined(CONFIG_SOC_EXYNOS2100)
 		if (!result) {
 			for (i = 0; i < DECON_MAIN_SHADOW_SFR_COUNT; i++)
 				decon_main_shadow_sfr[i] = decon_read(id, DECON_MAIN_SHADOW_DUMP_OFFSET + 4 * i);
-			for (win = 0; win < MAX_DECON_WIN; win++)
+			for (win = 0; win < MAX_WIN_PER_DECON; win++)
 				for (i = 0; i < DECON_WIN_SHADOW_SFR_COUNT; i++)
 					decon_win_shadow_sfr[win][i] = win_read(id, WIN_OFFSET(win) + 4 * i);
 		}
@@ -2012,75 +1929,68 @@ int decon_reg_wait_idle_status_timeout(u32 id, unsigned long timeout)
 	return 0;
 }
 
-void decon_reg_set_partial_update(u32 id, enum decon_dsi_mode dsi_mode,
-		struct exynos_panel_info *lcd_info, bool in_slice[],
-		u32 partial_w, u32 partial_h)
+void decon_reg_set_partial_update(u32 id, struct decon_config *config,
+		bool in_slice[], u32 partial_w, u32 partial_h)
 {
 	u32 dual_slice_en[2] = {1, 1};
 	u32 slice_mode_ch[2] = {0, 0};
 
-	/* Here, lcd_info contains the size to be updated */
-	decon_reg_set_blender_bg_size(id, dsi_mode, partial_w, partial_h);
+	decon_reg_set_blender_bg_size(id, config->mode.dsi_mode, partial_w, partial_h);
 
-	if (lcd_info->dsc.en) {
-		/* get correct DSC configuration */
-		dsc_get_partial_update_info(lcd_info->dsc.slice_num,
-				lcd_info->dsc.cnt, in_slice,
+	if (config->dsc.enabled) {
+		dsc_get_partial_update_info(config->dsc.slice_count,
+				config->dsc.dsc_count, in_slice,
 				dual_slice_en, slice_mode_ch);
-		/* To support dual-display : DECON1 have to set DSC1 */
 		dsc_reg_set_partial_update(id, dual_slice_en[0],
 				slice_mode_ch[0], partial_h);
-		if (lcd_info->dsc.cnt == 2)
+		if (config->dsc.dsc_count == 2)
 			dsc_reg_set_partial_update(1, dual_slice_en[1],
 					slice_mode_ch[1], partial_h);
 	}
 
 	decon_reg_set_data_path_size(id, partial_w, partial_h,
-		lcd_info->dsc.en, lcd_info->dsc.cnt,
-		lcd_info->dsc.enc_sw, lcd_info->dsc.slice_h, dual_slice_en);
+		config->dsc.enabled, config->dsc.dsc_count,
+		get_comp_dsc_width(&config->dsc, config->out_bpc),
+		config->dsc.slice_height, dual_slice_en);
 
-	if (lcd_info->dsc.en)
+	if (config->dsc.enabled)
 		decon_reg_cmp_shadow_update_req(id);
 }
 
-void decon_reg_set_mres(u32 id, struct decon_param *p)
+void decon_reg_set_mres(u32 id, struct decon_config *config)
 {
-	struct exynos_panel_info *lcd_info = p->lcd_info;
-	struct decon_mode_info *psr = &p->psr;
+	struct decon_mode *mode = &config->mode;
 	u32 overlap_w = 0;
 
-	if (lcd_info->mode != DECON_MIPI_COMMAND_MODE) {
-		dsim_info("%s: mode[%d] doesn't support multi resolution\n",
-				__func__, lcd_info->mode);
+	if (mode->op_mode != DECON_COMMAND_MODE) {
+		decon_info("%s: mode[%d] doesn't support multi resolution\n",
+				__func__, mode->op_mode);
 		return;
 	}
 
-	decon_reg_set_blender_bg_size(id, psr->dsi_mode,
-					lcd_info->xres, lcd_info->yres);
+	decon_reg_set_blender_bg_size(id, mode->dsi_mode,
+					config->image_width, config->image_height);
 
-	if (lcd_info->dsc.en)
-		dsc_reg_init(id, p, overlap_w, 0);
+	if (config->dsc.enabled)
+		dsc_reg_init(id, config, overlap_w, 0);
 	else
-		decon_reg_config_data_path_size(id, lcd_info->xres,
-				lcd_info->yres, overlap_w, NULL, p);
+		decon_reg_config_data_path_size(id, config->image_width,
+				config->image_height, overlap_w, NULL, config);
 }
 
-void decon_reg_release_resource(u32 id, struct decon_mode_info *psr)
+void decon_reg_release_resource(u32 id, struct decon_mode *mode)
 {
 	decon_reg_per_frame_off(id);
 	decon_reg_update_req_global(id);
 }
 
-void decon_reg_config_wb_size(u32 id, struct exynos_panel_info *lcd_info,
-		struct decon_param *param)
+void decon_reg_config_wb_size(u32 id, u32 height, u32 width)
 {
-	decon_reg_set_blender_bg_size(id, DSI_MODE_SINGLE,
-					lcd_info->xres, lcd_info->yres);
-	decon_reg_config_data_path_size(id, lcd_info->xres,
-			lcd_info->yres, 0, NULL, param);
+	decon_reg_set_blender_bg_size(id, DSI_MODE_SINGLE, width, height);
+	decon_reg_set_outfifo_size_ctl0(id, width, height);
 }
 
-void decon_reg_set_int(u32 id, struct decon_mode_info *psr, u32 en)
+void decon_reg_set_interrupts(u32 id, u32 en)
 {
 	u32 val, mask;
 
@@ -2159,79 +2069,16 @@ int decon_reg_get_interrupt_and_clear(u32 id, u32 *ext_irq)
 	return val;
 }
 
-/* id: dsim_id */
-void decon_reg_set_start_crc(u32 id, u32 dsim_id, u32 en)
+void decon_reg_set_start_crc(u32 id, u32 en)
 {
-	dsimif_write_mask(DSIMIF_CRC_CON(dsim_id), en ? ~0 : 0, CRC_START);
+	dsimif_write_mask(DSIMIF_CRC_CON(0), en ? ~0 : 0, CRC_START);
 }
 
-void decon_reg_get_crc_data(u32 id, u32 dsim_id, u32 crc_data[])
+void decon_reg_get_crc_data(u32 id, u32 crc_data[3])
 {
-	crc_data[0] = dsimif_read(DSIMIF_CRC_DATA_R(dsim_id));
-	crc_data[1] = dsimif_read(DSIMIF_CRC_DATA_G(dsim_id));
-	crc_data[2] = dsimif_read(DSIMIF_CRC_DATA_B(dsim_id));
-}
-
-int decon_check_supported_formats(enum decon_pixel_format format)
-{
-	switch (format) {
-	case DECON_PIXEL_FORMAT_ARGB_8888:
-	case DECON_PIXEL_FORMAT_ABGR_8888:
-	case DECON_PIXEL_FORMAT_RGBA_8888:
-	case DECON_PIXEL_FORMAT_BGRA_8888:
-	case DECON_PIXEL_FORMAT_XRGB_8888:
-	case DECON_PIXEL_FORMAT_XBGR_8888:
-	case DECON_PIXEL_FORMAT_RGBX_8888:
-	case DECON_PIXEL_FORMAT_BGRX_8888:
-	case DECON_PIXEL_FORMAT_RGB_565:
-	case DECON_PIXEL_FORMAT_BGR_565:
-	case DECON_PIXEL_FORMAT_NV12:
-	case DECON_PIXEL_FORMAT_NV12M:
-	case DECON_PIXEL_FORMAT_NV21:
-	case DECON_PIXEL_FORMAT_NV21M:
-	case DECON_PIXEL_FORMAT_NV12N:
-	case DECON_PIXEL_FORMAT_NV12N_10B:
-
-	case DECON_PIXEL_FORMAT_ARGB_2101010:
-	case DECON_PIXEL_FORMAT_ABGR_2101010:
-	case DECON_PIXEL_FORMAT_RGBA_1010102:
-	case DECON_PIXEL_FORMAT_BGRA_1010102:
-
-	case DECON_PIXEL_FORMAT_NV12M_P010:
-	case DECON_PIXEL_FORMAT_NV21M_P010:
-	case DECON_PIXEL_FORMAT_NV12M_S10B:
-	case DECON_PIXEL_FORMAT_NV21M_S10B:
-	case DECON_PIXEL_FORMAT_NV12_P010:
-
-	case DECON_PIXEL_FORMAT_NV16:
-	case DECON_PIXEL_FORMAT_NV61:
-	case DECON_PIXEL_FORMAT_NV16M_P210:
-	case DECON_PIXEL_FORMAT_NV61M_P210:
-	case DECON_PIXEL_FORMAT_NV16M_S10B:
-	case DECON_PIXEL_FORMAT_NV61M_S10B:
-
-	case DECON_PIXEL_FORMAT_NV12M_SBWC_8B:
-	case DECON_PIXEL_FORMAT_NV12M_SBWC_10B:
-	case DECON_PIXEL_FORMAT_NV21M_SBWC_8B:
-	case DECON_PIXEL_FORMAT_NV21M_SBWC_10B:
-	case DECON_PIXEL_FORMAT_NV12N_SBWC_8B:
-	case DECON_PIXEL_FORMAT_NV12N_SBWC_10B:
-	case DECON_PIXEL_FORMAT_NV12M_SBWC_8B_L50:
-	case DECON_PIXEL_FORMAT_NV12M_SBWC_8B_L75:
-	case DECON_PIXEL_FORMAT_NV12M_SBWC_10B_L40:
-	case DECON_PIXEL_FORMAT_NV12M_SBWC_10B_L60:
-	case DECON_PIXEL_FORMAT_NV12M_SBWC_10B_L80:
-	case DECON_PIXEL_FORMAT_NV12N_SBWC_8B_L50:
-	case DECON_PIXEL_FORMAT_NV12N_SBWC_8B_L75:
-	case DECON_PIXEL_FORMAT_NV12N_SBWC_10B_L40:
-	case DECON_PIXEL_FORMAT_NV12N_SBWC_10B_L60:
-	case DECON_PIXEL_FORMAT_NV12N_SBWC_10B_L80:
-		return 0;
-	default:
-		break;
-	}
-
-	return -EINVAL;
+	crc_data[0] = dsimif_read(DSIMIF_CRC_DATA_R(0));
+	crc_data[1] = dsimif_read(DSIMIF_CRC_DATA_G(0));
+	crc_data[2] = dsimif_read(DSIMIF_CRC_DATA_B(0));
 }
 
 #define PREFIX_LEN	40
@@ -2277,10 +2124,12 @@ static void decon_print_hex_dump_shadow(void __iomem *regs, const void *buf, voi
 	}
 }
 
-void __decon_dump(u32 id, void __iomem *main_regs, void __iomem *win_regs,
-		void __iomem *sub_regs, void __iomem *wincon_regs,
-		void __iomem *dqe_regs, u32 dsc_en)
+void __decon_dump(u32 id, struct decon_regs *regs, bool dsc_en)
 {
+	void __iomem *main_regs = regs->regs;
+	void __iomem *win_regs = regs->win_regs;
+	void __iomem *sub_regs = regs->sub_regs;
+	void __iomem *wincon_regs = regs->wincon_regs;
 	int i;
 
 	/* decon_main */
@@ -2297,7 +2146,7 @@ void __decon_dump(u32 id, void __iomem *main_regs, void __iomem *win_regs,
 #endif
 
 	/* decon_win & decon_wincon : 6EA */
-	for (i = 0; i < MAX_DECON_WIN; i++) {
+	for (i = 0; i < MAX_WIN_PER_DECON; i++) {
 		decon_info("\n=== DECON_WIN%d SFR DUMP ===\n", i);
 		decon_print_hex_dump(win_regs, win_regs + WIN_OFFSET(i), 0x20);
 		decon_info("=== DECON_WINCON%d SFR DUMP ===\n", i);
@@ -2382,72 +2231,35 @@ void __decon_dump(u32 id, void __iomem *main_regs, void __iomem *win_regs,
 #endif
 }
 
-/* Exynos2100 chip dependent HW limitation
- *	: returns 0 if no error
- *	: otherwise returns -EPERM for HW-wise not permitted
- */
-int decon_reg_check_global_limitation(struct decon_device *decon,
-		struct decon_win_config *config)
+void decon_reg_set_dqe_enable(u32 id, bool en)
 {
-	int ret = 0;
-	int i; //, j;
-	/*
-	 * DPU_DMA0 CH0 : L0, L1, L2, L3, WB
-	 * DPU_DMA0 CH1 : L4, L5, L6, L7
-	 * DPU_DMA1 CH0 : L8, L9, L10, L11
-	 * DPU_DMA1 CH1 : L12, L13, L14, L15
-	 */
-	int cursor_cnt = 0;
-#if defined(CONFIG_EXYNOS_LIMIT_ROTATION)
-	const struct dpu_fmt *fmt_info;
-#endif
+	u32 val = ENHANCE_PATH_F(en ? ENHANCEPATH_DQE_ON : 0);
 
-	if (config[decon->dt.wb_win].state == DECON_WIN_STATE_BUFFER) {
-		struct decon_frame *src = &config[decon->dt.wb_win].src;
-
-		if (config[decon->dt.wb_win].channel != (decon->dt.dpp_cnt - 1)) {
-			ret = -EINVAL;
-			goto err;
-		}
-		if (src->x + src->w > src->f_w || src->y + src->h > src->f_h) {
-			decon_err("decon%d unsupported src range!\n", decon->id);
-			ret = -EINVAL;
-			goto err;
-		}
-	}
-
-	for (i = 0; i < MAX_DECON_WIN; i++) {
-		if (config[i].state != DECON_WIN_STATE_BUFFER)
-			continue;
-
-		if (config[i].state == DECON_WIN_STATE_CURSOR)
-			cursor_cnt++;
-
-		/* window cannot be connected to writeback channel */
-		if (config[i].channel >= decon->dt.dpp_cnt - 1) {
-			ret = -EINVAL;
-			decon_err("invalid channel(%d) + window(%d)\n",
-					config[i].channel, i);
-			goto err;
-		}
-	}
-
-	if (cursor_cnt >= 2)
-		ret = -EPERM;
-
-err:
-	return ret;
+	decon_write_mask(id, DATA_PATH_CON, val, ENHANCE_PATH_MASK);
 }
 
-static u32 decon_reg_outfifo_y_couter(u32 id)
+void decon_reg_update_req_dqe_cgc(u32 id)
 {
-	u32 val;
-
-	val = decon_read(0, DBG_INFO_OF_CNT0(id));
-	return DBG_INFO_OF_YCNT(val);
+	decon_reg_update_req_dqe(id);
 }
 
-u32 decon_processed_linecnt(struct decon_device *decon)
+void sramc_d_reg_get_irq_and_clear(u32 id)
 {
-	return decon_reg_outfifo_y_couter(decon->id);
+}
+
+u64 decon_reg_get_rsc_ch(u32 id)
+{
+	return ((u64)decon_read(id, RSC_STATUS_1) << 32) |
+		decon_read(id, RSC_STATUS_0);
+}
+
+u64 decon_reg_get_rsc_win(u32 id)
+{
+	return ((u64)decon_read(id, RSC_STATUS_3) << 32) |
+		decon_read(id, RSC_STATUS_2);
+}
+
+u32 is_decon_using_ch(u64 rsc_ch, u32 ch)
+{
+	return ((rsc_ch >> (ch * 4)) & 0xF);
 }

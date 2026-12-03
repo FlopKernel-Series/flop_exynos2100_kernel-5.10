@@ -18,6 +18,44 @@
 #ifndef DPP_REGS_H_
 #define DPP_REGS_H_
 
+#define MAX_DPP_CNT		REGS_DPP_ID_MAX
+#define MAX_PORT_CNT		2
+#define MAX_DPUF_CNT		2
+#define DPP_PER_DPUF		8
+#define MAX_SAJC_PER_DPUF	4
+
+enum dpp_regs_id {
+	REGS_DPP0_ID = 0,
+	REGS_DPP1_ID,
+	REGS_DPP2_ID,
+	REGS_DPP3_ID,
+	REGS_DPP4_ID,
+	REGS_DPP5_ID,
+	REGS_DPP6_ID,
+	REGS_DPP7_ID,
+	REGS_DPP8_ID,
+	REGS_DPP9_ID,
+	REGS_DPP10_ID,
+	REGS_DPP11_ID,
+	REGS_DPP12_ID,
+	REGS_DPP13_ID,
+	REGS_DPP14_ID,
+	REGS_DPP15_ID,
+	REGS_DPP16_ID,
+	REGS_DPP17_ID,
+	REGS_DPP_ID_MAX
+};
+
+enum dpp_regs_type {
+	REGS_DMA = 0,
+	REGS_DPP,
+	REGS_SRAMC,
+	REGS_VOTF,
+	REGS_SCL_COEF,
+	REGS_HDR_COMM,
+	REGS_DPP_TYPE_MAX
+};
+
 /*
  *-------------------------------------------------------------------
  * RDMA(L0~L5) SFR list
@@ -108,6 +146,8 @@
 #define IDMA_IMG_FORMAT_BGRA4444		(23)
 #define IDMA_IMG_FORMAT_YUV420_2P		(24)
 #define IDMA_IMG_FORMAT_YVU420_2P		(25)
+#define IDMA_IMG_FORMAT_NV21			(24)
+#define IDMA_IMG_FORMAT_NV12			(25)
 #define IDMA_IMG_FORMAT_YUV420_8P2		(26)
 #define IDMA_IMG_FORMAT_YVU420_8P2		(27)
 #define IDMA_IMG_FORMAT_YUV420_P010		(29)
@@ -818,10 +858,18 @@
 #define DPP_COM_CSC_CON				0x0040
 #define DPP_CSC_TYPE(_v)			((_v) << 2)
 #define DPP_CSC_TYPE_MASK			(3 << 2)
+#define DPP_CSC_TYPE_BT601			DPP_CSC_TYPE(0)
+#define DPP_CSC_TYPE_BT709			DPP_CSC_TYPE(1)
+#define DPP_CSC_TYPE_BT2020			DPP_CSC_TYPE(2)
+#define DPP_CSC_TYPE_DCI_P3			DPP_CSC_TYPE(3)
 #define DPP_CSC_RANGE(_v)			((_v) << 1)
 #define DPP_CSC_RANGE_MASK			(1 << 1)
+#define DPP_CSC_RANGE_LIMITED			DPP_CSC_RANGE(0)
+#define DPP_CSC_RANGE_FULL			DPP_CSC_RANGE(1)
 #define DPP_CSC_MODE(_v)			((_v) << 0)
 #define DPP_CSC_MODE_MASK			(1 << 0)
+#define DPP_CSC_MODE_HARDWIRED			DPP_CSC_MODE(0)
+#define DPP_CSC_MODE_CUSTOMIZED			DPP_CSC_MODE(1)
 
 /*
  * (00-01-02) : Reg0.L-Reg0.H-Reg1.L

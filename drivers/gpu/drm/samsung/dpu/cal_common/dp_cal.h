@@ -31,7 +31,9 @@
 #include "../../../../../../drivers/usb/dwc3/dwc3-exynos.h"
 #endif
 
+#if IS_ENABLED(CONFIG_SOC_S5E9925)
 #include <linux/soc/samsung/exynos-soc.h>
+#endif
 
 /* Display HW enum definition */
 enum dp_dynamic_range_type {

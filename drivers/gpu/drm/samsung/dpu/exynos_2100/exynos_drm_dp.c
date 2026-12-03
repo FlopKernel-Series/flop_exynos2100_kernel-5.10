@@ -32,7 +32,7 @@
 #include <media/v4l2-dv-timings.h>
 #include <linux/debugfs.h>
 #include <soc/samsung/exynos-devfreq.h>
-#include <dt-bindings/soc/samsung/s5e9925-devfreq.h>
+#include <dt-bindings/soc/samsung/exynos2100-devfreq.h>
 #if defined(CONFIG_CPU_IDLE)
 #include <soc/samsung/exynos-cpupm.h>
 #endif
@@ -120,7 +120,7 @@ int get_dp_log_level(void)
 
 void dp_hdcp22_enable(u32 en);
 #if IS_ENABLED(CONFIG_EXYNOS_HDCP2)
-extern void dp_register_func_for_hdcp22(void (*func0)(u32 en),
+extern void displayport_register_func(void (*func0)(u32 en),
 		int (*func1)(u32 address, u32 length, u8 *data),
 		int (*func2)(u32 address, u32 length, u8 *data));
 #endif
@@ -5233,7 +5233,7 @@ static int dp_probe(struct platform_device *pdev)
 
 #if IS_ENABLED(CONFIG_EXYNOS_HDCP2)
 	dp->drm_start_state = DRM_OFF;
-	dp_register_func_for_hdcp22(dp_hdcp22_enable,
+	displayport_register_func(dp_hdcp22_enable,
 			dp_dpcd_read_for_hdcp22,
 			dp_dpcd_write_for_hdcp22);
 #endif

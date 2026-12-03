@@ -34,9 +34,7 @@
 #include "exynos_drm_crtc.h"
 #include "exynos_drm_decon.h"
 
-#include "./cal_pm/regs-dp.h"
-#include "./cal_pm/regs-usbdpphy_ctrl.h"
-#include "./cal_pm/regs-usbdpphy_tca_ctrl.h"
+#include "./cal_2100/regs-dp.h"
 
 #ifdef CONFIG_SEC_DISPLAYPORT_LOGGER
 #include "../dp_ext_func/dp_logger.h"

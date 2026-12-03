@@ -54,7 +54,7 @@
 
 #include <soc/samsung/exynos-pd.h>
 #include <soc/samsung/exynos-devfreq.h>
-#include <dt-bindings/soc/samsung/s5e9925-devfreq.h>
+#include <dt-bindings/soc/samsung/exynos2100-devfreq.h>
 #include <linux/sec_debug.h>
 
 #include <decon_cal.h>
@@ -1405,12 +1405,8 @@ decon_enable(struct exynos_drm_crtc *crtc, struct drm_crtc_state *old_crtc_state
 	if (is_tui_trans(old_crtc_state)) {
 		decon_info(decon, "tui transition : skip power enable\n");
 	} else {
-#if IS_ENABLED(CONFIG_SOC_S5E9925_EVT0)
-		exynos_pd_booton_rel("pd_dpuf0");
-		exynos_pd_booton_rel("pd_dpuf1");
-#else
-		exynos_pd_booton_rel("pd_dpuf");
-#endif
+		exynos_pd_booton_rel("pd-dpuf0");
+		exynos_pd_booton_rel("pd-dpuf1");
 
 		pm_runtime_get_sync(decon->dev);
 		decon_set_te_pinctrl(decon, true);

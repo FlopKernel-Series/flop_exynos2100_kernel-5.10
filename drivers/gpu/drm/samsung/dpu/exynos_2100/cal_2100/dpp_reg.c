@@ -24,10 +24,17 @@
 #include <video/exynos_hdr_tunables.h>
 #endif
 
-#include "../dpp.h"
-#include "../dpp_coef.h"
-#include "../hdr_lut.h"
-#include "../format.h"
+#include <exynos_drm_format.h>
+#include <exynos_drm_dpp.h>
+#include <exynos_dpp_coef.h>
+#include <cal_config.h>
+#include <dpp_cal.h>
+#include <regs-dpp.h>
+
+#define dpp_err(fmt, ...)	cal_log_err(0, fmt, ##__VA_ARGS__)
+#define dpp_warn(fmt, ...)	cal_log_warn(0, fmt, ##__VA_ARGS__)
+#define dpp_info(fmt, ...)	cal_log_info(0, fmt, ##__VA_ARGS__)
+#define dpp_dbg(fmt, ...)	cal_log_debug(0, fmt, ##__VA_ARGS__)
 
 #define DPP_SC_RATIO_MAX	((1 << 20) * 8 / 8)
 #define DPP_SC_RATIO_7_8	((1 << 20) * 8 / 7)
@@ -35,6 +42,50 @@
 #define DPP_SC_RATIO_5_8	((1 << 20) * 8 / 5)
 #define DPP_SC_RATIO_4_8	((1 << 20) * 8 / 4)
 #define DPP_SC_RATIO_3_8	((1 << 20) * 8 / 3)
+
+static struct cal_regs_desc regs_dpp[REGS_DPP_TYPE_MAX][REGS_DPP_ID_MAX];
+
+#define dpp_regs_desc(id)			(&regs_dpp[REGS_DPP][id])
+#define dpp_read(id, offset)			cal_read(dpp_regs_desc(id), offset)
+#define dpp_write(id, offset, val)		cal_write(dpp_regs_desc(id), offset, val)
+#define dpp_read_mask(id, offset, mask)		cal_read_mask(dpp_regs_desc(id), offset, mask)
+#define dpp_write_mask(id, offset, val, mask)	cal_write_mask(dpp_regs_desc(id), offset, val, mask)
+#define dpp_write_relaxed(id, offset, val)	cal_write_relaxed(dpp_regs_desc(id), offset, val)
+
+#define dma_regs_desc(id)			(&regs_dpp[REGS_DMA][id])
+#define dma_read(id, offset)			cal_read(dma_regs_desc(id), offset)
+#define dma_write(id, offset, val)		cal_write(dma_regs_desc(id), offset, val)
+#define dma_read_mask(id, offset, mask)		cal_read_mask(dma_regs_desc(id), offset, mask)
+#define dma_write_mask(id, offset, val, mask)	cal_write_mask(dma_regs_desc(id), offset, val, mask)
+
+#define srcl_regs_desc(id)			(&regs_dpp[REGS_SRAMC][id])
+#define srcl_read(id, offset)			cal_read(srcl_regs_desc(id), offset)
+#define srcl_write(id, offset, val)		cal_write(srcl_regs_desc(id), offset, val)
+#define srcl_read_mask(id, offset, mask)	cal_read_mask(srcl_regs_desc(id), offset, mask)
+#define srcl_write_mask(id, offset, val, mask)	cal_write_mask(srcl_regs_desc(id), offset, val, mask)
+
+#define votf_regs_desc(id)			(&regs_dpp[REGS_VOTF][id])
+#define votf_read(id, offset)			cal_read(votf_regs_desc(id), offset)
+#define votf_write(id, offset, val)		cal_write(votf_regs_desc(id), offset, val)
+#define votf_read_mask(id, offset, mask)	cal_read_mask(votf_regs_desc(id), offset, mask)
+#define votf_write_mask(id, offset, val, mask)	cal_write_mask(votf_regs_desc(id), offset, val, mask)
+
+#define coef_regs_desc(id)			(&regs_dpp[REGS_SCL_COEF][id])
+#define coef_read(id, offset)			cal_read(coef_regs_desc(id), offset)
+#define coef_write(id, offset, val)		cal_write(coef_regs_desc(id), offset, val)
+
+#define hdr_comm_regs_desc(id)			(&regs_dpp[REGS_HDR_COMM][id])
+#define hdr_comm_read(id, offset)		cal_read(hdr_comm_regs_desc(id), offset)
+#define hdr_comm_write(id, offset, val)		cal_write(hdr_comm_regs_desc(id), offset, val)
+#define hdr_comm_read_mask(id, offset, mask)	cal_read_mask(hdr_comm_regs_desc(id), offset, mask)
+#define hdr_comm_write_mask(id, offset, val, mask) cal_write_mask(hdr_comm_regs_desc(id), offset, val, mask)
+
+void dpp_regs_desc_init(void __iomem *regs, const char *name,
+		enum dpp_regs_type type, unsigned int id)
+{
+	cal_regs_desc_check(type, id, REGS_DPP_TYPE_MAX, REGS_DPP_ID_MAX);
+	cal_regs_desc_set(regs_dpp, regs, name, type, id);
+}
 
 /****************** IDMA CAL functions ******************/
 static void idma_reg_set_irq_mask_all(u32 id, u32 en)
@@ -44,12 +95,12 @@ static void idma_reg_set_irq_mask_all(u32 id, u32 en)
 	dma_write_mask(id, RDMA_IRQ, val, IDMA_ALL_IRQ_MASK);
 }
 
-static void idma_reg_set_irq_enable(u32 id)
+void idma_reg_set_irq_enable(u32 id)
 {
 	dma_write_mask(id, RDMA_IRQ, ~0, IDMA_IRQ_ENABLE);
 }
 
-static void idma_reg_set_irq_disable(u32 id)
+void idma_reg_set_irq_disable(u32 id)
 {
 	dma_write_mask(id, RDMA_IRQ, 0, IDMA_IRQ_ENABLE);
 }
@@ -97,11 +148,10 @@ static void idma_reg_set_assigned_mo(u32 id, u32 mo)
 
 static int idma_reg_wait_sw_reset_status(u32 id)
 {
-	struct dpp_device *dpp = get_dpp_drvdata(id);
 	u32 val;
 	int ret;
 
-	ret = readl_poll_timeout(dpp->res.dma_regs + RDMA_ENABLE,
+	ret = readl_poll_timeout(dma_regs_desc(id)->regs + RDMA_ENABLE,
 			val, !(val & IDMA_SRESET), 10, 2000); /* timeout 2ms */
 	if (ret) {
 		dpp_err("[idma%d] timeout sw-reset\n", id);
@@ -376,11 +426,10 @@ static void odma_reg_set_sw_reset(u32 id)
 
 static int odma_reg_wait_sw_reset_status(u32 id)
 {
-	struct dpp_device *dpp = get_dpp_drvdata(id);
 	u32 val;
 	int ret;
 
-	ret = readl_poll_timeout(dpp->res.dma_regs + WDMA_ENABLE,
+	ret = readl_poll_timeout(dma_regs_desc(id)->regs + WDMA_ENABLE,
 			val, !(val & ODMA_SRESET), 10, 2000); /* timeout 2ms */
 	if (ret) {
 		dpp_err("[odma%d] timeout sw-reset\n", id);
@@ -431,12 +480,12 @@ static void dpp_reg_set_irq_mask_all(u32 id, u32 en)
 	dpp_write_mask(id, DPP_COM_IRQ_MASK, val, DPP_ALL_IRQ_MASK);
 }
 
-static void dpp_reg_set_irq_enable(u32 id)
+void dpp_reg_set_irq_enable(u32 id)
 {
 	dpp_write_mask(id, DPP_COM_IRQ_CON, ~0, DPP_IRQ_EN);
 }
 
-static void dpp_reg_set_irq_disable(u32 id)
+void dpp_reg_set_irq_disable(u32 id)
 {
 	dpp_write_mask(id, DPP_COM_IRQ_CON, 0, DPP_IRQ_EN);
 }
@@ -464,11 +513,10 @@ static void dpp_reg_set_sw_reset(u32 id)
 
 static int dpp_reg_wait_sw_reset_status(u32 id)
 {
-	struct dpp_device *dpp = get_dpp_drvdata(id);
 	u32 val;
 	int ret;
 
-	ret = readl_poll_timeout(dpp->res.regs + DPP_COM_SWRST_CON,
+	ret = readl_poll_timeout(dpp_regs_desc(id)->regs + DPP_COM_SWRST_CON,
 			val, !(val & DPP_SRESET), 10, 2000); /* timeout 2ms */
 	if (ret) {
 		dpp_err("[dpp%d] timeout sw-reset\n", id);
@@ -478,25 +526,62 @@ static int dpp_reg_wait_sw_reset_status(u32 id)
 	return 0;
 }
 
-static void dpp_reg_set_csc_coef(u32 id, u32 csc_std, u32 csc_rng,
+static void dpp_reg_set_csc_coef(u32 id, u32 std, u32 range,
 		const unsigned long attr)
 {
 	u32 val, mask;
-	u32 csc_id = CSC_CUSTOMIZED_START; /* CSC_BT601/625/525 */
+	u32 csc_id = DPP_CSC_IDX_BT601_625;
 	u32 c00, c01, c02;
 	u32 c10, c11, c12;
 	u32 c20, c21, c22;
 	const u16 (*csc_arr)[3][3];
+
+	switch (std) {
+	case EXYNOS_STANDARD_BT601_625:
+		csc_id = DPP_CSC_IDX_BT601_625;
+		break;
+	case EXYNOS_STANDARD_BT601_625_UNADJUSTED:
+		csc_id = DPP_CSC_IDX_BT601_625_UNADJUSTED;
+		break;
+	case EXYNOS_STANDARD_BT601_525:
+		csc_id = DPP_CSC_IDX_BT601_525;
+		break;
+	case EXYNOS_STANDARD_BT601_525_UNADJUSTED:
+		csc_id = DPP_CSC_IDX_BT601_525_UNADJUSTED;
+		break;
+	case EXYNOS_STANDARD_BT2020_CONSTANT_LUMINANCE:
+		csc_id = DPP_CSC_IDX_BT2020_CONSTANT_LUMINANCE;
+		break;
+	case EXYNOS_STANDARD_BT470M:
+		csc_id = DPP_CSC_IDX_BT470M;
+		break;
+	case EXYNOS_STANDARD_FILM:
+		csc_id = DPP_CSC_IDX_FILM;
+		break;
+	case EXYNOS_STANDARD_ADOBE_RGB:
+		csc_id = DPP_CSC_IDX_ADOBE_RGB;
+		break;
+	case EXYNOS_STANDARD_BT709:
+		csc_id = DPP_CSC_IDX_BT709;
+		break;
+	case EXYNOS_STANDARD_BT2020:
+		csc_id = DPP_CSC_IDX_BT2020;
+		break;
+	case EXYNOS_STANDARD_DCI_P3:
+		csc_id = DPP_CSC_IDX_DCI_P3;
+		break;
+	default:
+		range = EXYNOS_RANGE_LIMITED;
+		dpp_err("invalid CSC type\n");
+	}
 
 	if (test_bit(DPP_ATTR_ODMA, &attr))
 		csc_arr = csc_r2y_3x3_t;
 	else
 		csc_arr = csc_y2r_3x3_t;
 
-	if ((csc_std > CSC_DCI_P3) && (csc_std <= CSC_DCI_P3_C))
-		csc_id = (csc_std - CSC_CUSTOMIZED_START) * 2 + csc_rng;
-	else
-		dpp_dbg("[DPP%d] Undefined CSC Type!(std=%d)\n", id, csc_std);
+	if (range == EXYNOS_RANGE_FULL)
+		csc_id += 1;
 
 	c00 = csc_arr[csc_id][0][0];
 	c01 = csc_arr[csc_id][0][1];
@@ -526,45 +611,54 @@ static void dpp_reg_set_csc_coef(u32 id, u32 csc_std, u32 csc_rng,
 	mask = DPP_CSC_COEF_L_MASK;
 	val = DPP_CSC_COEF_L(c22);
 	dpp_write_mask(id, DPP_COM_CSC_COEF4, val, mask);
-
-	dpp_dbg("---[DPP%d Y2R CSC Type: std=%d, rng=%d]---\n",
-		id, csc_std, csc_rng);
-	dpp_dbg("0x%4x  0x%4x  0x%4x\n", c00, c01, c02);
-	dpp_dbg("0x%4x  0x%4x  0x%4x\n", c10, c11, c12);
-	dpp_dbg("0x%4x  0x%4x  0x%4x\n", c20, c21, c22);
 }
 
-static void dpp_reg_set_csc_params(u32 id, u32 csc_eq,
+static void dpp_reg_set_csc_params(u32 id, u32 std, u32 range,
 		const unsigned long attr)
 {
-	u32 type = (csc_eq >> CSC_STANDARD_SHIFT) & 0x3F;
-	u32 range = (csc_eq >> CSC_RANGE_SHIFT) & 0x7;
-	u32 mode = (type <= CSC_DCI_P3) ?
-		CSC_COEF_HARDWIRED : CSC_COEF_CUSTOMIZED;
-	u32 val, mask;
+	u32 type, hw_range, mode, val, mask;
 
-	if (type == CSC_STANDARD_UNSPECIFIED) {
-		dpp_dbg("unspecified CSC type! -> BT_601\n");
-		type = CSC_BT_601;
-		mode = CSC_COEF_HARDWIRED;
-	}
-	if (range == CSC_RANGE_UNSPECIFIED) {
-		dpp_dbg("unspecified CSC range! -> LIMITED\n");
-		range = CSC_RANGE_LIMITED;
+	mode = DPP_CSC_MODE_HARDWIRED;
+
+	switch (std) {
+	case EXYNOS_STANDARD_UNSPECIFIED:
+		type = DPP_CSC_TYPE_BT601;
+		break;
+	case EXYNOS_STANDARD_BT709:
+		type = DPP_CSC_TYPE_BT709;
+		break;
+	case EXYNOS_STANDARD_BT601_625:
+	case EXYNOS_STANDARD_BT601_625_UNADJUSTED:
+	case EXYNOS_STANDARD_BT601_525:
+	case EXYNOS_STANDARD_BT601_525_UNADJUSTED:
+		type = DPP_CSC_TYPE_BT601;
+		break;
+	case EXYNOS_STANDARD_BT2020:
+		type = DPP_CSC_TYPE_BT2020;
+		break;
+	case EXYNOS_STANDARD_DCI_P3:
+		type = DPP_CSC_TYPE_DCI_P3;
+		break;
+	default:
+		type = DPP_CSC_TYPE_BT601;
+		mode = DPP_CSC_MODE_CUSTOMIZED;
+		break;
 	}
 
 	if (test_bit(DPP_ATTR_ODMA, &attr))
-		mode = CSC_COEF_CUSTOMIZED;
+		mode = DPP_CSC_MODE_CUSTOMIZED;
 
-	val = (DPP_CSC_TYPE(type) | DPP_CSC_RANGE(range) | DPP_CSC_MODE(mode));
+	if (range == EXYNOS_RANGE_FULL)
+		hw_range = DPP_CSC_RANGE_FULL;
+	else
+		hw_range = DPP_CSC_RANGE_LIMITED;
+
+	val = type | hw_range | mode;
 	mask = (DPP_CSC_TYPE_MASK | DPP_CSC_RANGE_MASK | DPP_CSC_MODE_MASK);
 	dpp_write_mask(id, DPP_COM_CSC_CON, val, mask);
 
-	if (mode == CSC_COEF_CUSTOMIZED)
-		dpp_reg_set_csc_coef(id, type, range, attr);
-
-	dpp_dbg("DPP%d CSC info: type=%d, range=%d, mode=%d\n",
-		id, type, range, mode);
+	if (mode == DPP_CSC_MODE_CUSTOMIZED)
+		dpp_reg_set_csc_coef(id, std, range, attr);
 }
 
 static void dpp_reg_set_h_coef(u32 id, u32 h_ratio)
@@ -697,7 +791,7 @@ static void dpp_reg_set_scaled_img_size(u32 id, u32 w, u32 h)
 			DPP_SCALED_IMG_HEIGHT(h) | DPP_SCALED_IMG_WIDTH(w));
 }
 
-#ifndef CONFIG_MCDHDR
+#if !IS_ENABLED(CONFIG_DRM_MCD_HDR)
 static void dpp_reg_set_eotf_lut(u32 id, struct dpp_params_info *p)
 {
 	u32 i = 0;
@@ -836,18 +930,18 @@ static void dma_reg_set_base_addr(u32 id, struct dpp_params_info *p,
 			dma_write(id, RDMA_BASEADDR_Y2, p->addr[2]);
 			dma_write(id, RDMA_BASEADDR_C2, p->addr[3]);
 			dma_write_mask(id, RDMA_SRC_STRIDE_1,
-					IDMA_STRIDE_0(p->yhd_y2_strd),
+					IDMA_STRIDE_0(p->y_hd_y2_stride),
 					IDMA_STRIDE_0_MASK);
 			dma_write_mask(id, RDMA_SRC_STRIDE_1,
-					IDMA_STRIDE_1(p->ypl_c2_strd),
+					IDMA_STRIDE_1(p->y_pl_c2_stride),
 					IDMA_STRIDE_1_MASK);
 
 			/* C-stride of SBWC: valid if STRIDE_SEL is enabled */
 			dma_write_mask(id, RDMA_SRC_STRIDE_2,
-					IDMA_STRIDE_2(p->chd_strd),
+					IDMA_STRIDE_2(p->c_hd_stride),
 					IDMA_STRIDE_2_MASK);
 			dma_write_mask(id, RDMA_SRC_STRIDE_2,
-					IDMA_STRIDE_3(p->cpl_strd),
+					IDMA_STRIDE_3(p->c_pl_stride),
 					IDMA_STRIDE_3_MASK);
 		}
 	} else if (test_bit(DPP_ATTR_ODMA, &attr)) {
@@ -858,18 +952,18 @@ static void dma_reg_set_base_addr(u32 id, struct dpp_params_info *p,
 			dma_write(id, WDMA_BASEADDR_Y2, p->addr[2]);
 			dma_write(id, WDMA_BASEADDR_C2, p->addr[3]);
 			dma_write_mask(id, WDMA_STRIDE_1,
-					ODMA_STRIDE_0(p->yhd_y2_strd),
+					ODMA_STRIDE_0(p->y_hd_y2_stride),
 					ODMA_STRIDE_0_MASK);
 			dma_write_mask(id, WDMA_STRIDE_1,
-					ODMA_STRIDE_1(p->ypl_c2_strd),
+					ODMA_STRIDE_1(p->y_pl_c2_stride),
 					ODMA_STRIDE_1_MASK);
 
 			/* C-stride of SBWC: valid if STRIDE_SEL is enabled */
 			dma_write_mask(id, WDMA_STRIDE_2,
-					ODMA_STRIDE_2(p->chd_strd),
+					ODMA_STRIDE_2(p->c_hd_stride),
 					ODMA_STRIDE_2_MASK);
 			dma_write_mask(id, WDMA_STRIDE_2,
-					ODMA_STRIDE_3(p->cpl_strd),
+					ODMA_STRIDE_3(p->c_pl_stride),
 					ODMA_STRIDE_3_MASK);
 		}
 	}
@@ -881,10 +975,10 @@ static void dma_reg_set_base_addr(u32 id, struct dpp_params_info *p,
 	if ((p->comp_type == COMP_TYPE_SBWC) || (p->comp_type == COMP_TYPE_SBWCL))
 		dpp_dbg("dpp%d:[stride] yh(0x%lx)yp(0x%lx)ch(0x%lx)cp(0x%lx)\n",
 			id,
-			(unsigned long)p->yhd_y2_strd,
-			(unsigned long)p->ypl_c2_strd,
-			(unsigned long)p->chd_strd,
-			(unsigned long)p->cpl_strd);
+			(unsigned long)p->y_hd_y2_stride,
+			(unsigned long)p->y_pl_c2_stride,
+			(unsigned long)p->c_hd_stride,
+			(unsigned long)p->c_pl_stride);
 }
 
 /********** IDMA, ODMA, DPP and WB MUX combination CAL functions **********/
@@ -923,9 +1017,9 @@ static int dma_dpp_reg_set_format(u32 id, struct dpp_params_info *p,
 	u32 val, mask;
 	const struct dpu_fmt *fmt_info = dpu_find_fmt_info(p->format);
 
-	if (fmt_info->fmt == DECON_PIXEL_FORMAT_RGB_565 && p->is_comp)
+	if (fmt_info->fmt == DRM_FORMAT_RGB565 && p->comp_type != COMP_TYPE_NONE)
 		dma_fmt = IDMA_IMG_FORMAT_BGR565;
-	else if (fmt_info->fmt == DECON_PIXEL_FORMAT_BGR_565 && p->is_comp)
+	else if (fmt_info->fmt == DRM_FORMAT_BGR565 && p->comp_type != COMP_TYPE_NONE)
 		dma_fmt = IDMA_IMG_FORMAT_RGB565;
 	else
 		dma_fmt = fmt_info->dma_fmt;
@@ -963,77 +1057,9 @@ static int dma_dpp_reg_set_format(u32 id, struct dpp_params_info *p,
 
 
 /******************** EXPORTED DPP CAL APIs ********************/
-void dpp_constraints_params(struct dpp_size_constraints *vc,
-		struct dpp_img_format *vi, struct dpp_restriction *res)
+int __dpp_check(u32 id, const struct dpp_params_info *p, unsigned long attr)
 {
-	u32 sz_align = 1;
-	const struct dpu_fmt *fmt_info = dpu_find_fmt_info(vi->format);
-
-	if (IS_YUV(fmt_info))
-		sz_align = 2;
-
-	vc->src_mul_w = res->src_f_w.align * sz_align;
-	vc->src_mul_h = res->src_f_h.align * sz_align;
-	vc->src_w_min = res->src_f_w.min * sz_align;
-	vc->src_w_max = res->src_f_w.max;
-	vc->src_h_min = res->src_f_h.min;
-	vc->src_h_max = res->src_f_h.max;
-#if defined(CONFIG_SOC_EXYNOS2100_EVT0)
-	vc->img_mul_w = res->src_w.align * sz_align;
-	vc->img_mul_h = res->src_h.align * sz_align;
-	vc->img_w_min = res->src_w.min * sz_align;
-	vc->img_h_min = res->src_h.min * sz_align;
-#else
-	vc->img_mul_w = res->src_w.align * 1;
-	vc->img_mul_h = res->src_h.align * 1;
-	vc->img_w_min = res->src_w.min * 1;
-	vc->img_h_min = res->src_h.min * 1;
-#endif
-	if (vi->rot > DPP_ROT_180) {
-		vc->img_w_max = res->reserved[SRC_W_ROT_MAX];
-		vc->img_h_max = res->src_h_rot_max;
-	} else {
-		vc->img_w_max = res->src_w.max;
-		vc->img_h_max = res->src_h.max;
-	}
-#if defined(CONFIG_SOC_EXYNOS2100_EVT0)
-	vc->src_mul_x = res->src_x_align * sz_align;
-	vc->src_mul_y = res->src_y_align * sz_align;
-#else
-	vc->src_mul_x = res->src_x_align * 1;
-	vc->src_mul_y = res->src_y_align * 1;
-#endif
-
-	vc->sca_w_min = res->dst_w.min;
-	vc->sca_w_max = res->dst_w.max;
-	vc->sca_h_min = res->dst_h.min;
-	vc->sca_h_max = res->dst_h.max;
-	vc->sca_mul_w = res->dst_w.align;
-	vc->sca_mul_h = res->dst_h.align;
-
-	vc->blk_w_min = res->blk_w.min;
-	vc->blk_w_max = res->blk_w.max;
-	vc->blk_h_min = res->blk_h.min;
-	vc->blk_h_max = res->blk_h.max;
-	vc->blk_mul_w = res->blk_w.align;
-	vc->blk_mul_h = res->blk_h.align;
-
-	if (vi->wb) {
-		vc->src_mul_w = res->dst_f_w.align * sz_align;
-		vc->src_mul_h = res->dst_f_h.align * sz_align;
-		vc->src_w_min = res->dst_f_w.min;
-		vc->src_w_max = res->dst_f_w.max;
-		vc->src_h_min = res->dst_f_h.min;
-		vc->src_h_max = res->dst_f_h.max;
-		vc->img_mul_w = res->dst_w.align * sz_align;
-		vc->img_mul_h = res->dst_h.align * sz_align;
-		vc->img_w_min = res->dst_w.min;
-		vc->img_w_max = res->dst_w.max;
-		vc->img_h_min = res->dst_h.min;
-		vc->img_h_max = res->dst_h.max;
-		vc->src_mul_x = res->dst_x_align * sz_align;
-		vc->src_mul_y = res->dst_y_align * sz_align;
-	}
+	return 0;
 }
 
 void dpp_reg_init(u32 id, const unsigned long attr)
@@ -1157,7 +1183,7 @@ void dpp_reg_configure_params(u32 id, struct dpp_params_info *p,
 
 	if (test_bit(DPP_ATTR_CSC, &attr) && test_bit(DPP_ATTR_DPP, &attr)
 			&& IS_YUV(fmt_info))
-		dpp_reg_set_csc_params(id, p->eq_mode, attr);
+		dpp_reg_set_csc_params(id, p->standard, p->range, attr);
 
 	if (test_bit(DPP_ATTR_SCALE, &attr))
 		dpp_reg_set_scale_ratio(id, p);
@@ -1178,7 +1204,7 @@ void dpp_reg_configure_params(u32 id, struct dpp_params_info *p,
 	/* configure image format of IDMA, DPP, ODMA and WB MUX */
 	dma_dpp_reg_set_format(id, p, attr);
 
-#ifndef CONFIG_MCDHDR
+#if !IS_ENABLED(CONFIG_DRM_MCD_HDR)
 	if (test_bit(DPP_ATTR_HDR, &attr))
 		dpp_reg_set_hdr_params(id, p);
 #endif
@@ -1186,47 +1212,10 @@ void dpp_reg_configure_params(u32 id, struct dpp_params_info *p,
 		idma_reg_set_afbc(id, p->comp_type, p->rcv_num);
 
 	if (test_bit(DPP_ATTR_SBWC, &attr)) {
-		if (p->comp_type == COMP_TYPE_SBWCL) {
-			switch (p->format) {
-			case DECON_PIXEL_FORMAT_NV12M_SBWC_8B_L50:
-			case DECON_PIXEL_FORMAT_NV12N_SBWC_8B_L50:
-			case DECON_PIXEL_FORMAT_NV12M_SBWC_10B_L40:
-			case DECON_PIXEL_FORMAT_NV12N_SBWC_10B_L40:
-				size_32x = 2;
-				break;
-			case DECON_PIXEL_FORMAT_NV12M_SBWC_8B_L75:
-			case DECON_PIXEL_FORMAT_NV12N_SBWC_8B_L75:
-			case DECON_PIXEL_FORMAT_NV12M_SBWC_10B_L60:
-			case DECON_PIXEL_FORMAT_NV12N_SBWC_10B_L60:
-				size_32x = 3;
-				break;
-			case DECON_PIXEL_FORMAT_NV12M_SBWC_10B_L80:
-			case DECON_PIXEL_FORMAT_NV12N_SBWC_10B_L80:
-				size_32x = 4;
-				break;
-			default:
-				dpp_err("dpp%d idma lossy sbwc config error occur\n", id);
-				break;
-			}
+		size_32x = p->blk_size;
+		if (p->comp_type == COMP_TYPE_SBWCL)
 			idma_reg_set_sbwcl(id, p->comp_type, size_32x, p->rcv_num);
-		} else if (p->comp_type == COMP_TYPE_SBWC) {
-			switch (p->format) {
-			case DECON_PIXEL_FORMAT_NV12M_SBWC_8B:
-			case DECON_PIXEL_FORMAT_NV21M_SBWC_8B:
-			case DECON_PIXEL_FORMAT_NV12N_SBWC_8B:
-				size_32x = 4;
-				break;
-			case DECON_PIXEL_FORMAT_NV12M_SBWC_10B:
-			case DECON_PIXEL_FORMAT_NV21M_SBWC_10B:
-			case DECON_PIXEL_FORMAT_NV12N_SBWC_10B:
-				size_32x = 5;
-				break;
-			default:
-				dpp_err("dpp%d idma lossless sbwc config error occur\n", id);
-				break;
-			}
-			idma_reg_set_sbwc(id, p->comp_type, size_32x, p->rcv_num);
-		} else
+		else
 			idma_reg_set_sbwc(id, p->comp_type, size_32x, p->rcv_num);
 	}
 
@@ -1448,113 +1437,41 @@ static void dpp_dump_regs(u32 id, void __iomem *regs, unsigned long attr)
 	}
 }
 
-void __dpp_dump(u32 id, void __iomem *regs, void __iomem *dma_regs,
-		unsigned long attr)
+void __dpp_dump(u32 id, struct dpp_regs *regs)
 {
 	dma_reg_dump_com_debug_regs(id);
 
-	dma_dump_regs(id, dma_regs);
+	dma_dump_regs(id, regs->dma_base_regs);
 	dma_reg_dump_debug_regs(id);
 
-	dpp_dump_regs(id, regs, attr);
+	dpp_dump_regs(id, regs->dpp_base_regs, 0);
 	dpp_reg_dump_debug_regs(id);
 }
 
-static const struct dpu_fmt dpu_cal_formats_list[] = {
-	{
-		.name = "NV16",
-		.fmt = DECON_PIXEL_FORMAT_NV16,
-		.dma_fmt = IDMA_IMG_FORMAT_YUV422_2P,
-		.dpp_fmt = DPP_IMG_FORMAT_YUV422_8P,
-		.bpp = 16,
-		.padding = 0,
-		.bpc = 8,
-		.num_planes = 2,
-		.num_buffers = 2,
-		.num_meta_planes = 0,
-		.len_alpha = 0,
-		.cs = DPU_COLORSPACE_YUV422,
-		.ct = COMP_TYPE_NONE,
-	}, {
-		.name = "NV61",
-		.fmt = DECON_PIXEL_FORMAT_NV61,
-		.dma_fmt = IDMA_IMG_FORMAT_YVU422_2P,
-		.dpp_fmt = DPP_IMG_FORMAT_YUV422_8P,
-		.bpp = 16,
-		.padding = 0,
-		.bpc = 8,
-		.num_planes = 2,
-		.num_buffers = 2,
-		.num_meta_planes = 0,
-		.len_alpha = 0,
-		.cs = DPU_COLORSPACE_YUV422,
-		.ct = COMP_TYPE_NONE,
-	}, {
-		.name = "NV16M_P210",
-		.fmt = DECON_PIXEL_FORMAT_NV16M_P210,
-		.dma_fmt = IDMA_IMG_FORMAT_YUV422_P210,
-		.dpp_fmt = DPP_IMG_FORMAT_YUV422_P210,
-		.bpp = 20,
-		.padding = 12,
-		.bpc = 10,
-		.num_planes = 2,
-		.num_buffers = 2,
-		.num_meta_planes = 1,
-		.len_alpha = 0,
-		.cs = DPU_COLORSPACE_YUV422,
-		.ct = COMP_TYPE_NONE,
-	}, {
-		.name = "NV61M_P210",
-		.fmt = DECON_PIXEL_FORMAT_NV61M_P210,
-		.dma_fmt = IDMA_IMG_FORMAT_YVU422_P210,
-		.dpp_fmt = DPP_IMG_FORMAT_YUV422_P210,
-		.bpp = 20,
-		.padding = 12,
-		.bpc = 10,
-		.num_planes = 2,
-		.num_buffers = 2,
-		.num_meta_planes = 1,
-		.len_alpha = 0,
-		.cs = DPU_COLORSPACE_YUV422,
-		.ct = COMP_TYPE_NONE,
-	}, {
-		.name = "NV16M_S10B",
-		.fmt = DECON_PIXEL_FORMAT_NV16M_S10B,
-		.dma_fmt = IDMA_IMG_FORMAT_YUV422_8P2,
-		.dpp_fmt = DPP_IMG_FORMAT_YUV422_8P2,
-		.bpp = 20,
-		.padding = 0,
-		.bpc = 10,
-		.num_planes = 4,
-		.num_buffers = 2,
-		.num_meta_planes = 1,
-		.len_alpha = 0,
-		.cs = DPU_COLORSPACE_YUV422,
-		.ct = COMP_TYPE_NONE,
-	}, {
-		.name = "NV61M_S10B",
-		.fmt = DECON_PIXEL_FORMAT_NV61M_S10B,
-		.dma_fmt = IDMA_IMG_FORMAT_YVU422_8P2,
-		.dpp_fmt = DPP_IMG_FORMAT_YUV422_8P2,
-		.bpp = 20,
-		.padding = 0,
-		.bpc = 10,
-		.num_planes = 4,
-		.num_buffers = 2,
-		.num_meta_planes = 1,
-		.len_alpha = 0,
-		.cs = DPU_COLORSPACE_YUV422,
-		.ct = COMP_TYPE_NONE,
-	},
-};
-
-const struct dpu_fmt *dpu_find_cal_fmt_info(enum decon_pixel_format fmt)
+void __dpp_common_dump(u32 fid, struct dpp_regs *regs)
 {
-	int i;
-
-	for (i = 0; i < ARRAY_SIZE(dpu_cal_formats_list); i++)
-		if (dpu_cal_formats_list[i].fmt == fmt)
-			return &dpu_cal_formats_list[i];
-
-	return NULL;
+	dma_reg_dump_com_debug_regs(fid);
 }
+
+void __dpp_init_dpuf_resource_cnt(void)
+{
+}
+
+void idma_reg_set_votf_disable(u32 id)
+{
+	dma_write_mask(id, RDMA_VOTF_EN, 0, IDMA_VOTF_EN);
+}
+
+void votf_reg_set_global_init(u32 fid, u32 votf_base_addr, bool en)
+{
+}
+
+void votf_reg_init_trs(u32 fid)
+{
+}
+
+#if IS_ENABLED(CONFIG_DRM_MCD_HDR)
+void dpp_reg_set_hdrc_dither(u32 id, bool mcd_hdr, enum dpp_bpc bpc)
+{
+}
+#endif
