@@ -17,6 +17,13 @@
 #ifndef FCMD_REGS_H_
 #define FCMD_REGS_H_
 
+enum dsimfc_regs_id {
+	REGS_DSIMFC0_ID = 0,
+	REGS_DSIMFC1_ID,
+	REGS_DSIMFC2_ID,
+	REGS_DSIMFC_ID_MAX
+};
+
 /* SHADOW: 0x400 ~ 0x800 */
 #define DMA_DSIMFC_SHD_OFFSET				0x0400
 

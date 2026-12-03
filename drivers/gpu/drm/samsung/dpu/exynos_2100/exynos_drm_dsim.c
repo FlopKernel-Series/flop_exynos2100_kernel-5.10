@@ -40,7 +40,7 @@
 
 #include <video/mipi_display.h>
 
-#include <dt-bindings/soc/samsung/s5e9925-devfreq.h>
+#include <dt-bindings/soc/samsung/exynos2100-devfreq.h>
 #include <soc/samsung/exynos-devfreq.h>
 #if defined(CONFIG_CPU_IDLE)
 #include <soc/samsung/exynos-cpupm.h>
