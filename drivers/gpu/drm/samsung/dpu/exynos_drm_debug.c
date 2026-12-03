@@ -463,6 +463,7 @@ static const struct file_operations dpu_profile_hiber_fops = {
 static void dpu_init_memlogger(struct exynos_drm_crtc *exynos_crtc);
 int dpu_init_debug(struct exynos_drm_crtc *exynos_crtc)
 {
+#ifdef CONFIG_DEBUG_FS
 	struct drm_crtc *crtc;
 
 	crtc = &exynos_crtc->base;
@@ -478,6 +479,7 @@ int dpu_init_debug(struct exynos_drm_crtc *exynos_crtc)
 
 	debugfs_create_file("profile_hiber", 0444, crtc->debugfs_entry,
 			exynos_crtc, &dpu_profile_hiber_fops);
+#endif
 
 	dpu_init_memlogger(exynos_crtc);
 
