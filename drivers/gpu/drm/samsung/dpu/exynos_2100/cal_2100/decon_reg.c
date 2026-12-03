@@ -565,7 +565,13 @@ static void decon_reg_set_interface_dsi(u32 id)
 	}
 }
 
-#if defined(CONFIG_EXYNOS_DISPLAYPORT)
+#if defined(CONFIG_EXYNOS_DISPLAYPORT) || IS_ENABLED(CONFIG_DRM_SAMSUNG_DP)
+#ifndef SST1_DECON_ID
+#define SST1_DECON_ID	2
+#endif
+#ifndef SST2_DECON_ID
+#define SST2_DECON_ID	3
+#endif
 static void decon_reg_set_interface_dp(u32 id)
 {
 	/* for MST support */
@@ -624,7 +630,7 @@ static void decon_reg_configure_trigger(u32 id, enum decon_trig_mode mode)
  *    cnt = (16666 - 100) time = 16566us
  *    <meaning> wakeup at 16.566ms after TE rising
  */
-#if defined(CONFIG_EXYNOS_EWR)
+#if defined(CONFIG_EXYNOS_EWR) || IS_ENABLED(CONFIG_DRM_SAMSUNG_EWR)
 static u32 decon_get_ewr_cycle(int fps, int wakeup_us)
 {
 	u32 cnt;
@@ -649,7 +655,7 @@ static void decon_reg_set_ewr_timer(u32 id, u32 cnt)
 	decon_write(id, EWR_TIMER, cnt);
 }
 
-static void decon_reg_set_ewr_control(u32 id, u32 cnt, u32 en)
+static __maybe_unused void decon_reg_set_ewr_control(u32 id, u32 cnt, u32 en)
 {
 	decon_reg_set_ewr_timer(id, cnt);
 	decon_reg_set_ewr_enable(id, en);
