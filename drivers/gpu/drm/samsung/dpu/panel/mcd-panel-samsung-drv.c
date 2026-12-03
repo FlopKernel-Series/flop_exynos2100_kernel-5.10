@@ -1247,15 +1247,11 @@ static int mcd_drm_panel_set_fingermask_layer(struct exynos_panel *ctx, u32 afte
 		return 0;
 
 	if (exynos_state->fingerprint_mask) {
-		if (!after)
-			data.req = MASK_LAYER_ON_BEFORE;
-		else
-			data.req = MASK_LAYER_ON_AFTER;
+		data.req_mask_layer = MASK_LAYER_ON;
+		data.trigger_time = after ? MASK_LAYER_TRIGGER_AFTER : MASK_LAYER_TRIGGER_BEFORE;
 	} else {
-		if (!after)
-			data.req = MASK_LAYER_OFF_BEFORE;
-		else
-			data.req = MASK_LAYER_OFF_AFTER;
+		data.req_mask_layer = MASK_LAYER_OFF;
+		data.trigger_time = after ? MASK_LAYER_TRIGGER_AFTER : MASK_LAYER_TRIGGER_BEFORE;
 	}
 
 	ret = call_mcd_panel_func(ctx->mcd_panel_dev, set_mask_layer, &data);
