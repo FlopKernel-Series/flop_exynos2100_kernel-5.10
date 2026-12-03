@@ -399,10 +399,12 @@ exynos_panel_desc_create_from_panel_display_modes(struct exynos_panel *ctx,
 	}
 
 	/* create lp_modes array */
-	lp_modes = kcalloc(num_lp_modes, sizeof(*lp_modes), GFP_KERNEL);
-	if (!lp_modes) {
-		dev_err(ctx->dev, "%s: could not allocate exynos_panel_mode array\n", __func__);
-		goto modefail;
+	if (num_lp_modes > 0) {
+		lp_modes = kcalloc(num_lp_modes, sizeof(*lp_modes), GFP_KERNEL);
+		if (!lp_modes) {
+			dev_err(ctx->dev, "%s: could not allocate exynos_panel_mode array\n", __func__);
+			goto modefail;
+		}
 	}
 
 	/* create modes array */
