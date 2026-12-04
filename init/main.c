@@ -23,6 +23,7 @@
 #include <linux/string.h>
 #include <linux/ctype.h>
 #include <linux/delay.h>
+#include <linux/floppykernel.h>
 #include <linux/ioport.h>
 #include <linux/init.h>
 #include <linux/initrd.h>
@@ -191,6 +192,44 @@ static int __init set_reset_devices(char *str)
 }
 
 __setup("reset_devices", set_reset_devices);
+
+static int selinux_mode = FK_SELINUX_MODE_DEFAULT;
+static char selinux_mode_default_arg[] = "selinux_mode=0";
+
+static int __init set_selinux_mode(char *val)
+{
+	int tmp = selinux_mode;
+
+	if (get_option(&val, &tmp)) {
+		switch (tmp) {
+		case FK_SELINUX_MODE_DEFAULT:
+		case FK_SELINUX_MODE_ENFORCING:
+		case FK_SELINUX_MODE_PERMISSIVE:
+			selinux_mode = tmp;
+			break;
+		default:
+			selinux_mode = FK_SELINUX_MODE_DEFAULT;
+			break;
+		}
+	}
+
+	return 0;
+}
+__setup("selinux_mode=", set_selinux_mode);
+
+static void __init apply_selinux_mode_default(void)
+{
+	char *val;
+
+	val = strchr(selinux_mode_default_arg, '=');
+	if (val)
+		set_selinux_mode(val + 1);
+}
+
+int get_selinux_mode(void)
+{
+	return selinux_mode;
+}
 
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
@@ -877,6 +916,20 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	if (extra_init_args)
 		parse_args("Setting extra init args", extra_init_args,
 			   NULL, 0, -1, -1, NULL, set_init_arg);
+
+	apply_selinux_mode_default();
+
+	switch (get_selinux_mode()) {
+	case FK_SELINUX_MODE_ENFORCING:
+		pr_info("Workaround: SelinuxMode Enforcing\n");
+		break;
+	case FK_SELINUX_MODE_PERMISSIVE:
+		pr_info("Workaround: SelinuxMode Permissive\n");
+		break;
+	default:
+		pr_info("Workaround: SelinuxMode Default\n");
+		break;
+	}
 
 	/*
 	 * These use large bootmem allocations and must precede

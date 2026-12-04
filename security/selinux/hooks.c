@@ -120,17 +120,37 @@ static atomic_t selinux_secmark_refcount = ATOMIC_INIT(0);
 
 #ifdef CONFIG_SECURITY_SELINUX_DEVELOP
 static int selinux_enforcing_boot __initdata;
+int selinux_enforcing;
+
+static void __init selinux_apply_fixed_enforcing_mode(void)
+{
+	int enforcing = selinux_fixed_enforcing();
+
+	if (enforcing < 0)
+		return;
+
+	selinux_enforcing_boot = enforcing;
+	selinux_enforcing = enforcing;
+}
 
 static int __init enforcing_setup(char *str)
 {
 	unsigned long enforcing;
-	if (!kstrtoul(str, 0, &enforcing))
+
+	selinux_apply_fixed_enforcing_mode();
+	if (selinux_fixed_enforcing() >= 0)
+		return 1;
+
+	if (!kstrtoul(str, 0, &enforcing)) {
 		selinux_enforcing_boot = enforcing ? 1 : 0;
+		selinux_enforcing = enforcing ? 1 : 0;
+	}
 	return 1;
 }
 __setup("enforcing=", enforcing_setup);
 #else
 #define selinux_enforcing_boot 1
+static inline void selinux_apply_fixed_enforcing_mode(void) { }
 #endif
 
 int selinux_enabled_boot __initdata = 1;
@@ -7652,6 +7672,7 @@ static __init int selinux_init(void)
 	pr_info("SELinux:  Initializing.\n");
 
 	memset(&selinux_state, 0, sizeof(selinux_state));
+	selinux_apply_fixed_enforcing_mode();
 	enforcing_set(&selinux_state, selinux_enforcing_boot);
 	checkreqprot_set(&selinux_state, selinux_checkreqprot_boot);
 	selinux_avc_init(&selinux_state.avc);

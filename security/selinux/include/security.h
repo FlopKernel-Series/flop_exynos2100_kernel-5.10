@@ -16,6 +16,7 @@
 #include <linux/rcupdate.h>
 #include <linux/refcount.h>
 #include <linux/workqueue.h>
+#include <linux/floppykernel.h>
 #include "flask.h"
 #include "policycap.h"
 
@@ -125,18 +126,51 @@ static inline void selinux_mark_initialized(struct selinux_state *state)
 }
 
 #ifdef CONFIG_SECURITY_SELINUX_DEVELOP
+extern int selinux_enforcing;
+#endif
+
+static inline int selinux_fixed_enforcing(void)
+{
+#ifdef CONFIG_SECURITY_SELINUX_ALWAYS_ENFORCE
+	return 1;
+#elif defined(CONFIG_SECURITY_SELINUX_ALWAYS_PERMISSIVE)
+	return 0;
+#else
+	switch (get_selinux_mode()) {
+	case FK_SELINUX_MODE_ENFORCING:
+		return 1;
+	case FK_SELINUX_MODE_PERMISSIVE:
+		return 0;
+	default:
+		return -1;
+	}
+#endif
+}
+
+#ifdef CONFIG_SECURITY_SELINUX_DEVELOP
 static inline bool enforcing_enabled(struct selinux_state *state)
 {
-	return READ_ONCE(state->enforcing);
+	int enforcing = selinux_fixed_enforcing();
+
+	if (enforcing >= 0)
+		return enforcing;
+
+	return READ_ONCE(selinux_enforcing);
 }
 
 static inline void enforcing_set(struct selinux_state *state, bool value)
 {
 	WRITE_ONCE(state->enforcing, value);
+	WRITE_ONCE(selinux_enforcing, value);
 }
 #else
 static inline bool enforcing_enabled(struct selinux_state *state)
 {
+	int enforcing = selinux_fixed_enforcing();
+
+	if (enforcing >= 0)
+		return enforcing;
+
 	return true;
 }
 
