@@ -613,6 +613,9 @@ struct dp_device {
 
 
 	enum hotplug_state hpd_current_state;
+#if IS_ENABLED(CONFIG_EXTCON)
+	struct extcon_dev *extcon_displayport;
+#endif
 	int gpio_sw_oe;
 	int gpio_sw_sel;
 	int gpio_usb_dir;
@@ -927,6 +930,7 @@ void dp_mode_filter_out(struct dp_device *dp, int mode_num);
 void dp_mode_clean_up(struct dp_device *dp);
 void dp_mode_set_fail_safe(struct dp_device *dp);
 void dp_mode_sort_for_mirror(struct dp_device *dp);
+void dp_set_reconnection(struct dp_device *dp);
 
 #ifdef FEATURE_HIGHER_RESOLUTION
 void dp_mode_sort_for_higher(struct dp_device *dp);
