@@ -196,7 +196,7 @@ if [ "$SU_COUNT" -gt 1 ]; then
 fi
 
 if [ "$DO_BAKA" == "1" ]; then
-    FK_TYPE="BakaSU"
+    FK_TYPE="BakaSU-SUSFS"
     FK_TYPE_SHORT="BK"
 else
     FK_TYPE="Vanilla"
