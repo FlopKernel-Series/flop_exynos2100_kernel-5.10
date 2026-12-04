@@ -21780,7 +21780,7 @@ wl_notify_bcn_tsf_handler(struct bcm_cfg80211 *cfg, bcm_struct_cfgdev *cfgdev,
 	struct net_device *ndev = cfgdev_to_ndev(cfgdev);
 	int err = BCME_OK;
 	wl_bcn_tsf_t *bcn_tsf = (wl_bcn_tsf_t *)data;
-	struct timeval tv_current;
+	struct timespec64 ts_current;
 
 	kflags = in_atomic() ? GFP_ATOMIC : GFP_KERNEL;
 	skb = CFG80211_VENDOR_EVENT_ALLOC(wiphy, ndev_to_wdev(ndev), BRCM_VENDOR_GET_TSFINFO_LEN,
@@ -21802,20 +21802,21 @@ wl_notify_bcn_tsf_handler(struct bcm_cfg80211 *cfg, bcm_struct_cfgdev *cfgdev,
 		goto fail;
 	}
 
-	do_gettimeofday(&tv_current);
-	err = nla_put_u32(skb, WIFI_UTCTIME_SEC, tv_current.tv_sec);
+	ktime_get_real_ts64(&ts_current);
+	err = nla_put_u32(skb, WIFI_UTCTIME_SEC, ts_current.tv_sec);
 	if (unlikely(err)) {
 		WL_ERR(("nla_put_u32 WIFI_UTCTIME_SEC failed\n"));
 		goto fail;
 	}
-	err = nla_put_u32(skb, WIFI_UTCTIME_USEC, tv_current.tv_usec);
-		if (unlikely(err)) {
+	err = nla_put_u32(skb, WIFI_UTCTIME_USEC, ts_current.tv_nsec / NSEC_PER_USEC);
+	if (unlikely(err)) {
 		WL_ERR(("nla_put_u32 WIFI_UTCTIME_USEC failed\n"));
 		goto fail;
 	}
 
 	WL_TRACE(("bcn_rsf: event tsf 0x%x %x, curtime: tv_sec:%lu, usec:%lu \n",
-		bcn_tsf->bcn_tsf_h, bcn_tsf->bcn_tsf_l, tv_current.tv_sec, tv_current.tv_usec));
+		bcn_tsf->bcn_tsf_h, bcn_tsf->bcn_tsf_l, (unsigned long)ts_current.tv_sec,
+		(unsigned long)(ts_current.tv_nsec / NSEC_PER_USEC)));
 
 	if (err) {
 		goto fail;
