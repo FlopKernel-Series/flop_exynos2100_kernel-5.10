@@ -195,3 +195,5 @@ obj-$(CONFIG_MOST)		+= most/
 obj-$(CONFIG_KSU_BAKA)		+= bakasu/kernel/
 
 obj-y				+= sensors/vl53l5/
+obj-y				+= uwb/uwb_logger/
+obj-y				+= uwb/
