@@ -712,7 +712,8 @@ panel_do_vsync_delay(struct panel_device *panel, struct delayinfo *info)
 			panel->panel_data.props.vrr_fps);
 
 #ifdef CONFIG_SUPPORT_MASK_LAYER
-	if (panel->panel_bl.props.mask_layer_br_hook == MASK_LAYER_HOOK_ON)
+	if (sec_get_feat_support_mask_layer_fast() &&
+	    panel->panel_bl.props.mask_layer_br_hook == MASK_LAYER_HOOK_ON)
 		panel_info("elapsed:%2d.%03d ms (cnt:%d)in %d FPS\n",
 			usec / 1000, usec % 1000, info->nframe,
 			panel->panel_data.props.vrr_fps);
@@ -1955,7 +1956,8 @@ static int _panel_do_seqtbl(struct panel_device *panel,
 #ifdef CONFIG_SUPPORT_POC_SPI
 		case SPI_PKT_TYPE_WR:
 		case SPI_PKT_TYPE_SETPARAM:
-			ret = panel_spi_packet(panel, (struct pktinfo *)cmdtbl[i]);
+			if (sec_get_feat(SEC_FEAT_SUPPORT_POC_SPI))
+				ret = panel_spi_packet(panel, (struct pktinfo *)cmdtbl[i]);
 			break;
 #endif
 #ifdef CONFIG_MCD_PANEL_I2C
@@ -2359,7 +2361,7 @@ int panel_rx_nbytes(struct panel_device *panel,
 	}
 
 #ifdef CONFIG_SUPPORT_POC_SPI
-	if (type == SPI_PKT_TYPE_RD) {
+	if (sec_get_feat(SEC_FEAT_SUPPORT_POC_SPI) && type == SPI_PKT_TYPE_RD) {
 		ret = panel_spi_read_data(panel, addr, buf, len);
 		if (ret < 0)
 			return ret;
@@ -2549,7 +2551,7 @@ int panel_rdinfo_update(struct panel_device *panel, struct rdinfo *rdi)
 		return -ENOMEM;
 
 #ifdef CONFIG_SUPPORT_DDI_FLASH
-	if (rdi->type == DSI_PKT_TYPE_RD_POC)
+	if (sec_get_feat(SEC_FEAT_SUPPORT_DDI_FLASH) && rdi->type == DSI_PKT_TYPE_RD_POC)
 		ret = copy_poc_partition(&panel->poc_dev, rdi->data, rdi->addr, rdi->offset, rdi->len);
 	else
 		ret = panel_rx_nbytes(panel, rdi->type, rdi->data, rdi->addr, rdi->offset, rdi->len);

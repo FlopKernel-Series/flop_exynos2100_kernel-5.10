@@ -535,23 +535,23 @@ int panel_poll_gpio(struct panel_device *panel,
 
 int panel_enable_disp_det_irq(struct panel_device *panel)
 {
-#ifndef CONFIG_EVASION_DISP_DET
 	int ret;
-#endif
 
 	if (!panel)
 		return -EINVAL;
 
 #ifdef CONFIG_EVASION_DISP_DET
-	cancel_delayed_work_sync(&panel->work[PANEL_WORK_EVASION_DISP_DET].dwork);
-	queue_delayed_work(panel->work[PANEL_WORK_EVASION_DISP_DET].wq,
-		&panel->work[PANEL_WORK_EVASION_DISP_DET].dwork, msecs_to_jiffies(EVASION_DISP_DET_DELAY_MSEC));
-	panel_info("disp_det_irq queued\n");
-#else
+	if (sec_get_feat(SEC_FEAT_EVASION_DISP_DET)) {
+		cancel_delayed_work_sync(&panel->work[PANEL_WORK_EVASION_DISP_DET].dwork);
+		queue_delayed_work(panel->work[PANEL_WORK_EVASION_DISP_DET].wq,
+			&panel->work[PANEL_WORK_EVASION_DISP_DET].dwork, msecs_to_jiffies(EVASION_DISP_DET_DELAY_MSEC));
+		panel_info("disp_det_irq queued\n");
+		return 0;
+	}
+#endif
 	ret = panel_enable_gpio_irq(panel, PANEL_GPIO_DISP_DET);
 	if (ret < 0)
 		panel_warn("do not support irq\n");
-#endif
 
 	return 0;
 }
@@ -564,8 +564,10 @@ int panel_disable_disp_det_irq(struct panel_device *panel)
 		return -EINVAL;
 
 #ifdef CONFIG_EVASION_DISP_DET
-	cancel_delayed_work_sync(&panel->work[PANEL_WORK_EVASION_DISP_DET].dwork);
-	mutex_lock(&panel->work[PANEL_WORK_EVASION_DISP_DET].lock);
+	if (sec_get_feat(SEC_FEAT_EVASION_DISP_DET)) {
+		cancel_delayed_work_sync(&panel->work[PANEL_WORK_EVASION_DISP_DET].dwork);
+		mutex_lock(&panel->work[PANEL_WORK_EVASION_DISP_DET].lock);
+	}
 #endif
 
 	ret = panel_disable_gpio_irq(panel, PANEL_GPIO_DISP_DET);
@@ -573,7 +575,8 @@ int panel_disable_disp_det_irq(struct panel_device *panel)
 		panel_warn("do not support irq\n");
 
 #ifdef CONFIG_EVASION_DISP_DET
-	mutex_unlock(&panel->work[PANEL_WORK_EVASION_DISP_DET].lock);
+	if (sec_get_feat(SEC_FEAT_EVASION_DISP_DET))
+		mutex_unlock(&panel->work[PANEL_WORK_EVASION_DISP_DET].lock);
 #endif
 
 	panel_info("disp_det_irq cleared\n");
@@ -895,10 +898,12 @@ static int __panel_seq_res_init(struct panel_device *panel)
 		return ret;
 	}
 #ifdef CONFIG_SUPPORT_GM2_FLASH
-	ret = panel_do_seqtbl_by_index(panel, PANEL_GM2_FLASH_RES_INIT_SEQ);
-	if (unlikely(ret < 0)) {
-		panel_err("failed to seqtbl(PANEL_GM2_FLASH_RES_INIT_SEQ)\n");
-		return ret;
+	if (sec_get_feat(SEC_FEAT_SUPPORT_GM2_FLASH)) {
+		ret = panel_do_seqtbl_by_index(panel, PANEL_GM2_FLASH_RES_INIT_SEQ);
+		if (unlikely(ret < 0)) {
+			panel_err("failed to seqtbl(PANEL_GM2_FLASH_RES_INIT_SEQ)\n");
+			return ret;
+		}
 	}
 #endif
 
@@ -1954,10 +1959,12 @@ int panel_reprobe(struct panel_device *panel)
 	}
 
 #ifdef CONFIG_SUPPORT_DDI_FLASH
-	ret = panel_poc_probe(panel, info->poc_data);
-	if (unlikely(ret)) {
-		panel_err("failed to probe poc driver\n");
-		return -ENODEV;
+	if (sec_get_feat(SEC_FEAT_SUPPORT_DDI_FLASH)) {
+		ret = panel_poc_probe(panel, info->poc_data);
+		if (unlikely(ret)) {
+			panel_err("failed to probe poc driver\n");
+			return -ENODEV;
+		}
 	}
 #endif /* CONFIG_SUPPORT_DDI_FLASH */
 
@@ -2421,17 +2428,19 @@ int panel_probe(struct panel_device *panel)
 	}
 
 #ifdef CONFIG_SUPPORT_POC_SPI
-	ret = panel_spi_drv_probe(panel, info->spi_data_tbl, info->nr_spi_data_tbl);
-	if (unlikely(ret))
-		panel_err("failed to probe panel spi driver\n");
-
+	if (sec_get_feat(SEC_FEAT_SUPPORT_POC_SPI)) {
+		ret = panel_spi_drv_probe(panel, info->spi_data_tbl, info->nr_spi_data_tbl);
+		if (unlikely(ret))
+			panel_err("failed to probe panel spi driver\n");
+	}
 #endif
 
 #ifdef CONFIG_SUPPORT_DDI_FLASH
-	ret = panel_poc_probe(panel, info->poc_data);
-	if (unlikely(ret))
-		panel_err("failed to probe poc driver\n");
-
+	if (sec_get_feat(SEC_FEAT_SUPPORT_DDI_FLASH)) {
+		ret = panel_poc_probe(panel, info->poc_data);
+		if (unlikely(ret))
+			panel_err("failed to probe poc driver\n");
+	}
 #endif /* CONFIG_SUPPORT_DDI_FLASH */
 
 	ret = panel_resource_init(panel);
@@ -2597,18 +2606,22 @@ int panel_remove(struct panel_device *panel)
 	}
 
 #ifdef CONFIG_SUPPORT_DDI_FLASH
-	ret = panel_poc_remove(panel);
-	if (ret < 0) {
-		panel_err("failed to remove poc driver\n");
-		return ret;
+	if (sec_get_feat(SEC_FEAT_SUPPORT_DDI_FLASH)) {
+		ret = panel_poc_remove(panel);
+		if (ret < 0) {
+			panel_err("failed to remove poc driver\n");
+			return ret;
+		}
 	}
 #endif /* CONFIG_SUPPORT_DDI_FLASH */
 
 #ifdef CONFIG_SUPPORT_POC_SPI
-	ret = panel_spi_drv_remove(panel);
-	if (ret < 0) {
-		panel_err("failed to remove panel spi driver\n");
-		return ret;
+	if (sec_get_feat(SEC_FEAT_SUPPORT_POC_SPI)) {
+		ret = panel_spi_drv_remove(panel);
+		if (ret < 0) {
+			panel_err("failed to remove panel spi driver\n");
+			return ret;
+		}
 	}
 #endif
 	panel->funcs = NULL;
@@ -2927,9 +2940,11 @@ __visible_for_testing int panel_sleep_out(struct panel_device *panel)
 	}
 #endif
 #ifdef CONFIG_SUPPORT_HMD
-	ret = panel_set_hmd_on(panel);
-	if (ret)
-		panel_err("failed to set hmd on seq\n");
+	if (sec_get_feat(SEC_FEAT_SUPPORT_HMD)) {
+		ret = panel_set_hmd_on(panel);
+		if (ret)
+			panel_err("failed to set hmd on seq\n");
+	}
 #endif
 	PRINT_PANEL_STATE_END(prev_state, state->cur_state, start);
 
@@ -4070,6 +4085,9 @@ int panel_drv_reg_vrr_cb_ioctl(struct panel_device *panel, void *arg)
 #ifdef CONFIG_SUPPORT_MASK_LAYER
 int panel_drv_set_mask_layer_ioctl(struct panel_device *panel, void *arg)
 {
+	if (!sec_get_feat_support_mask_layer_fast())
+		return 0;
+
 	return call_panel_drv_func(panel, set_mask_layer, arg);
 }
 #endif
