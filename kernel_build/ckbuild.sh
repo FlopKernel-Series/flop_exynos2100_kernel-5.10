@@ -90,7 +90,7 @@ MKDTBOIMG="$(pwd)/kernel_build/dtb/mkdtboimg.py"
 
 ## Customizable vars
 # Kernel version
-FK_VER="v0.1.0"
+FK_VER="v2.0.0"
 
 # AnyKernel3 (flashable zip) repository
 AK3_URL="https://github.com/FlopKernel-Series/AnyKernel3-exynos2100"
