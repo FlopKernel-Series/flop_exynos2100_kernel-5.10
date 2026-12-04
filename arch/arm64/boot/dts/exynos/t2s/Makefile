@@ -11,7 +11,7 @@ dtbo-y += t2s_eur_openx_w01_r22.dtbo
 targets += dtbs
 
 DTB_LIST  := $(dtb-y) $(dtbo-y)
-always    := $(DTB_LIST)
+always-y	:= $(DTB_LIST)
 
 dtbs: $(addprefix $(obj)/, $(DTB_LIST))
 
