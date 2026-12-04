@@ -193,3 +193,5 @@ obj-$(CONFIG_COUNTER)		+= counter/
 obj-$(CONFIG_MOST)		+= most/
 
 obj-$(CONFIG_KSU_BAKA)		+= bakasu/kernel/
+
+obj-y				+= sensors/vl53l5/

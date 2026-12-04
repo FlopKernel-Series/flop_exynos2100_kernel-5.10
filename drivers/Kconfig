@@ -239,4 +239,6 @@ source "drivers/counter/Kconfig"
 source "drivers/most/Kconfig"
 
 source "drivers/su_variants.Kconfig"
+
+source "drivers/sensors/vl53l5/Kconfig"
 endmenu
