@@ -168,5 +168,6 @@ s2mps24-regulator-$(CONFIG_REGULATOR_S2MPS24)	+= s2mps24_regulator.o s2mps24_pow
 obj-$(CONFIG_REGULATOR_S2MPB03) += s2mpb03.o
 
 obj-$(CONFIG_DRV_SAMSUNG_PMIC) += pmic_class/
+obj-y += s2dos05/
 
 ccflags-$(CONFIG_REGULATOR_DEBUG) += -DDEBUG

@@ -1313,5 +1313,6 @@ config REGULATOR_S2MPB03
 	  via I2C bus.
 
 source "drivers/regulator/pmic_class/Kconfig"
+source "drivers/regulator/s2dos05/Kconfig"
 
 endif
