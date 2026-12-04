@@ -68,4 +68,5 @@ config SEC_INPUT_RAWDATA
 	  Say Y hear if you need to use rawdata.
 
 source "drivers/input/sec_input/synaptics/Kconfig"
+source "drivers/input/sec_input/slsi/Kconfig"
 
