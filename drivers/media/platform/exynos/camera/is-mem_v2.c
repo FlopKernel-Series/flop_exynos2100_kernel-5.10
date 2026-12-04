@@ -1319,7 +1319,8 @@ static struct dma_heap *pablo_dmabuf_heap_find(void *ctx,
 		return pdhc->dh_system;
 	else if (!strncmp(heapname, "system-uncached", 15))
 		return pdhc->dh_system_uncached;
-	else if (!strncmp(heapname, SECURE_HEAPNAME, 20))
+	else if (!strcmp(heapname, SECURE_HEAPNAME) ||
+		 !strcmp(heapname, "secure_camera_heap"))
 		return pdhc->dh_secure_camera;
 #if defined(USE_CAMERA_HEAP)
 	else if (!strncmp(heapname,
@@ -1345,16 +1346,20 @@ static struct is_priv_buf *pablo_dmabuf_heap_alloc(void *ctx,
 	struct is_priv_buf *buf;
 	int ret;
 
+	if (flags & ION_EXYNOS_FLAG_PROTECTED)
+		dh = pdhc->dh_secure_camera;
+	else if (heapname && *heapname)
+		dh = pablo_dmabuf_heap_find(ctx, heapname);
+	else
+		dh = pdhc->dh_system;
+	if (!dh)
+		return ERR_PTR(-EINVAL);
+
 	buf = vzalloc(sizeof(*buf));
 	if (!buf)
 		return ERR_PTR(-ENOMEM);
 
 	size = PAGE_ALIGN(size);
-
-	dh = (heapname && strlen(heapname)) ?
-		pablo_dmabuf_heap_find(ctx, heapname) : pdhc->dh_system;
-	if (!dh)
-		return ERR_PTR(-EINVAL);
 
 #ifdef USE_CAMERA_HEAP
 	if ((pdhc->dh_camera && dh == pdhc->dh_camera) ||

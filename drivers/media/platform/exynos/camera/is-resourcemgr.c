@@ -718,6 +718,7 @@ static int is_resourcemgr_alloc_secure_mem(struct is_resourcemgr *resourcemgr)
 				mem->priv, TNR_S_DMA_SIZE, "secure_camera_heap",
 				ION_EXYNOS_FLAG_PROTECTED);
 		if (IS_ERR_OR_NULL(minfo->pb_tnr_s)) {
+			minfo->pb_tnr_s = NULL;
 			err("failed to allocate buffer for TNR_DMA_S");
 			return -ENOMEM;
 		}
@@ -2261,6 +2262,8 @@ int is_resource_get(struct is_resourcemgr *resourcemgr, u32 rsc_type)
 			ret = is_resourcemgr_init_secure_mem(resourcemgr);
 			if (ret) {
 				err("is_resourcemgr_init_secure_mem is fail(%d)\n", ret);
+				is_interface_close(&core->interface);
+				is_debug_close();
 				goto p_err;
 			}
 #endif
