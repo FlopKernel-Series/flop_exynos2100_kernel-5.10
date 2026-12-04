@@ -321,6 +321,10 @@ void exynos_drm_output_poll_changed(struct drm_device *dev)
 	struct exynos_drm_private *private = dev->dev_private;
 	struct drm_fb_helper *fb_helper = private->fb_helper;
 
+	if (IS_ENABLED(CONFIG_DRM_SAMSUNG_DPU30_FBDEV) &&
+	    fb_helper && fb_helper->fbdev)
+		return;
+
 	drm_fb_helper_hotplug_event(fb_helper);
 	if (fb_helper && fb_helper->fbdev)
 		exynos_drm_fb_hwc_init(dev, fb_helper->fbdev);
