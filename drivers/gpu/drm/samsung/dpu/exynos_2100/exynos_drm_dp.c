@@ -26,6 +26,9 @@
 #include <linux/console.h>
 #include <linux/of_gpio.h>
 #include <linux/device.h>
+#if IS_ENABLED(CONFIG_EXTCON)
+#include <linux/extcon-provider.h>
+#endif
 #include <linux/module.h>
 #include <video/mipi_display.h>
 #include <linux/regulator/consumer.h>
@@ -56,6 +59,7 @@
 #include "exynos_drm_crtc.h"
 #include "exynos_drm_dp.h"
 #include "exynos_drm_dp_hdcp22_if.h"
+#include <exynos_drm_fb_hwc.h>
 #include "exynos_drm_decon.h"
 
 #define PIXELCLK_2160P30HZ 297000000 /* UHD 30hz */
@@ -242,6 +246,8 @@ void dp_phy_dump_registers(struct dp_device *dp)
 
 void dp_phy_tca_dump_registers(struct dp_device *dp)
 {
+	if (!dp->res.phy_tca_regs)
+		return;
 	dp_info(dp, "=== DP PHY TCA SFR DUMP ===\n");
 	dp_print_hex_dump(dp->res.phy_tca_regs,
 			dp->res.phy_tca_regs, 0xFC);
@@ -288,6 +294,23 @@ static void dp_set_switch_hpd_state(int state)
 
 	dp_err(dp, "ERROR: Need functions for uevents\n");
 }
+#endif
+
+#if IS_ENABLED(CONFIG_EXTCON)
+static const unsigned int dp_extcon_id[] = {
+	EXTCON_DISP_DP,
+	EXTCON_NONE,
+};
+
+static void dp_set_extcon_state(struct dp_device *dp, bool state)
+{
+	if (!dp->extcon_displayport)
+		return;
+
+	extcon_set_state_sync(dp->extcon_displayport, EXTCON_DISP_DP, state);
+}
+#else
+static inline void dp_set_extcon_state(struct dp_device *dp, bool state) {}
 #endif
 
 #ifdef FEATURE_ADD_VSYNC_NODE
@@ -1339,6 +1362,7 @@ void dp_on_by_hpd_high(struct dp_device *dp)
 		dp->connector.status = connector_status_connected;
 		drm_kms_helper_hotplug_event(dev);
 		dp_info(dp, "drm_kms_helper_hotplug_event(connected)\n");
+		dp_set_extcon_state(dp, true);
 #if IS_ENABLED(CONFIG_ANDROID_SWITCH)
 		dp_set_switch_hpd_state(1);
 #endif
@@ -1375,6 +1399,7 @@ void dp_off_by_hpd_low(struct dp_device *dp)
 			dp->connector.status = connector_status_disconnected;
 			drm_kms_helper_hotplug_event(dev);
 			dp_info(dp, "drm_kms_helper_hotplug_event(disconnected)\n");
+			dp_set_extcon_state(dp, false);
 #if IS_ENABLED(CONFIG_ANDROID_SWITCH)
 			dp_set_switch_hpd_state(0);
 #endif
@@ -1403,6 +1428,7 @@ void dp_off_by_hpd_low(struct dp_device *dp)
 			dp->connector.status = connector_status_disconnected;
 			drm_kms_helper_hotplug_event(dev);
 			dp_info(dp, "drm_kms_helper_hotplug_event(disconnected) dp_state_off\n");
+			dp_set_extcon_state(dp, false);
 #if IS_ENABLED(CONFIG_ANDROID_SWITCH)
 			dp_set_switch_hpd_state(0);
 #endif
@@ -2124,9 +2150,12 @@ static irqreturn_t dp_irq_handler(int irq, void *dev_data)
 	if (dp->bist_used == 0) {
 		decon = get_decon_drvdata(CONNETED_DECON_ID);
 
-		if (irq_status_reg & VSYNC_DET)
-			if (decon->config.mode.op_mode == DECON_VIDEO_MODE && crtc)
+		if (irq_status_reg & VSYNC_DET) {
+			if (decon->config.mode.op_mode == DECON_VIDEO_MODE && crtc) {
 				drm_crtc_handle_vblank(crtc);
+				exynos_drm_fb_hwc_vsync_notify(crtc->dev, crtc);
+			}
+		}
 #ifdef FEATURE_ADD_VSYNC_NODE
 			dp->vsync.timestamp = ktime_get();
 			wake_up_interruptible_all(&dp->vsync.wait);
@@ -2800,40 +2829,24 @@ static int dp_init_resources(struct dp_device *dp, struct platform_device *pdev)
 		return -EINVAL;
 	}
 	dp_regs_desc_init(dp->res.link_regs, "LINK", REGS_LINK, SST1);
-#define HACK
-#if defined(HACK) || !IS_ENABLED(CONFIG_PHY_EXYNOS_USBDRD)
-	dp->res.phy_regs = ioremap((phys_addr_t)0x10AD0000, 0x250);
-	dp_info(dp, "usbdp combo phy_regs: start(0x%x)\n", dp->res.phy_regs);
+
+	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "usbdpphy_ctrl");
+	if (!res)
+		res = platform_get_resource(pdev, IORESOURCE_MEM, 1);
+	if (!res) {
+		dp_err(dp, "failed to get USBDP combo PHY resource\n");
+		return -ENOENT;
+	}
+
+	dp->res.phy_regs = devm_ioremap(dp->dev, res->start, resource_size(res));
 	if (!dp->res.phy_regs) {
-		dp_err(dp, "failed to get USBDP combo PHY SFR region\n");
-		return -EINVAL;
+		dp_err(dp, "failed to remap USBDP combo PHY SFR region\n");
+		return -ENOMEM;
 	}
+	dp_info(dp, "usbdp combo phy_regs: start(0x%llx), size(0x%llx)\n",
+		(u64)res->start, (u64)resource_size(res));
 	dp_regs_desc_init(dp->res.phy_regs, "PHY", REGS_PHY, SST1);
-	dp->res.phy_tca_regs = ioremap((phys_addr_t)0x10AE0000, 0xFC);
-	dp_info(dp, "usbdp combo phy_tca_regs: start(0x%x)\n", dp->res.phy_tca_regs);
-	if (!dp->res.phy_tca_regs) {
-		dp_err(dp, "failed to get USBDP combo PHY TCA SFR region\n");
-		return -EINVAL;
-	}
-	dp_regs_desc_init(dp->res.phy_tca_regs, "PHY TCA", REGS_PHY_TCA, SST1);
-#elif IS_ENABLED(CONFIG_PHY_EXYNOS_USBDRD) && !defined(HACK)
-	//dp->res.phy_regs = phy_exynos_usbdp_get_address();
-	dp->res.phy_regs = dpphy_ctrl_addr;
-	dp_info(dp, "usbdp combo phy_regs: start(%p)\n", dpphy_ctrl_addr);
-	dp_info(dp, "usbdp combo phy_regs: start(0x%x)\n", dp->res.phy_regs);
-	if (!dp->res.phy_regs) {
-		dp_err(dp, "failed to get USBDP combo PHY SFR region\n");
-		return -EINVAL;
-	}
-	dp_regs_desc_init(dp->res.phy_regs, "PHY", REGS_PHY, SST1);
-	dp->res.phy_tca_regs = dpphy_tca_addr;
-	dp_info(dp, "usbdp combo phy_tca_regs: start(0x%x)\n", dp->res.phy_tca_regs);
-	if (!dp->res.phy_tca_regs) {
-		dp_err(dp, "failed to get USBDP combo PHY TCA SFR region\n");
-		return -EINVAL;
-	}
-	dp_regs_desc_init(dp->res.phy_tca_regs, "PHY_TCA", REGS_PHY_TCA, SST1);
-#endif
+	dp->res.phy_tca_regs = NULL;
 
 	res = platform_get_resource(pdev, IORESOURCE_IRQ, 0);
 	if (!res) {
@@ -5110,6 +5123,19 @@ static int dp_probe(struct platform_device *pdev)
 	ret = switch_dev_register(&switch_secdp_hpd);
 	if (ret)
 		dp_err(dp, "Failed to register dp hpd switch\n");
+#endif
+#if IS_ENABLED(CONFIG_EXTCON)
+	dp->extcon_displayport = devm_extcon_dev_allocate(dev, dp_extcon_id);
+	if (IS_ERR(dp->extcon_displayport)) {
+		dp_err(dp, "Failed to allocate dp extcon\n");
+		dp->extcon_displayport = NULL;
+	} else {
+		ret = devm_extcon_dev_register(dev, dp->extcon_displayport);
+		if (ret) {
+			dp_err(dp, "Failed to register dp extcon\n");
+			dp->extcon_displayport = NULL;
+		}
+	}
 #endif
 
 
