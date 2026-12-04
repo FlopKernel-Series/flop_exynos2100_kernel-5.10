@@ -566,6 +566,7 @@ static void decon_reg_set_interface_dsi(u32 id)
 }
 
 #if defined(CONFIG_EXYNOS_DISPLAYPORT) || IS_ENABLED(CONFIG_DRM_SAMSUNG_DP)
+extern void dp_reg_lh_p_ch_power(u32 en);
 #ifndef SST1_DECON_ID
 #define SST1_DECON_ID	2
 #endif
@@ -1295,7 +1296,7 @@ static void decon_reg_configure_lcd(u32 id, struct decon_config *config)
 	enum decon_dsi_mode dsi_mode = mode->dsi_mode;
 	enum decon_rgb_order rgb_order = DECON_RGB;
 
-	if ((config->out_type == DECON_OUT_DSI) && !(config->dsc.enabled))
+	if ((config->out_type & DECON_OUT_DSI) && !(config->dsc.enabled))
 		rgb_order = DECON_BGR;
 	else
 		rgb_order = DECON_RGB;
@@ -1329,7 +1330,7 @@ static void decon_reg_configure_lcd(u32 id, struct decon_config *config)
 		decon_reg_config_data_path_size(id,
 			config->image_width, config->image_height, overlap_w, NULL, config);
 
-		if (config->out_type == DECON_OUT_DP)
+		if (config->out_type & DECON_OUT_DP)
 			decon_reg_set_bpc_and_dither(id, config);
 	}
 
@@ -1432,6 +1433,11 @@ static int decon_reg_stop_perframe(u32 id, struct decon_config *config, u32 fps)
 	timeout_value = 1000 / fps * 12 / 10 + 5;
 	ret = decon_reg_wait_run_is_off_timeout(id, timeout_value * MSEC);
 
+#if IS_ENABLED(CONFIG_DRM_SAMSUNG_DP)
+	if (config->out_type & DECON_OUT_DP)
+		dp_reg_lh_p_ch_power(0);
+#endif
+
 	decon_dbg("%s -\n", __func__);
 	return ret;
 }
@@ -1452,6 +1458,11 @@ static int decon_reg_stop_inst(u32 id, struct decon_config *config, u32 fps)
 	/* instant stop */
 	decon_reg_direct_on_off(id, 0);
 	decon_reg_update_req_global(id);
+
+#if IS_ENABLED(CONFIG_DRM_SAMSUNG_DP)
+	if (config->out_type & DECON_OUT_DP)
+		dp_reg_lh_p_ch_power(0);
+#endif
 
 	/* timeout : 1 / fps + 20% margin */
 	timeout_value = 1000 / fps * 12 / 10 + 5;
@@ -1698,7 +1709,7 @@ int decon_reg_init(u32 id, struct decon_config *config)
 
 	decon_reg_set_clkgate_mode(id, 0);
 
-	if (config->out_type == DECON_OUT_DP)
+	if (config->out_type & DECON_OUT_DP)
 		decon_reg_set_ewr_mode(id, 1);
 
 	decon_reg_set_sram_enable(id);
@@ -1726,9 +1737,9 @@ int decon_reg_init(u32 id, struct decon_config *config)
 
 	decon_reg_clear_int_all(id);
 
-	if (config->out_type == DECON_OUT_DSI)
+	if (config->out_type & DECON_OUT_DSI)
 		decon_reg_set_interface_dsi(id);
-	else if (config->out_type == DECON_OUT_DP)
+	else if (config->out_type & DECON_OUT_DP)
 		decon_reg_set_interface_dp(id);
 
 #if defined(CONFIG_EXYNOS_PLL_SLEEP)
@@ -1744,6 +1755,11 @@ int decon_reg_start(u32 id, struct decon_config *config)
 {
 	int ret = 0;
 	struct decon_mode *mode = &config->mode;
+
+#if IS_ENABLED(CONFIG_DRM_SAMSUNG_DP)
+	if (config->out_type & DECON_OUT_DP)
+		dp_reg_lh_p_ch_power(1);
+#endif
 
 	decon_reg_direct_on_off(id, 1);
 #if defined(CONFIG_EXYNOS_DECON_DQE)
@@ -1772,7 +1788,7 @@ int decon_reg_stop(u32 id, struct decon_config *config, bool rst, u32 fps)
 		decon_reg_set_pll_wakeup(id, 1);
 #endif
 
-	if (config->out_type == DECON_OUT_DP)
+	if (config->out_type & DECON_OUT_DP)
 		decon_reg_set_ewr_mode(id, 0);
 
 	/* call perframe stop */
