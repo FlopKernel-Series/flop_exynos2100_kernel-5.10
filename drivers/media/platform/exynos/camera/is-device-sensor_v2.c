@@ -365,20 +365,22 @@ struct is_sensor_cfg *is_sensor_g_mode(struct is_device_sensor *device)
 
 
 #ifdef USE_EX_MODE_OPTION
-	/* find sensor mode first by w/h, fps range and ex_mode_option */
-	if (ex_mode_option > 0) {
-		for (i = 0; i < cfgs; i++) {
-			if ((cfg_table[i].width == width) && (cfg_table[i].height == height)
-				&& (cfg_table[i].ex_mode == ex_mode_option)) {
-				deviation = cfg_table[i].framerate - framerate;
-				if (deviation == 0) {
-					/* You don't need to find another sensor mode */
-					select = &cfg_table[i];
-					break;
-				} else if ((deviation > 0) && approximate_value > abs(deviation)) {
-					/* try to find framerate smaller than previous */
-					approximate_value = abs(deviation);
-					select = &cfg_table[i];
+	if (sec_get_mcd_feat_usuv3_fast()) {
+		/* find sensor mode first by w/h, fps range and ex_mode_option */
+		if (ex_mode_option > 0) {
+			for (i = 0; i < cfgs; i++) {
+				if ((cfg_table[i].width == width) && (cfg_table[i].height == height)
+					&& (cfg_table[i].ex_mode == ex_mode_option)) {
+					deviation = cfg_table[i].framerate - framerate;
+					if (deviation == 0) {
+						/* You don't need to find another sensor mode */
+						select = &cfg_table[i];
+						break;
+					} else if ((deviation > 0) && approximate_value > abs(deviation)) {
+						/* try to find framerate smaller than previous */
+						approximate_value = abs(deviation);
+						select = &cfg_table[i];
+					}
 				}
 			}
 		}
@@ -1423,6 +1425,9 @@ static int is_sensor_notify_by_dma_end(struct is_device_sensor *device, void *ar
 		switch (notification) {
 #ifdef USE_CAMERA_EMBEDDED_HEADER
 		case CSIS_NOTIFY_DMA_END_VC_EMBEDDED:
+			if (!sec_get_mcd_feat_usuv3_fast())
+				break;
+
 			hashkey = frame->fcount % IS_TIMESTAMP_HASH_KEY;
 
 			ret = is_sensor_g_module(device, &module);
@@ -2285,6 +2290,7 @@ int is_sensor_s_input(struct is_device_sensor *device,
 	u32 sensor_index;
 	u32 module_count;
 	u32 sensor_id;
+	const bool usuv3 __maybe_unused = sec_get_mcd_feat_usuv3_fast();
 
 	FIMC_BUG(!device);
 	FIMC_BUG(!device->pdata);
@@ -2432,9 +2438,28 @@ int is_sensor_s_input(struct is_device_sensor *device,
 	}
 
 #if defined(USE_TELE_OIS_AF_COMMON_INTERFACE) || defined(USE_TELE2_OIS_AF_COMMON_INTERFACE)
-	if (!(sensor_peri->mcu && sensor_peri->mcu->mcu_ctrl_actuator))
-#endif
-	{
+	if (usuv3) {
+		if (!(sensor_peri->mcu && sensor_peri->mcu->mcu_ctrl_actuator))
+		{
+			if (sensor_peri->actuator
+				&& module->ext.actuator_con.product_name == device->actuator[device->pdev->id]->id) {
+				u32 i2c_channel = module->ext.actuator_con.peri_setting.i2c.channel;
+				sensor_peri->actuator->sensor_peri = sensor_peri;
+				if (i2c_channel < SENSOR_CONTROL_I2C_MAX) {
+					sensor_peri->actuator->i2c_lock = &core->i2c_lock[i2c_channel];
+					set_bit(IS_SENSOR_ACTUATOR_AVAILABLE, &sensor_peri->peri_state);
+					minfo("%s[%d] enable actuator i2c client. position = %d\n",
+						device, __func__, __LINE__,
+						core->current_position);
+				} else {
+					mwarn("wrong actuator i2c_channel(%d)", device, i2c_channel);
+				}
+			} else {
+				sensor_peri->subdev_actuator = NULL;
+				sensor_peri->actuator = NULL;
+			}
+		}
+	} else {
 		if (sensor_peri->actuator
 			&& module->ext.actuator_con.product_name == device->actuator[device->pdev->id]->id) {
 			u32 i2c_channel = module->ext.actuator_con.peri_setting.i2c.channel;
@@ -2453,6 +2478,25 @@ int is_sensor_s_input(struct is_device_sensor *device,
 			sensor_peri->actuator = NULL;
 		}
 	}
+#else
+	if (sensor_peri->actuator
+		&& module->ext.actuator_con.product_name == device->actuator[device->pdev->id]->id) {
+		u32 i2c_channel = module->ext.actuator_con.peri_setting.i2c.channel;
+		sensor_peri->actuator->sensor_peri = sensor_peri;
+		if (i2c_channel < SENSOR_CONTROL_I2C_MAX) {
+			sensor_peri->actuator->i2c_lock = &core->i2c_lock[i2c_channel];
+			set_bit(IS_SENSOR_ACTUATOR_AVAILABLE, &sensor_peri->peri_state);
+			minfo("%s[%d] enable actuator i2c client. position = %d\n",
+				device, __func__, __LINE__,
+				core->current_position);
+		} else {
+			mwarn("wrong actuator i2c_channel(%d)", device, i2c_channel);
+		}
+	} else {
+		sensor_peri->subdev_actuator = NULL;
+		sensor_peri->actuator = NULL;
+	}
+#endif
 
 	/* set flash data */
 	if (device->flash && module->ext.flash_con.product_name == device->flash->id) {
@@ -2481,11 +2525,13 @@ int is_sensor_s_input(struct is_device_sensor *device,
 			sensor_peri->mcu->ois->sensor_peri = sensor_peri;
 		}
 #if defined(USE_TELE_OIS_AF_COMMON_INTERFACE) || defined(USE_TELE2_OIS_AF_COMMON_INTERFACE)
-		if (device->mcu->actuator) {
-			sensor_peri->actuator = device->mcu->actuator;
-			sensor_peri->subdev_actuator = device->mcu->actuator->subdev;
-			sensor_peri->actuator->sensor_peri = sensor_peri;
-			set_bit(IS_SENSOR_ACTUATOR_AVAILABLE, &sensor_peri->peri_state);
+		if (usuv3) {
+			if (device->mcu->actuator) {
+				sensor_peri->actuator = device->mcu->actuator;
+				sensor_peri->subdev_actuator = device->mcu->actuator->subdev;
+				sensor_peri->actuator->sensor_peri = sensor_peri;
+				set_bit(IS_SENSOR_ACTUATOR_AVAILABLE, &sensor_peri->peri_state);
+			}
 		}
 #endif
 #ifndef CONFIG_CAMERA_USE_INTERNAL_MCU

@@ -68,9 +68,9 @@ static bool ois_tamode_status;
 static u16 ois_center_x;
 static u16 ois_center_y;
 static struct is_common_mcu_info common_mcu_infos;
-#ifndef OIS_DUAL_CAL_DEFAULT_VALUE_TELE
+// #ifndef OIS_DUAL_CAL_DEFAULT_VALUE_TELE
 static struct mcu_efs_info efs_info;
-#endif
+// #endif
 extern struct is_sysfs_actuator sysfs_actuator;
 bool mcu_support_oldhw = false;
 
@@ -541,19 +541,19 @@ int ois_mcu_init(struct v4l2_subdev *subdev)
 	u8 gyro_y = 0, gyro_y2 = 0;
 	int tele_cmd_xcoef = 0;
 	int tele_cmd_ycoef = 0;
-#ifndef OIS_DUAL_CAL_DEFAULT_VALUE_TELE
+// #ifndef OIS_DUAL_CAL_DEFAULT_VALUE_TELE
 	struct is_vender_specific *specific;
 	u8 tele_xcoef[2];
 	u8 tele_ycoef[2];
 	long efs_size = 0;
-#ifndef OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE
+// #ifndef OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE
 	int rom_id = 0;
 	char *cal_buf;
 	struct is_rom_info *finfo = NULL;
 	u8 eeprom_xcoef[2];
 	u8 eeprom_ycoef[2];
-#endif
-#endif
+// #endif
+// #endif
 	struct is_mcu *is_mcu = NULL;
 	struct ois_mcu_dev *mcu = NULL;
 	struct is_ois *ois = NULL;
@@ -561,6 +561,11 @@ int ois_mcu_init(struct v4l2_subdev *subdev)
 	struct is_device_sensor_peri *sensor_peri = NULL;
 	struct is_ois_info *ois_pinfo = NULL;
 	struct is_core *core = NULL;
+	const bool rsu __maybe_unused = sec_get_mcd_feat(MCD_FEAT_TYPE_RSU);
+	const bool usuv1 __maybe_unused = sec_get_mcd_feat(MCD_FEAT_TYPE_USUV1);
+	const bool usuv2 __maybe_unused = sec_get_mcd_feat(MCD_FEAT_TYPE_USUV2);
+	const bool usuv3 __maybe_unused = sec_get_mcd_feat_usuv3_fast();
+	const bool tele_default_coef __maybe_unused = rsu || usuv1 || usuv2;
 
 	WARN_ON(!subdev);
 
@@ -711,52 +716,141 @@ int ois_mcu_init(struct v4l2_subdev *subdev)
 			/* write tele xgg ygg xcoef ycoef */
 			if (ois_pinfo->tele_tilt_romdata.cal_mark[0] == 0xBB) {
 #ifdef OIS_DUAL_CAL_USE_REAR3_DATA
-				tele_cmd_xcoef = R_OIS_CMD_XCOEF_M3_1;
-				tele_cmd_ycoef = R_OIS_CMD_YCOEF_M3_1;
+				if (usuv3) {
+					tele_cmd_xcoef = R_OIS_CMD_XCOEF_M3_1;
+					tele_cmd_ycoef = R_OIS_CMD_YCOEF_M3_1;
+				} else {
+					tele_cmd_xcoef = R_OIS_CMD_XCOEF_M2_1;
+					tele_cmd_ycoef = R_OIS_CMD_YCOEF_M2_1;
+				}
 #else
 				tele_cmd_xcoef = R_OIS_CMD_XCOEF_M2_1;
 				tele_cmd_ycoef = R_OIS_CMD_YCOEF_M2_1;
 #endif
 
-#ifndef OIS_DUAL_CAL_DEFAULT_VALUE_TELE
-				specific = core->vender.private_data;
-				efs_size = specific->tilt_cal_tele2_efs_size;
-				if (efs_size) {
-					efs_info.ois_hall_shift_x = *((s16 *)&specific->tilt_cal_tele2_efs_data[MCU_HALL_SHIFT_ADDR_X_M2]);
-					efs_info.ois_hall_shift_y = *((s16 *)&specific->tilt_cal_tele2_efs_data[MCU_HALL_SHIFT_ADDR_Y_M2]);
-					set_bit(IS_EFS_STATE_READ, &efs_info.efs_state);
-				} else {
-					clear_bit(IS_EFS_STATE_READ, &efs_info.efs_state);
+// #ifndef OIS_DUAL_CAL_DEFAULT_VALUE_TELE
+				if (!tele_default_coef) {
+					specific = core->vender.private_data;
+					efs_size = specific->tilt_cal_tele2_efs_size;
+					if (efs_size) {
+						efs_info.ois_hall_shift_x = *((s16 *)&specific->tilt_cal_tele2_efs_data[MCU_HALL_SHIFT_ADDR_X_M2]);
+						efs_info.ois_hall_shift_y = *((s16 *)&specific->tilt_cal_tele2_efs_data[MCU_HALL_SHIFT_ADDR_Y_M2]);
+						set_bit(IS_EFS_STATE_READ, &efs_info.efs_state);
+					} else {
+						clear_bit(IS_EFS_STATE_READ, &efs_info.efs_state);
+					}
 				}
-#endif
+// #endif
 				for (i = 0; i < 4; i++) {
 					is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR2_XGG1 + i, ois_pinfo->tele_romdata.xgg[i]);
 #ifdef CAMERA_3RD_OIS
-					is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_XGG1 + i, ois_pinfo->tele2_romdata.xgg[i]);
+					if (usuv3)
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_XGG1 + i, ois_pinfo->tele2_romdata.xgg[i]);
 #endif
 				}
 				for (i = 0; i < 4; i++) {
 					is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR2_YGG1 + i, ois_pinfo->tele_romdata.ygg[i]);
 #ifdef CAMERA_3RD_OIS
-					is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_YGG1 + i, ois_pinfo->tele2_romdata.ygg[i]);
+					if (usuv3)
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_YGG1 + i, ois_pinfo->tele2_romdata.ygg[i]);
 #endif
 				}
 #ifdef OIS_DUAL_CAL_DEFAULT_VALUE_TELE
-				is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef, OIS_DUAL_CAL_DEFAULT_VALUE_TELE);
-				is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef + 1, OIS_DUAL_CAL_DEFAULT_VALUE_TELE);
-				is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef, OIS_DUAL_CAL_DEFAULT_VALUE_TELE);
-				is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef + 1, OIS_DUAL_CAL_DEFAULT_VALUE_TELE);
+				if (tele_default_coef) {
+					is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef, OIS_DUAL_CAL_DEFAULT_VALUE_TELE);
+					is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef + 1, OIS_DUAL_CAL_DEFAULT_VALUE_TELE);
+					is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef, OIS_DUAL_CAL_DEFAULT_VALUE_TELE);
+					is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef + 1, OIS_DUAL_CAL_DEFAULT_VALUE_TELE);
 
-				info_mcu("%s tele use default coef value", __func__);
+					info_mcu("%s tele use default coef value", __func__);
+				} else {
+					if (!test_bit(IS_EFS_STATE_READ, &efs_info.efs_state)) {
+#ifdef OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE
+						if (usuv3) {
+							is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef, OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE);
+							is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef + 1, OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE);
+							is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef, OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE);
+							is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef + 1, OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE);
+
+							info_mcu("%s tele use default eeprom coef value", __func__);
+						} else {
+							rom_id = is_vendor_get_rom_id_from_position(SENSOR_POSITION_REAR2);
+							is_sec_get_cal_buf(&cal_buf, rom_id);
+							is_sec_get_sysfs_finfo(&finfo, rom_id);
+
+							eeprom_xcoef[0] = *((u8 *)&cal_buf[finfo->rom_dualcal_slave1_oisshift_x_addr]);
+							eeprom_xcoef[1] = *((u8 *)&cal_buf[finfo->rom_dualcal_slave1_oisshift_x_addr + 1]);
+							eeprom_ycoef[0] = *((u8 *)&cal_buf[finfo->rom_dualcal_slave1_oisshift_y_addr]);
+							eeprom_ycoef[1] = *((u8 *)&cal_buf[finfo->rom_dualcal_slave1_oisshift_y_addr + 1]);
+
+							is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef, eeprom_xcoef[0]);
+							is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef + 1, eeprom_xcoef[1]);
+							is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef, eeprom_ycoef[0]);
+							is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef + 1, eeprom_ycoef[1]);
+
+							info_mcu("%s tele eeprom xcoef = %d/%d, ycoef = %d/%d", __func__, eeprom_xcoef[0], eeprom_xcoef[1],
+								eeprom_ycoef[0], eeprom_ycoef[1]);
+						}
+#else
+						rom_id = is_vendor_get_rom_id_from_position(SENSOR_POSITION_REAR2);
+						is_sec_get_cal_buf(&cal_buf, rom_id);
+						is_sec_get_sysfs_finfo(&finfo, rom_id);
+
+						eeprom_xcoef[0] = *((u8 *)&cal_buf[finfo->rom_dualcal_slave1_oisshift_x_addr]);
+						eeprom_xcoef[1] = *((u8 *)&cal_buf[finfo->rom_dualcal_slave1_oisshift_x_addr + 1]);
+						eeprom_ycoef[0] = *((u8 *)&cal_buf[finfo->rom_dualcal_slave1_oisshift_y_addr]);
+						eeprom_ycoef[1] = *((u8 *)&cal_buf[finfo->rom_dualcal_slave1_oisshift_y_addr + 1]);
+
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef, eeprom_xcoef[0]);
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef + 1, eeprom_xcoef[1]);
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef, eeprom_ycoef[0]);
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef + 1, eeprom_ycoef[1]);
+
+						info_mcu("%s tele eeprom xcoef = %d/%d, ycoef = %d/%d", __func__, eeprom_xcoef[0], eeprom_xcoef[1],
+							eeprom_ycoef[0], eeprom_ycoef[1]);
+#endif
+					} else {
+						tele_xcoef[0] = efs_info.ois_hall_shift_x & 0xFF;
+						tele_xcoef[1] = (efs_info.ois_hall_shift_x >> 8) & 0xFF;
+						tele_ycoef[0] = efs_info.ois_hall_shift_y & 0xFF;
+						tele_ycoef[1] = (efs_info.ois_hall_shift_y >> 8) & 0xFF;
+
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef, tele_xcoef[0]);
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef + 1, tele_xcoef[1]);
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef, tele_ycoef[0]);
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef + 1, tele_ycoef[1]);
+
+						info_mcu("%s tele efs xcoef = %d, ycoef = %d", __func__, efs_info.ois_hall_shift_x, efs_info.ois_hall_shift_y);
+					}
+				}
 #else
 				if (!test_bit(IS_EFS_STATE_READ, &efs_info.efs_state)) {
 #ifdef OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE
-					is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef, OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE);
-					is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef + 1, OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE);
-					is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef, OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE);
-					is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef + 1, OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE);
+					if (usuv3) {
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef, OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE);
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef + 1, OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE);
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef, OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE);
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef + 1, OIS_DUAL_CAL_DEFAULT_EEPROM_VALUE_TELE);
 
-					info_mcu("%s tele use default eeprom coef value", __func__);
+						info_mcu("%s tele use default eeprom coef value", __func__);
+					} else {
+						rom_id = is_vendor_get_rom_id_from_position(SENSOR_POSITION_REAR2);
+						is_sec_get_cal_buf(&cal_buf, rom_id);
+						is_sec_get_sysfs_finfo(&finfo, rom_id);
+
+						eeprom_xcoef[0] = *((u8 *)&cal_buf[finfo->rom_dualcal_slave1_oisshift_x_addr]);
+						eeprom_xcoef[1] = *((u8 *)&cal_buf[finfo->rom_dualcal_slave1_oisshift_x_addr + 1]);
+						eeprom_ycoef[0] = *((u8 *)&cal_buf[finfo->rom_dualcal_slave1_oisshift_y_addr]);
+						eeprom_ycoef[1] = *((u8 *)&cal_buf[finfo->rom_dualcal_slave1_oisshift_y_addr + 1]);
+
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef, eeprom_xcoef[0]);
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_xcoef + 1, eeprom_xcoef[1]);
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef, eeprom_ycoef[0]);
+						is_mcu_set_reg(mcu->regs[OM_REG_CORE], tele_cmd_ycoef + 1, eeprom_ycoef[1]);
+
+						info_mcu("%s tele eeprom xcoef = %d/%d, ycoef = %d/%d", __func__, eeprom_xcoef[0], eeprom_xcoef[1],
+							eeprom_ycoef[0], eeprom_ycoef[1]);
+					}
 #else
 					rom_id = is_vendor_get_rom_id_from_position(SENSOR_POSITION_REAR2);
 					is_sec_get_cal_buf(&cal_buf, rom_id);
@@ -802,11 +896,16 @@ int ois_mcu_init(struct v4l2_subdev *subdev)
 			tx_pole = common_mcu_infos.ois_gyro_direction[3];
 			ty_pole = common_mcu_infos.ois_gyro_direction[4];
 #ifdef CAMERA_3RD_OIS
-			t2x_pole = common_mcu_infos.ois_gyro_direction[5];
-			t2y_pole = common_mcu_infos.ois_gyro_direction[6];
+				if (usuv3) {
+					t2x_pole = common_mcu_infos.ois_gyro_direction[5];
+					t2y_pole = common_mcu_infos.ois_gyro_direction[6];
 
-			info_mcu("%s gyro direction list  %d,%d,%d,%d,%d,%d,%d\n", __func__, wx_pole, wy_pole, gyro_orientation,
-				tx_pole, ty_pole, t2x_pole, t2y_pole);
+					info_mcu("%s gyro direction list  %d,%d,%d,%d,%d,%d,%d\n", __func__, wx_pole, wy_pole, gyro_orientation,
+						tx_pole, ty_pole, t2x_pole, t2y_pole);
+				} else {
+					info_mcu("%s gyro direction list  %d,%d,%d,%d,%d\n", __func__, wx_pole, wy_pole, gyro_orientation,
+					tx_pole, ty_pole);
+				}
 #else
 			info_mcu("%s gyro direction list  %d,%d,%d,%d,%d\n", __func__, wx_pole, wy_pole, gyro_orientation,
 				tx_pole, ty_pole);
@@ -819,15 +918,23 @@ int ois_mcu_init(struct v4l2_subdev *subdev)
 			is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_GYRO_POLA_X_M2, tx_pole);
 			is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_GYRO_POLA_Y_M2, ty_pole);
 #ifdef CAMERA_3RD_OIS
-			is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_GYRO_POLA_X_M3, t2x_pole);
-			is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_GYRO_POLA_Y_M3, t2y_pole);
+			if (usuv3) {
+				is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_GYRO_POLA_X_M3, t2x_pole);
+				is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_GYRO_POLA_Y_M3, t2y_pole);
+			}
 #endif
 			info_mcu("%s gyro init data applied.\n", __func__);
 
 #ifdef CAMERA_3RD_OIS
-			if (!error_reg[1] || !mcu->recover_tele2)
-#endif
+			if (usuv3) {
+				if (!error_reg[1] || !mcu->recover_tele2)
+					ois_hw_check = true;
+			} else {
 				ois_hw_check = true;
+			}
+#else
+				ois_hw_check = true;
+#endif
 			mcu->is_mcu_active = false;
 
 			if (module->position == SENSOR_POSITION_REAR)
@@ -854,6 +961,7 @@ int ois_mcu_init_factory(struct v4l2_subdev *subdev)
 	struct ois_mcu_dev *mcu = NULL;
 	struct is_ois *ois = NULL;
 	struct is_ois_info *ois_pinfo = NULL;
+	const bool usuv3 __maybe_unused = sec_get_mcd_feat_usuv3_fast();
 
 	WARN_ON(!subdev);
 
@@ -901,7 +1009,10 @@ int ois_mcu_init_factory(struct v4l2_subdev *subdev)
 	}
 
 #ifdef CAMERA_3RD_OIS
-	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x07); /* OIS SEL (wide : 1 , tele : 2, tele2 : 4, triple : 7 ). */
+	if (usuv3)
+		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x07); /* OIS SEL (wide : 1 , tele : 2, tele2 : 4, triple : 7 ). */
+	else
+		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x03); /* OIS SEL (wide : 1 , tele : 2, both : 3 ). */
 #else
 	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x03); /* OIS SEL (wide : 1 , tele : 2, both : 3 ). */
 #endif
@@ -1034,6 +1145,7 @@ int ois_mcu_set_ggfadeupdown(struct v4l2_subdev *subdev, int up, int down)
 	u8 status = 0;
 	int retries = 100;
 	u8 data[2];
+	const bool usuv3 __maybe_unused = sec_get_mcd_feat_usuv3_fast();
 	//u8 write_data[4] = {0,};
 #ifdef USE_OIS_SLEEP_MODE
 	u8 read_sensorStart = 0;
@@ -1068,7 +1180,8 @@ int ois_mcu_set_ggfadeupdown(struct v4l2_subdev *subdev, int up, int down)
 #endif
 #ifdef CAMERA_3RD_OIS
 	/* Tele2 af position value */
-	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_AF, MCU_AF_INIT_POSITION);
+	if (usuv3)
+		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_AF, MCU_AF_INIT_POSITION);
 #endif
 
 	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_CACTRL_WRITE, 0x01);
@@ -1220,6 +1333,7 @@ int ois_mcu_shift_compensation(struct v4l2_subdev *subdev, int position, int res
 	struct is_module_enum *module = NULL;
 	struct is_device_sensor_peri *sensor_peri = NULL;
 	int position_changed;
+	const bool usuv3 __maybe_unused = sec_get_mcd_feat_usuv3_fast();
 
 	WARN_ON(!subdev);
 
@@ -1268,9 +1382,11 @@ int ois_mcu_shift_compensation(struct v4l2_subdev *subdev, int position, int res
 	}
 #elif !defined(USE_TELE2_OIS_AF_COMMON_INTERFACE) && defined(CAMERA_3RD_OIS)
 	else if (module->position == SENSOR_POSITION_REAR4 && ois->af_pos_tele2 != position_changed) {
-		/* Tele af position value */
-		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_AF, (u8)position_changed);
-		ois->af_pos_tele2 = position_changed;
+		if (usuv3) {
+			/* Tele af position value */
+			is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_AF, (u8)position_changed);
+			ois->af_pos_tele2 = position_changed;
+		}
 	}
 #endif
 
@@ -1350,6 +1466,7 @@ int ois_mcu_af_valid_check(void)
 int ois_mcu_af_write_position(struct ois_mcu_dev *mcu, u32 val)
 {
 	u8 val_high = 0, val_low = 0;
+	const bool usuv3 __maybe_unused = sec_get_mcd_feat_usuv3_fast();
 
 	dbg_mcu(1, "%s : E\n", __func__);
 
@@ -1359,9 +1476,12 @@ int ois_mcu_af_write_position(struct ois_mcu_dev *mcu, u32 val)
 #if defined(USE_TELE_OIS_AF_COMMON_INTERFACE)
 	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_POS1_REAR2_AF, val_high);
 	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_POS2_REAR2_AF, val_low);
-#elif defined(USE_TELE2_OIS_AF_COMMON_INTERFACE)
-	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_POS1_REAR3_AF, val_high);
-	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_POS2_REAR3_AF, val_low);
+#endif
+#if defined(USE_TELE2_OIS_AF_COMMON_INTERFACE)
+	if (usuv3) {
+		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_POS1_REAR3_AF, val_high);
+		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_POS2_REAR3_AF, val_low);
+	}
 #endif
 	usleep_range(2000, 2100);
 
@@ -1538,6 +1658,7 @@ p_err:
 int ois_mcu_af_move_lens(struct is_core *core)
 {
 	struct ois_mcu_dev *mcu = NULL;
+	const bool usuv3 __maybe_unused = sec_get_mcd_feat_usuv3_fast();
 
 	mcu = core->mcu;
 
@@ -1547,9 +1668,12 @@ int ois_mcu_af_move_lens(struct is_core *core)
 #if defined(USE_TELE_OIS_AF_COMMON_INTERFACE)
 	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_POS1_REAR2_AF, 0x80);
 	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_POS2_REAR2_AF, 0x00);
-#elif defined(USE_TELE2_OIS_AF_COMMON_INTERFACE)
-	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_POS1_REAR3_AF, 0x80);
-	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_POS2_REAR3_AF, 0x00);
+#endif
+#if defined(USE_TELE2_OIS_AF_COMMON_INTERFACE)
+	if (usuv3) {
+		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_POS1_REAR3_AF, 0x80);
+		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_POS2_REAR3_AF, 0x00);
+	}
 #endif
 
 	info_mcu("%s : X\n", __func__);
@@ -1572,18 +1696,23 @@ bool ois_mcu_sine_wavecheck_all(struct is_core *core,
 	u8 u8_sinx_count[2] = {0, }, u8_siny_count[2] = {0, };
 	u8 u8_sinx[2] = {0, }, u8_siny[2] = {0, };
 	struct ois_mcu_dev *mcu = NULL;
+	const bool usuv3 __maybe_unused = sec_get_mcd_feat_usuv3_fast();
 
 	mcu = core->mcu;
 
 #ifdef CAMERA_3RD_OIS
-	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x07); /* OIS SEL (wide : 1 , tele : 2, tele2 : 4, w/t : 3, all : 7 ). */
+	if (usuv3)
+		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x07); /* OIS SEL (wide : 1 , tele : 2, tele2 : 4, w/t : 3, all : 7 ). */
+	else
+		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x03); /* OIS SEL (wide : 1 , tele : 2, tele2 : 4, w/t : 3, all : 7 ). */
 #else
 	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x03); /* OIS SEL (wide : 1 , tele : 2, tele2 : 4, w/t : 3, all : 7 ). */
 #endif
 	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_THRESH_ERR_LEV, (u8)threshold); /* error threshold level. */
 	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_THRESH_ERR_LEV_M2, (u8)threshold); /* error threshold level. */
 #ifdef CAMERA_3RD_OIS
-	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_THRESH_ERR_LEV_M3, (u8)threshold); /* error threshold level. */
+	if (usuv3)
+		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_THRESH_ERR_LEV_M3, (u8)threshold); /* error threshold level. */
 #endif
 	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_ERR_VAL_CNT, 0x00); /* count value for error judgement level. */
 	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_FREQ_LEV, 0x05); /* frequency level for measurement. */
@@ -1658,33 +1787,35 @@ bool ois_mcu_sine_wavecheck_all(struct is_core *core,
 	}
 
 #ifdef CAMERA_3RD_OIS
-	u8_sinx_count[0] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINX_COUNT1);
-	u8_sinx_count[1] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINX_COUNT2);
-	sinx_count_3rd = (u8_sinx_count[1] << 8) | u8_sinx_count[0];
-	if (sinx_count_3rd > 0x7FFF) {
-		sinx_count_3rd = -((sinx_count_3rd ^ 0xFFFF) + 1);
-	}
-	u8_siny_count[0] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINY_COUNT1);
-	u8_siny_count[1] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINY_COUNT2);
-	siny_count_3rd = (u8_siny_count[1] << 8) | u8_siny_count[0];
-	if (siny_count_3rd > 0x7FFF) {
-		siny_count_3rd = -((siny_count_3rd ^ 0xFFFF) + 1);
-	}
-	u8_sinx[0] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINX_DIFF1);
-	u8_sinx[1] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINX_DIFF2);
-	*sinx_3rd = (u8_sinx[1] << 8) | u8_sinx[0];
-	if (*sinx_3rd > 0x7FFF) {
-		*sinx_3rd = -((*sinx_3rd ^ 0xFFFF) + 1);
-	}
-	u8_siny[0] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINY_DIFF1);
-	u8_siny[1] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINY_DIFF2);
-	*siny_3rd = (u8_siny[1] << 8) | u8_siny[0];
-	if (*siny_3rd > 0x7FFF) {
-		*siny_3rd = -((*siny_3rd ^ 0xFFFF) + 1);
-	}
+	if (usuv3) {
+		u8_sinx_count[0] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINX_COUNT1);
+		u8_sinx_count[1] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINX_COUNT2);
+		sinx_count_3rd = (u8_sinx_count[1] << 8) | u8_sinx_count[0];
+		if (sinx_count_3rd > 0x7FFF) {
+			sinx_count_3rd = -((sinx_count_3rd ^ 0xFFFF) + 1);
+		}
+		u8_siny_count[0] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINY_COUNT1);
+		u8_siny_count[1] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINY_COUNT2);
+		siny_count_3rd = (u8_siny_count[1] << 8) | u8_siny_count[0];
+		if (siny_count_3rd > 0x7FFF) {
+			siny_count_3rd = -((siny_count_3rd ^ 0xFFFF) + 1);
+		}
+		u8_sinx[0] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINX_DIFF1);
+		u8_sinx[1] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINX_DIFF2);
+		*sinx_3rd = (u8_sinx[1] << 8) | u8_sinx[0];
+		if (*sinx_3rd > 0x7FFF) {
+			*sinx_3rd = -((*sinx_3rd ^ 0xFFFF) + 1);
+		}
+		u8_siny[0] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINY_DIFF1);
+		u8_siny[1] = (u8)is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_REAR3_SINY_DIFF2);
+		*siny_3rd = (u8_siny[1] << 8) | u8_siny[0];
+		if (*siny_3rd > 0x7FFF) {
+			*siny_3rd = -((*siny_3rd ^ 0xFFFF) + 1);
+		}
 
-	info_mcu("%s threshold = %d, sinx_3rd = %d, siny_3rd = %d, sinx_count_3rd = %d, syny_count_3rd = %d\n",
-		__func__, threshold, *sinx_3rd, *siny_3rd, sinx_count_3rd, siny_count_3rd);
+		info_mcu("%s threshold = %d, sinx_3rd = %d, siny_3rd = %d, sinx_count_3rd = %d, syny_count_3rd = %d\n",
+			__func__, threshold, *sinx_3rd, *siny_3rd, sinx_count_3rd, siny_count_3rd);
+	}
 #endif
 
 	info_mcu("%s threshold = %d, sinx = %d, siny = %d, sinx_count = %d, syny_count = %d\n",
@@ -1707,6 +1838,7 @@ bool ois_mcu_auto_test_all(struct is_core *core,
 {
 	int result = 0;
 	bool value = false;
+	const bool usuv3 __maybe_unused = sec_get_mcd_feat_usuv3_fast();
 
 #ifdef CONFIG_AF_HOST_CONTROL
 #ifdef CAMERA_2ND_OIS
@@ -1718,12 +1850,14 @@ bool ois_mcu_auto_test_all(struct is_core *core,
 	msleep(100);
 #endif
 #ifdef CAMERA_3RD_OIS
+	if (usuv3) {
 #ifdef USE_TELE2_OIS_AF_COMMON_INTERFACE
-	ois_mcu_af_move_lens(core);
+		ois_mcu_af_move_lens(core);
 #else
-	is_af_move_lens(core, SENSOR_POSITION_REAR4);
+		is_af_move_lens(core, SENSOR_POSITION_REAR4);
 #endif
-	msleep(100);
+		msleep(100);
+	}
 #endif
 	is_af_move_lens(core, SENSOR_POSITION_REAR);
 	msleep(100);
@@ -1749,12 +1883,14 @@ bool ois_mcu_auto_test_all(struct is_core *core,
 	}
 
 #ifdef CAMERA_3RD_OIS
-	if (*sin_x_3rd == -1 && *sin_y_3rd == -1) {
-		err("OIS 3 device is not prepared.");
-		*x_result_3rd = false;
-		*y_result_3rd = false;
+	if (usuv3) {
+		if (*sin_x_3rd == -1 && *sin_y_3rd == -1) {
+			err("OIS 3 device is not prepared.");
+			*x_result_3rd = false;
+			*y_result_3rd = false;
 
-		return false;
+			return false;
+		}
 	}
 #endif
 
@@ -1923,6 +2059,7 @@ bool ois_mcu_auto_test_rear2(struct is_core *core,
 {
 	int result = 0;
 	bool value = false;
+	const bool usuv3 __maybe_unused = sec_get_mcd_feat_usuv3_fast();
 
 #ifdef CONFIG_AF_HOST_CONTROL
 #ifdef CAMERA_2ND_OIS
@@ -1934,12 +2071,14 @@ bool ois_mcu_auto_test_rear2(struct is_core *core,
 	msleep(100);
 #endif
 #ifdef CAMERA_3RD_OIS
+	if (usuv3) {
 #ifdef USE_TELE2_OIS_AF_COMMON_INTERFACE
-	ois_mcu_af_move_lens(core);
+		ois_mcu_af_move_lens(core);
 #else
-	is_af_move_lens(core, SENSOR_POSITION_REAR4);
+		is_af_move_lens(core, SENSOR_POSITION_REAR4);
 #endif
-	msleep(100);
+		msleep(100);
+	}
 #endif
 	is_af_move_lens(core, SENSOR_POSITION_REAR);
 	msleep(100);
@@ -2022,6 +2161,7 @@ int ois_mcu_set_power_mode(struct v4l2_subdev *subdev)
 #ifdef CAMERA_3RD_OIS
 	bool camera_running4;
 #endif
+	const bool usuv3 __maybe_unused = sec_get_mcd_feat_usuv3_fast();
 
 	mcu = (struct ois_mcu_dev*)v4l2_get_subdevdata(subdev);
 	if(!mcu) {
@@ -2068,27 +2208,41 @@ int ois_mcu_set_power_mode(struct v4l2_subdev *subdev)
 	camera_running2 = is_vendor_check_camera_running(SENSOR_POSITION_REAR2);
 
 #ifdef CAMERA_3RD_OIS
-	camera_running4 = is_vendor_check_camera_running(SENSOR_POSITION_REAR4);
-	mcu->recover_tele2 = false;
+	if (usuv3) {
+		camera_running4 = is_vendor_check_camera_running(SENSOR_POSITION_REAR4);
+		mcu->recover_tele2 = false;
 
-	/* OIS SEL (wide : 1 , tele : 2, tele2 : 4, triple : 7 ). */
-	if (camera_running && !camera_running2 && !camera_running4) { //TEMP_OLYMPUS ==> need to be changed based on camera scenario
-		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x01);
-		ois->ois_power_mode = OIS_POWER_MODE_SINGLE_WIDE;
-	} else if (!camera_running && camera_running2 && !camera_running4) {
-		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x02);
-		ois->ois_power_mode = OIS_POWER_MODE_SINGLE_TELE;
-	} else if (camera_running && camera_running2 && !camera_running4) {
-		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x03);
-		ois->ois_power_mode = OIS_POWER_MODE_DUAL;
-	} else if (!camera_running && !camera_running2 && camera_running4) {
-		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x04);
-		ois->ois_power_mode = OIS_POWER_MODE_SINGLE_TELE2;
-		mcu->recover_tele2 = true;
+		/* OIS SEL (wide : 1 , tele : 2, tele2 : 4, triple : 7 ). */
+		if (camera_running && !camera_running2 && !camera_running4) { //TEMP_OLYMPUS ==> need to be changed based on camera scenario
+			is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x01);
+			ois->ois_power_mode = OIS_POWER_MODE_SINGLE_WIDE;
+		} else if (!camera_running && camera_running2 && !camera_running4) {
+			is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x02);
+			ois->ois_power_mode = OIS_POWER_MODE_SINGLE_TELE;
+		} else if (camera_running && camera_running2 && !camera_running4) {
+			is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x03);
+			ois->ois_power_mode = OIS_POWER_MODE_DUAL;
+		} else if (!camera_running && !camera_running2 && camera_running4) {
+			is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x04);
+			ois->ois_power_mode = OIS_POWER_MODE_SINGLE_TELE2;
+			mcu->recover_tele2 = true;
+		} else {
+			is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x07);
+			ois->ois_power_mode = OIS_POWER_MODE_TRIPLE;
+			mcu->recover_tele2 = true;
+		}
 	} else {
-		is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x07);
-		ois->ois_power_mode = OIS_POWER_MODE_TRIPLE;
-		mcu->recover_tele2 = true;
+		/* OIS SEL (wide : 1 , tele : 2, both : 3 ). */
+		if (camera_running && !camera_running2) {
+			is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x01);
+			ois->ois_power_mode = OIS_POWER_MODE_SINGLE_WIDE;
+		} else if (!camera_running && camera_running2) {
+			is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x02);
+			ois->ois_power_mode = OIS_POWER_MODE_SINGLE_TELE;
+		} else {
+			is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_OIS_SEL, 0x03);
+			ois->ois_power_mode = OIS_POWER_MODE_DUAL;
+		}
 	}
 #else
 	/* OIS SEL (wide : 1 , tele : 2, both : 3 ). */
@@ -2169,6 +2323,7 @@ void ois_mcu_get_hall_position(struct is_core *core, u16 *targetPos, u16 *hallPo
 	struct ois_mcu_dev *mcu = NULL;
 	u8 pos_temp[2] = {0, };
 	u16 pos = 0;
+	const bool usuv3 __maybe_unused = sec_get_mcd_feat_usuv3_fast();
 
 	mcu = core->mcu;
 
@@ -2227,27 +2382,29 @@ void ois_mcu_get_hall_position(struct is_core *core, u16 *targetPos, u16 *hallPo
 	info_mcu("%s : tele pos = 0x%04x, 0x%04x, 0x%04x, 0x%04x\n", __func__, targetPos[2], targetPos[3], hallPos[2], hallPos[3]);
 
 #ifdef CAMERA_3RD_OIS
-	pos_temp[0] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_TARGET_POS_REAR3_X);
-	pos_temp[1] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_TARGET_POS_REAR3_X2);
-	pos = (pos_temp[1] << 8) | pos_temp[0];
-	targetPos[4] = pos;
+	if (usuv3) {
+		pos_temp[0] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_TARGET_POS_REAR3_X);
+		pos_temp[1] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_TARGET_POS_REAR3_X2);
+		pos = (pos_temp[1] << 8) | pos_temp[0];
+		targetPos[4] = pos;
 
-	pos_temp[0] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_TARGET_POS_REAR3_Y);
-	pos_temp[1] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_TARGET_POS_REAR3_Y2);
-	pos = (pos_temp[1] << 8) | pos_temp[0];
-	targetPos[5] = pos;
+		pos_temp[0] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_TARGET_POS_REAR3_Y);
+		pos_temp[1] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_TARGET_POS_REAR3_Y2);
+		pos = (pos_temp[1] << 8) | pos_temp[0];
+		targetPos[5] = pos;
 
-	pos_temp[0] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_HALL_POS_REAR3_X);
-	pos_temp[1] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_HALL_POS_REAR3_X2);
-	pos = (pos_temp[1] << 8) | pos_temp[0];
-	hallPos[4] = pos;
+		pos_temp[0] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_HALL_POS_REAR3_X);
+		pos_temp[1] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_HALL_POS_REAR3_X2);
+		pos = (pos_temp[1] << 8) | pos_temp[0];
+		hallPos[4] = pos;
 
-	pos_temp[0] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_HALL_POS_REAR3_Y);
-	pos_temp[1] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_HALL_POS_REAR3_Y2);
-	pos = (pos_temp[1] << 8) | pos_temp[0];
-	hallPos[5] = pos;
+		pos_temp[0] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_HALL_POS_REAR3_Y);
+		pos_temp[1] = is_mcu_get_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_HALL_POS_REAR3_Y2);
+		pos = (pos_temp[1] << 8) | pos_temp[0];
+		hallPos[5] = pos;
 
-	info_mcu("%s : tele2 pos = 0x%04x, 0x%04x, 0x%04x, 0x%04x\n", __func__, targetPos[4], targetPos[5], hallPos[4], hallPos[5]);
+		info_mcu("%s : tele2 pos = 0x%04x, 0x%04x, 0x%04x, 0x%04x\n", __func__, targetPos[4], targetPos[5], hallPos[4], hallPos[5]);
+	}
 #endif
 
 	/* disable position data read */
@@ -3514,6 +3671,7 @@ static int ois_mcu_probe(struct platform_device *pdev)
 	bool support_photo_fastae = false;
 	bool skip_video_fastae = false;
 	bool off_during_uwonly_mode = false;
+	const bool usuv3 __maybe_unused = sec_get_mcd_feat_usuv3_fast();
 
 	core = (struct is_core *)dev_get_drvdata(is_dev);
 
@@ -3730,25 +3888,27 @@ static int ois_mcu_probe(struct platform_device *pdev)
 		ois[i].ois_ops = &ois_ops_mcu;
 
 #if defined(USE_TELE_OIS_AF_COMMON_INTERFACE) || defined(USE_TELE2_OIS_AF_COMMON_INTERFACE)
-		if (mcu_actuator_list[i] == 1) {
-			actuator->id = ACTUATOR_NAME_AK737X;
-			actuator->subdev = subdev_actuator;
-			actuator->device = sensor_id[i];
-			actuator->position = 0;
-			actuator->need_softlanding = 0;
-			actuator->max_position = MCU_ACT_POS_MAX_SIZE;
-			actuator->pos_size_bit = MCU_ACT_POS_SIZE_BIT;
-			actuator->pos_direction = MCU_ACT_POS_DIRECTION;
+		if (usuv3) {
+			if (mcu_actuator_list[i] == 1) {
+				actuator->id = ACTUATOR_NAME_AK737X;
+				actuator->subdev = subdev_actuator;
+				actuator->device = sensor_id[i];
+				actuator->position = 0;
+				actuator->need_softlanding = 0;
+				actuator->max_position = MCU_ACT_POS_MAX_SIZE;
+				actuator->pos_size_bit = MCU_ACT_POS_SIZE_BIT;
+				actuator->pos_direction = MCU_ACT_POS_DIRECTION;
 
-			is_mcu[i].subdev_actuator = subdev_actuator;
-			is_mcu[i].actuator = actuator;
+				is_mcu[i].subdev_actuator = subdev_actuator;
+				is_mcu[i].actuator = actuator;
 
-			device->subdev_actuator[sensor_id[i]] = subdev_actuator;
-			device->actuator[sensor_id[i]] = actuator;
+				device->subdev_actuator[sensor_id[i]] = subdev_actuator;
+				device->actuator[sensor_id[i]] = actuator;
 
-			v4l2_subdev_init(subdev_actuator, &subdev_ops);
-			v4l2_set_subdevdata(subdev_actuator, actuator);
-			v4l2_set_subdev_hostdata(subdev_actuator, device);
+				v4l2_subdev_init(subdev_actuator, &subdev_ops);
+				v4l2_set_subdevdata(subdev_actuator, actuator);
+				v4l2_set_subdev_hostdata(subdev_actuator, device);
+			}
 		}
 #endif
 
