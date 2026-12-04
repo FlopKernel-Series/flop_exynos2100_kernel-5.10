@@ -29,7 +29,7 @@ case "$TARGET_DEVICE" in
         DEFAULT_DEFCONFIG="vendor/exynos2100-perf_defconfig"
         DEVICE="Exynos 2100"
         CODENAME="exynos2100"
-        DTBO_CODENAMES=("r9s")
+        DTBO_CODENAMES=("r9s" "o1s" "p3s" "t2s")
         ;;
     r9s)
         DEFAULT_DEFCONFIG="vendor/exynos2100-perf_defconfig"
