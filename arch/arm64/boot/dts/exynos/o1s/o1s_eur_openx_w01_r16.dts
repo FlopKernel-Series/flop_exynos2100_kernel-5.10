@@ -6955,7 +6955,7 @@
 
 				gpios {
 
-					disp-reset {
+					disp_reset: disp-reset {
 						gpios = <&gpa3 0x04 0x01>;
 						dir = <0>;
 						irq-type = <0>;
@@ -6987,36 +6987,103 @@
 
 				regulators {
 
-					ddi-vci {
+					ddi_vci: ddi-vci {
 						regulator = <&s_l9_reg>;
+						type = <1>;
 						def-voltage = <3000000>;
 						lpm-voltage = <3000000>;
 					};
 
-					ddi-vdd3 {
+					ddi_vdd3: ddi-vdd3 {
 						regulator = <&l32_reg>;
+						type = <1>;
 						def-voltage = <1800000>;
 						lpm-voltage = <1800000>;
 					};
 
-					ddr-vddr {
+					ddr_vddr: ddr-vddr {
 						regulator = <&ddi_vddr_buck>;
+						type = <1>;
 						def-voltage = <1600000>;
 						lpm-voltage = <1600000>;
 					};
 				};
 
-				panel-lookup {
-					panel-name = "s6e3fab_unbound1_a3_s0";
-					panel-ddi-info = <&s6e3fab>, <&s6e3fab>;
-					panel-display-modes =
-							<&m1s_old_panel_display_modes>,
-							<&m1s_panel_display_modes>;
-					panel-lut = <
-							0x800100 0x803fcf 0x00 0x00 0x800101 0x803fcf
-							0x00 0x00 0x800102 0x803fcf 0x00 0x00
-							0x800103 0x803fcf 0x00 0x01 0x800100 0x803fc0
-							0x00 0x01 0x00 0x00 0x00 0x01>;
+				o1s_power_ctrl: o1s_power_ctrl {
+					actions {
+						vci_set: vci-set {
+							type = <0x05>;
+							reg = <&ddi_vci>;
+							value = <3000000>;
+						};
+						vdd3_set: vdd3-set {
+							type = <0x05>;
+							reg = <&ddi_vdd3>;
+							value = <1800000>;
+						};
+						vci_on: vci-on {
+							type = <0x03>;
+							reg = <&ddi_vci>;
+						};
+						vdd3_on: vdd3-on {
+							type = <0x03>;
+							reg = <&ddi_vdd3>;
+						};
+						vddr_on: vddr-on {
+							type = <0x03>;
+							reg = <&ddr_vddr>;
+						};
+						vddr_off: vddr-off {
+							type = <0x04>;
+							reg = <&ddr_vddr>;
+						};
+						vci_off: vci-off {
+							type = <0x04>;
+							reg = <&ddi_vci>;
+						};
+						vdd3_off: vdd3-off {
+							type = <0x04>;
+							reg = <&ddi_vdd3>;
+						};
+						delay_1ms: delay-1ms {
+							type = <0x01>;
+							value = <1>;
+						};
+						delay_5ms: delay-5ms {
+							type = <0x01>;
+							value = <5>;
+						};
+						delay_10ms: delay-10ms {
+							type = <0x01>;
+							value = <10>;
+						};
+						reset_high: reset-high {
+							type = <0x07>;
+							gpio = <&disp_reset>;
+						};
+						reset_low: reset-low {
+							type = <0x08>;
+							gpio = <&disp_reset>;
+						};
+					};
+					sequences {
+						panel_boot_on = <&vci_set &vdd3_set &vci_on &vdd3_on &vddr_on>;
+						panel_power_on = <&vci_on &vdd3_on &vddr_on &delay_10ms &reset_high &delay_5ms>;
+						panel_power_off = <&reset_low &delay_1ms &vddr_off &delay_1ms &vdd3_off &vci_off>;
+					};
+				};
+
+				panels {
+					s6e3fab_unbound1_a3_s0: s6e3fab_unbound1_a3_s0 {
+						ddi = <&s6e3fab>;
+						display-mode = <&m1s_panel_display_modes>;
+						power-ctrl = <&o1s_power_ctrl>;
+						id-mask = <0x00 0x00>;
+					};
+				};
+
+				panel-lut {
+					panel_0 = <&s6e3fab_unbound1_a3_s0>;
 				};
 			};
 		};
@@ -7192,6 +7259,8 @@
 					dsc_slice_w = <540>;
 					dsc_slice_h = <120>;
 					cmd_lp_ref = <3337>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 
 				m1s_old_panel_display_mode_1080x2400_60hs_120hs: m1s_old_panel_display_mode_1080x2400_60hs_120hs {
@@ -7212,6 +7281,8 @@
 					dsc_slice_w = <540>;
 					dsc_slice_h = <120>;
 					cmd_lp_ref = <3337>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 
 				m1s_old_panel_display_mode_1080x2400_96hs: m1s_old_panel_display_mode_1080x2400_96hs {
@@ -7232,6 +7303,8 @@
 					dsc_slice_w = <540>;
 					dsc_slice_h = <120>;
 					cmd_lp_ref = <5093>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 
 				m1s_old_panel_display_mode_1080x2400_48hs_96hs: m1s_old_panel_display_mode_1080x2400_48hs_96hs {
@@ -7252,6 +7325,8 @@
 					dsc_slice_w = <540>;
 					dsc_slice_h = <120>;
 					cmd_lp_ref = <5093>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 
 				m1s_old_panel_display_mode_1080x2400_60hs: m1s_old_panel_display_mode_1080x2400_60hs {
@@ -7272,6 +7347,8 @@
 					dsc_slice_w = <540>;
 					dsc_slice_h = <120>;
 					cmd_lp_ref = <10361>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 
 				m1s_old_panel_display_mode_1080x2400_48hs: m1s_old_panel_display_mode_1080x2400_48hs {
@@ -7292,6 +7369,8 @@
 					dsc_slice_w = <540>;
 					dsc_slice_h = <120>;
 					cmd_lp_ref = <13873>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 			};
 
@@ -7324,6 +7403,8 @@
 					dsc_slice_w = <540>;
 					dsc_slice_h = <120>;
 					cmd_lp_ref = <3337>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 
 				m1s_panel_display_mode_1080x2400_60hs_120hs: m1s_panel_display_mode_1080x2400_60hs_120hs {
@@ -7344,6 +7425,8 @@
 					dsc_slice_w = <540>;
 					dsc_slice_h = <120>;
 					cmd_lp_ref = <3337>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 
 				m1s_panel_display_mode_1080x2400_96hs: m1s_panel_display_mode_1080x2400_96hs {
@@ -7364,6 +7447,8 @@
 					dsc_slice_w = <540>;
 					dsc_slice_h = <120>;
 					cmd_lp_ref = <5093>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 
 				m1s_panel_display_mode_1080x2400_48hs_96hs: m1s_panel_display_mode_1080x2400_48hs_96hs {
@@ -7384,6 +7469,8 @@
 					dsc_slice_w = <540>;
 					dsc_slice_h = <120>;
 					cmd_lp_ref = <5093>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 
 				m1s_panel_display_mode_1080x2400_60hs: m1s_panel_display_mode_1080x2400_60hs {
@@ -7404,6 +7491,8 @@
 					dsc_slice_w = <540>;
 					dsc_slice_h = <120>;
 					cmd_lp_ref = <10361>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 
 				m1s_panel_display_mode_1080x2400_48hs: m1s_panel_display_mode_1080x2400_48hs {
@@ -7424,6 +7513,8 @@
 					dsc_slice_w = <540>;
 					dsc_slice_h = <120>;
 					cmd_lp_ref = <13873>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 
 				m1s_panel_display_mode_1080x2400_60ns: m1s_panel_display_mode_1080x2400_60ns {
@@ -7444,6 +7535,8 @@
 					dsc_slice_w = <540>;
 					dsc_slice_h = <120>;
 					cmd_lp_ref = <10361>;
+					panel_h_porch = <2 2 2>;
+					panel_v_porch = <15 8 1>;
 				};
 			};
 		};
@@ -7489,6 +7582,7 @@
 				compatible = "samsung,sec_debug";
 				status = "okay";
 				memory-region = <&sec_debug_next>, <&ram_base>;
+				bdev_path = "/dev/block/by-name/debug";
 			};
 		};
 	};
@@ -7699,12 +7793,15 @@
 
 &udc {
 	status = "okay";
-	dr_mode = "otg";
+};
+
+&usbdrd_dwc3 {
+	status = "okay";
 	maximum-speed = "super-speed";
+	exynos,u1u2_exitfail_quirk;
+	exynos,ux_exit_in_px_quirk;
+	exynos,elastic_buf_mode_quirk;
 	snps,quirk-frame-length-adjustment = <0x20>;
-	snps,u1u2_exitfail_quirk;
-	snps,ux_exit_in_px_quirk;
-	snps,elastic_buf_mode_quirk;
 	snps,dis-u2-freeclk-exists-quirk;
 	usb_audio_offloading = <1>;
 	abox = <&abox>;
@@ -7712,9 +7809,6 @@
 	xhci_use_uram_for_audio = <1>;
 	samsung,no-extra-delay;
 	samsung,force-gen1;
-	vdd085_usb-supply = <&l10_reg>;
-	vdd18_usb-supply = <&l12_reg>;
-	vdd33_usb-supply = <&s_l6_reg>;
 };
 
 &usbdrd_phy0 {
@@ -7724,6 +7818,9 @@
 	phy,gpio_phy_port = <&gpm17 0x00 0x00>;
 	hs_tune_param = <120>;
 	ss_tune_param = <121>;
+};
+
+&sub_pd_hsi0 {
 	vdd085_usb-supply = <&l10_reg>;
 	vdd18_usb-supply = <&l12_reg>;
 	vdd33_usb-supply = <&s_l6_reg>;
@@ -8160,6 +8257,65 @@
 		samsung,pin-con-pdn = <3>;
 		samsung,pin-pud-pdn = <0>;
 	};
+};
+
+&dsim_modes {
+	1080x2400@120hs {
+		mode-name = "1080x2400@120hs";
+		pmsk = <0x02 0x69 0x00 0xc4ec 0x0d 0x04 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00>;
+		hs-clk = <1362>;
+		esc-clk = <20>;
+		cmd_underrun_cnt = <3337>;
+	};
+
+	1080x2400@60phs {
+		mode-name = "1080x2400@60phs";
+		pmsk = <0x02 0x69 0x00 0xc4ec 0x0d 0x04 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00>;
+		hs-clk = <1362>;
+		esc-clk = <20>;
+		cmd_underrun_cnt = <3337>;
+	};
+
+	1080x2400@96hs {
+		mode-name = "1080x2400@96hs";
+		pmsk = <0x02 0x69 0x00 0xc4ec 0x0d 0x04 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00>;
+		hs-clk = <1362>;
+		esc-clk = <20>;
+		cmd_underrun_cnt = <5093>;
+	};
+
+	1080x2400@48phs {
+		mode-name = "1080x2400@48phs";
+		pmsk = <0x02 0x69 0x00 0xc4ec 0x0d 0x04 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00>;
+		hs-clk = <1362>;
+		esc-clk = <20>;
+		cmd_underrun_cnt = <5093>;
+	};
+
+	1080x2400@60hs {
+		mode-name = "1080x2400@60hs";
+		pmsk = <0x02 0x69 0x00 0xc4ec 0x0d 0x04 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00>;
+		hs-clk = <1362>;
+		esc-clk = <20>;
+		cmd_underrun_cnt = <10361>;
+	};
+
+	1080x2400@48hs {
+		mode-name = "1080x2400@48hs";
+		pmsk = <0x02 0x69 0x00 0xc4ec 0x0d 0x04 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00>;
+		hs-clk = <1362>;
+		esc-clk = <20>;
+		cmd_underrun_cnt = <13873>;
+	};
+
+	1080x2400@60ns {
+		mode-name = "1080x2400@60ns";
+		pmsk = <0x02 0x69 0x00 0xc4ec 0x0d 0x04 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00>;
+		hs-clk = <1362>;
+		esc-clk = <20>;
+		cmd_underrun_cnt = <10361>;
+	};
+
 };
 
 &displayport {
