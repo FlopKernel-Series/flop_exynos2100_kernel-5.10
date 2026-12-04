@@ -274,5 +274,8 @@ s2mps23_mfd-$(CONFIG_MFD_S2MPS23)	+= s2mps23_core.o s2mps23_irq.o
 obj-$(CONFIG_MFD_S2MPS24)		+= s2mps24_mfd.o
 s2mps24_mfd-$(CONFIG_MFD_S2MPS24)	+= s2mps24_core.o s2mps24-notifier.o
 
+obj-$(CONFIG_MFD_S2MPB02)		+= s2mpb02_mfd.o
+s2mpb02_mfd-$(CONFIG_MFD_S2MPB02)	+= s2mpb02-core.o s2mpb02-irq.o
+
 # maxim
 obj-y += maxim/
