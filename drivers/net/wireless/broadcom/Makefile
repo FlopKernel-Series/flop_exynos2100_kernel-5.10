@@ -9,6 +9,11 @@ ifeq ($(SEC_BUILD_OPTION_ALT_WIFI), true)
 export CONFIG_BCM4375=n
 endif
 
+ifneq ($(filter y m,$(CONFIG_BCM4389)),)
+export ANDROID_VERSION = 11.0.0
+obj-m += bcm4389/
+endif
+
 ifneq ($(filter y m,$(CONFIG_BCM4375)),)
 export ANDROID_VERSION = 11.0.0
 obj-m += bcmdhd4375/
