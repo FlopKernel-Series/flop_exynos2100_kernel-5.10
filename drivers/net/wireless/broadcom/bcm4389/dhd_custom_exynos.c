@@ -70,7 +70,7 @@
 #include <linux/sec_class.h>
 #endif /* CONFIG_SEC_SYSFS */
 #endif /* BCMDHD_MODULAR */
-#include <linux/wlan_plat.h>
+#include "wlan_plat.h"
 
 #if defined(CONFIG_MACH_A7LTE) || defined(CONFIG_NOBLESSE)
 #define PINCTL_DELAY 150
