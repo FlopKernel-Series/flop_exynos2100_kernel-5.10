@@ -25,14 +25,21 @@ TARGET_DEVICE="$1"
 shift
 
 case "$TARGET_DEVICE" in
+    exynos2100)
+        DEFAULT_DEFCONFIG="vendor/exynos2100-perf_defconfig"
+        DEVICE="Exynos 2100"
+        CODENAME="exynos2100"
+        DTBO_CODENAMES=("r9s")
+        ;;
     r9s)
         DEFAULT_DEFCONFIG="vendor/exynos2100-perf_defconfig"
         DEVICE_FRAGMENT="vendor/r9s.config"
         DEVICE="Galaxy S21 FE"
         CODENAME="r9s"
+        DTBO_CODENAMES=("r9s")
         ;;
     *)
-        echo -e "\n$(log_err "Unknown device: $TARGET_DEVICE (only r9s is supported during bringup)")\n"
+        echo -e "\n$(log_err "Unknown device: $TARGET_DEVICE (supported: exynos2100, r9s)")\n"
         exit 1
         ;;
 esac
@@ -92,7 +99,6 @@ MOD_OUTDIR="$KDIR/modules_out"
 TMPDIR="$KDIR/kernel_build/tmp"
 IN_VBOOT="$KDIR/kernel_build/vboot"
 IN_DTB="${IN_DTB:-$OUTDIR/arch/arm64/boot/dts/exynos/exynos2100.dtb}"
-IN_DTBO_DIR="$OUTDIR/arch/arm64/boot/dts/exynos/$CODENAME"
 RAMDISK_DIR="$TMPDIR/vendor_ramdisk"
 PREBUILT_RAMDISK="$KDIR/kernel_build/boot/ramdisk"
 MODULES_DIR="$RAMDISK_DIR/lib/modules"
@@ -101,7 +107,6 @@ IMAGES_DIR="$KDIR/kernel_build/images"
 OUT_BOOTIMG="$IMAGES_DIR/boot.img"
 OUT_VENDORBOOTIMG="$IMAGES_DIR/vendor_boot.img"
 OUT_DTBIMAGE="$TMPDIR/dtb.img"
-OUT_DTBOIMAGE="$IMAGES_DIR/dtbo_${CODENAME}.img"
 
 # Tools
 MKBOOTIMG="$(pwd)/kernel_build/mkbootimg/mkbootimg.py"
@@ -222,7 +227,6 @@ else
 fi
 
 TAR_PATH="$KDIR/kernel_build/Floppy_${FK_VER}-${FK_TYPE}-${CODENAME}-${DATE}.tar"
-TAR_PATH_DTBO="$KDIR/kernel_build/Floppy-DTBO-${CODENAME}-${DATE}.tar"
 ZIP_PATH="$KDIR/kernel_build/Floppy_${FK_VER}-${FK_TYPE}-${CODENAME}-${DATE}.zip"
 
 echo -e "\n$(log_info "Build info:")

@@ -58,11 +58,14 @@ packing() {
             cp -f "$OUT_KERNEL" .
             cp -f "$OUT_VENDORBOOTIMG" vendor_boot.img
 
-            if [ -f "$OUT_DTBOIMAGE" ]; then
-                cp -f "$OUT_DTBOIMAGE" "./dtbo_${CODENAME}.img"
-            else
-                log_warn "No DTBO image at $OUT_DTBOIMAGE, the ZIP will not carry one"
-            fi
+            local c
+            for c in "${DTBO_CODENAMES[@]}"; do
+                if [ -f "$IMAGES_DIR/dtbo_${c}.img" ]; then
+                    cp -f "$IMAGES_DIR/dtbo_${c}.img" "./dtbo_${c}.img"
+                else
+                    log_warn "No DTBO image at $IMAGES_DIR/dtbo_${c}.img, skipping"
+                fi
+            done
 
             rm -f "$ZIP_PATH"
             zip -r9 -q "$ZIP_PATH" . -x .git\* .github\* README.md
@@ -83,13 +86,18 @@ packing() {
         rm -f boot.img.lz4 vendor_boot.img.lz4
         echo -e "$(log_info "Output: $TAR_PATH")"
 
-        if [ -f "$OUT_DTBOIMAGE" ]; then
-            rm -f "$TAR_PATH_DTBO"
-            lz4 -c -12 -B6 --content-size "$OUT_DTBOIMAGE" > dtbo.img.lz4 2>/dev/null
-            tar -cf "$TAR_PATH_DTBO" dtbo.img.lz4
-            rm -f dtbo.img.lz4
-            echo -e "$(log_info "Output: $TAR_PATH_DTBO")"
-        fi
+        local c
+        for c in "${DTBO_CODENAMES[@]}"; do
+            local dtbo_img="$IMAGES_DIR/dtbo_${c}.img"
+            local dtbo_tar="$KDIR/kernel_build/Floppy-DTBO-${c}-${DATE}.tar"
+            if [ -f "$dtbo_img" ]; then
+                rm -f "$dtbo_tar"
+                lz4 -c -12 -B6 --content-size "$dtbo_img" > dtbo.img.lz4 2>/dev/null
+                tar -cf "$dtbo_tar" dtbo.img.lz4
+                rm -f dtbo.img.lz4
+                echo -e "$(log_info "Output: $dtbo_tar")"
+            fi
+        done
 
         cd "$KDIR"
     fi
