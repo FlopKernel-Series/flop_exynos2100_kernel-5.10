@@ -185,11 +185,15 @@ EXPORT_SYMBOL_GPL(is_sec_set_rear2_dualized_rom_probe);
 int is_sec_get_sysfs_finfo(struct is_rom_info **finfo, int rom_id)
 {
 #if defined(CAMERA_UWIDE_DUALIZED)
-	if (rom_id == ROM_ID_REAR2 && rear2_dualized_rom_probe) {
-		*finfo = &sysfs_finfo_rear2_otp;
-		rear2_dualized_rom_probe = false;
-	}
-	else {
+	if (sec_get_mcd_feat(MCD_FEAT_TYPE_RSU)) {
+		if (rom_id == ROM_ID_REAR2 && rear2_dualized_rom_probe) {
+			*finfo = &sysfs_finfo_rear2_otp;
+			rear2_dualized_rom_probe = false;
+		}
+		else {
+			*finfo = &sysfs_finfo[rom_id];
+		}
+	} else {
 		*finfo = &sysfs_finfo[rom_id];
 	}
 #else
@@ -1174,8 +1178,11 @@ static int is_vender_replace_sensorid_with_second_sensorid(struct is_vender *ven
 	switch (position) {
 #if defined(CAMERA_UWIDE_DUALIZED)
 	case SENSOR_POSITION_REAR3:
-		specific->rear3_sensor_id = CAMERA_UWIDE_DUALIZED;
-		break;
+		if (sec_get_mcd_feat(MCD_FEAT_TYPE_RSU)) {
+			specific->rear3_sensor_id = CAMERA_UWIDE_DUALIZED;
+			break;
+		}
+		fallthrough;
 #endif
 	default:
 		err("%s invalid module position(%d) or dualization not supported", __func__ , position);
@@ -1196,7 +1203,8 @@ static int is_vender_get_dualized_sensorid(struct is_vender *vender, int positio
 	switch (position) {
 #if defined(CAMERA_UWIDE_DUALIZED)
 	case SENSOR_POSITION_REAR3:
-		ret = CAMERA_UWIDE_DUALIZED;
+		if (sec_get_mcd_feat(MCD_FEAT_TYPE_RSU))
+			ret = CAMERA_UWIDE_DUALIZED;
 		break;
 #endif
 	}
@@ -1260,8 +1268,10 @@ static int is_sec_update_dualized_sensor(struct is_core *core, int rom_id) {
 					err("%s CIS active test failed", __func__);
 					is_vender_replace_sensorid_with_second_sensorid(&core->vender, position);
 #if defined(CAMERA_UWIDE_DUALIZED)
-					is_sec_get_sysfs_finfo(&finfo, rom_id);
-					*finfo = sysfs_finfo_rear2_otp;
+					if (sec_get_mcd_feat(MCD_FEAT_TYPE_RSU)) {
+						is_sec_get_sysfs_finfo(&finfo, rom_id);
+						*finfo = sysfs_finfo_rear2_otp;
+					}
 #endif
 				} else {
 					info("%s CIS test passed", __func__);
@@ -1528,6 +1538,23 @@ int is_sec_parse_rom_info(struct is_rom_info *finfo, char *buf, int rom_id)
 #if defined(CONFIG_CAMERA_USE_MCU) || defined(CONFIG_CAMERA_USE_INTERNAL_MCU)
 	struct is_ois_info *ois_pinfo = NULL;
 #endif
+	int tele_ois_rom_id = 0;
+	int tele_ois_tilt_rom_id = 0;
+
+	if (sec_get_mcd_feat(MCD_FEAT_TYPE_RSU))
+		tele_ois_tilt_rom_id = TELE_OIS_TILT_ROM_ID_V1;
+	else if (sec_get_mcd_feat(MCD_FEAT_TYPE_USUV1) ||
+		 sec_get_mcd_feat(MCD_FEAT_TYPE_USUV2))
+		tele_ois_tilt_rom_id = TELE_OIS_TILT_ROM_ID_V2;
+	else if (sec_get_mcd_feat(MCD_FEAT_TYPE_USUV3))
+		tele_ois_tilt_rom_id = TELE_OIS_TILT_ROM_ID_V3;
+
+	if (sec_get_mcd_feat(MCD_FEAT_TYPE_RSU) ||
+	    sec_get_mcd_feat(MCD_FEAT_TYPE_USUV3))
+		tele_ois_rom_id = TELE_OIS_ROM_ID_V1;
+	else if (sec_get_mcd_feat(MCD_FEAT_TYPE_USUV1) ||
+		 sec_get_mcd_feat(MCD_FEAT_TYPE_USUV2))
+		tele_ois_rom_id = TELE_OIS_ROM_ID_V2;
 
 	if (finfo->rom_header_version_start_addr != -1) {
 		memcpy(finfo->header_ver, &buf[finfo->rom_header_version_start_addr], IS_HEADER_VER_SIZE);
@@ -1572,7 +1599,7 @@ int is_sec_parse_rom_info(struct is_rom_info *finfo, char *buf, int rom_id)
 			memcpy(ois_pinfo->wide_romdata.cal_mark, &buf[finfo->rom_ois_list[6]], IS_OIS_CAL_MARK_DATA_SIZE);
 		}
 
-		if (rom_id == TELE_OIS_ROM_ID) {
+		if (rom_id == tele_ois_rom_id) {
 			memcpy(ois_pinfo->tele_romdata.xgg, &buf[finfo->rom_ois_list[7]], IS_OIS_GYRO_DATA_SIZE);
 			memcpy(ois_pinfo->tele_romdata.ygg, &buf[finfo->rom_ois_list[8]], IS_OIS_GYRO_DATA_SIZE);
 			memcpy(ois_pinfo->tele_romdata.xcoef, &buf[finfo->rom_ois_list[9]], IS_OIS_COEF_DATA_SIZE);
@@ -1583,18 +1610,20 @@ int is_sec_parse_rom_info(struct is_rom_info *finfo, char *buf, int rom_id)
 		}
 
 #ifdef CAMERA_3RD_OIS
-		if (rom_id == TELE2_OIS_ROM_ID) {
-			memcpy(ois_pinfo->tele2_romdata.xgg, &buf[finfo->rom_ois_list[7]], IS_OIS_GYRO_DATA_SIZE);
-			memcpy(ois_pinfo->tele2_romdata.ygg, &buf[finfo->rom_ois_list[8]], IS_OIS_GYRO_DATA_SIZE);
-			memcpy(ois_pinfo->tele2_romdata.xcoef, &buf[finfo->rom_ois_list[9]], IS_OIS_COEF_DATA_SIZE);
-			memcpy(ois_pinfo->tele2_romdata.ycoef, &buf[finfo->rom_ois_list[10]], IS_OIS_COEF_DATA_SIZE);
-			memcpy(ois_pinfo->tele2_romdata.supperssion_xratio, &buf[finfo->rom_ois_list[11]], IS_OIS_SUPPERSSION_RATIO_DATA_SIZE);
-			memcpy(ois_pinfo->tele2_romdata.supperssion_yratio, &buf[finfo->rom_ois_list[12]], IS_OIS_SUPPERSSION_RATIO_DATA_SIZE);
-			memcpy(ois_pinfo->tele2_romdata.cal_mark, &buf[finfo->rom_ois_list[13]], IS_OIS_CAL_MARK_DATA_SIZE);
+		if (sec_get_mcd_feat(MCD_FEAT_TYPE_USUV3)) {
+			if (rom_id == TELE2_OIS_ROM_ID) {
+				memcpy(ois_pinfo->tele2_romdata.xgg, &buf[finfo->rom_ois_list[7]], IS_OIS_GYRO_DATA_SIZE);
+				memcpy(ois_pinfo->tele2_romdata.ygg, &buf[finfo->rom_ois_list[8]], IS_OIS_GYRO_DATA_SIZE);
+				memcpy(ois_pinfo->tele2_romdata.xcoef, &buf[finfo->rom_ois_list[9]], IS_OIS_COEF_DATA_SIZE);
+				memcpy(ois_pinfo->tele2_romdata.ycoef, &buf[finfo->rom_ois_list[10]], IS_OIS_COEF_DATA_SIZE);
+				memcpy(ois_pinfo->tele2_romdata.supperssion_xratio, &buf[finfo->rom_ois_list[11]], IS_OIS_SUPPERSSION_RATIO_DATA_SIZE);
+				memcpy(ois_pinfo->tele2_romdata.supperssion_yratio, &buf[finfo->rom_ois_list[12]], IS_OIS_SUPPERSSION_RATIO_DATA_SIZE);
+				memcpy(ois_pinfo->tele2_romdata.cal_mark, &buf[finfo->rom_ois_list[13]], IS_OIS_CAL_MARK_DATA_SIZE);
+			}
 		}
 #endif
 
-		if (rom_id == TELE_OIS_TILT_ROM_ID) {
+		if (rom_id == tele_ois_tilt_rom_id) {
 			memcpy(ois_pinfo->tele_tilt_romdata.xgg, &buf[finfo->rom_ois_list[7]], IS_OIS_GYRO_DATA_SIZE);
 			memcpy(ois_pinfo->tele_tilt_romdata.ygg, &buf[finfo->rom_ois_list[8]], IS_OIS_GYRO_DATA_SIZE);
 			memcpy(ois_pinfo->tele_tilt_romdata.xcoef, &buf[finfo->rom_ois_list[9]], IS_OIS_COEF_DATA_SIZE);
@@ -1616,7 +1645,7 @@ int is_sec_parse_rom_info(struct is_rom_info *finfo, char *buf, int rom_id)
 			memcpy(ois_pinfo->wide_romdata.cal_mark, &buf[finfo->rom_ois_list[6]], IS_OIS_CAL_MARK_DATA_SIZE);
 		}
 
-		if (rom_id == TELE_OIS_ROM_ID) {
+		if (rom_id == tele_ois_rom_id) {
 			memcpy(ois_pinfo->tele_romdata.xgg, &buf[finfo->rom_ois_list[0]], IS_OIS_GYRO_DATA_SIZE);
 			memcpy(ois_pinfo->tele_romdata.ygg, &buf[finfo->rom_ois_list[1]], IS_OIS_GYRO_DATA_SIZE);
 			memcpy(ois_pinfo->tele_romdata.xcoef, &buf[finfo->rom_ois_list[2]], IS_OIS_COEF_DATA_SIZE);
@@ -1627,18 +1656,20 @@ int is_sec_parse_rom_info(struct is_rom_info *finfo, char *buf, int rom_id)
 		}
 
 #ifdef CAMERA_3RD_OIS
-		if (rom_id == TELE2_OIS_ROM_ID) {
-			memcpy(ois_pinfo->tele2_romdata.xgg, &buf[finfo->rom_ois_list[0]], IS_OIS_GYRO_DATA_SIZE);
-			memcpy(ois_pinfo->tele2_romdata.ygg, &buf[finfo->rom_ois_list[1]], IS_OIS_GYRO_DATA_SIZE);
-			memcpy(ois_pinfo->tele2_romdata.xcoef, &buf[finfo->rom_ois_list[2]], IS_OIS_COEF_DATA_SIZE);
-			memcpy(ois_pinfo->tele2_romdata.ycoef, &buf[finfo->rom_ois_list[3]], IS_OIS_COEF_DATA_SIZE);
-			memcpy(ois_pinfo->tele2_romdata.supperssion_xratio, &buf[finfo->rom_ois_list[4]], IS_OIS_SUPPERSSION_RATIO_DATA_SIZE);
-			memcpy(ois_pinfo->tele2_romdata.supperssion_yratio, &buf[finfo->rom_ois_list[5]], IS_OIS_SUPPERSSION_RATIO_DATA_SIZE);
-			memcpy(ois_pinfo->tele2_romdata.cal_mark, &buf[finfo->rom_ois_list[6]], IS_OIS_CAL_MARK_DATA_SIZE);
+		if (sec_get_mcd_feat(MCD_FEAT_TYPE_USUV3)) {
+			if (rom_id == TELE2_OIS_ROM_ID) {
+				memcpy(ois_pinfo->tele2_romdata.xgg, &buf[finfo->rom_ois_list[0]], IS_OIS_GYRO_DATA_SIZE);
+				memcpy(ois_pinfo->tele2_romdata.ygg, &buf[finfo->rom_ois_list[1]], IS_OIS_GYRO_DATA_SIZE);
+				memcpy(ois_pinfo->tele2_romdata.xcoef, &buf[finfo->rom_ois_list[2]], IS_OIS_COEF_DATA_SIZE);
+				memcpy(ois_pinfo->tele2_romdata.ycoef, &buf[finfo->rom_ois_list[3]], IS_OIS_COEF_DATA_SIZE);
+				memcpy(ois_pinfo->tele2_romdata.supperssion_xratio, &buf[finfo->rom_ois_list[4]], IS_OIS_SUPPERSSION_RATIO_DATA_SIZE);
+				memcpy(ois_pinfo->tele2_romdata.supperssion_yratio, &buf[finfo->rom_ois_list[5]], IS_OIS_SUPPERSSION_RATIO_DATA_SIZE);
+				memcpy(ois_pinfo->tele2_romdata.cal_mark, &buf[finfo->rom_ois_list[6]], IS_OIS_CAL_MARK_DATA_SIZE);
+			}
 		}
 #endif
 
-		if (rom_id == TELE_OIS_TILT_ROM_ID) {
+		if (rom_id == tele_ois_tilt_rom_id) {
 			memcpy(ois_pinfo->tele_tilt_romdata.xgg, &buf[finfo->rom_ois_list[0]], IS_OIS_GYRO_DATA_SIZE);
 			memcpy(ois_pinfo->tele_tilt_romdata.ygg, &buf[finfo->rom_ois_list[1]], IS_OIS_GYRO_DATA_SIZE);
 			memcpy(ois_pinfo->tele_tilt_romdata.xcoef, &buf[finfo->rom_ois_list[2]], IS_OIS_COEF_DATA_SIZE);
@@ -1919,19 +1950,21 @@ crc_retry:
 	is_sec_parse_rom_info(finfo, buf, rom_id);
 
 #ifdef CAMERA_REAR_TOF
-	if (rom_id == REAR_TOF_ROM_ID) {
+	if (sec_get_mcd_feat(MCD_FEAT_TYPE_USU)) {
+		if (rom_id == REAR_TOF_ROM_ID) {
 #ifdef REAR_TOF_CHECK_SENSOR_ID
-		is_sec_sensorid_find_rear_tof(core);
-		if (specific->rear_tof_sensor_id == SENSOR_NAME_IMX316) {
-			finfo->rom_tof_cal_size_addr_len = 1;
-			if (finfo->cal_map_ver[3] == '1') {
-				finfo->crc_check_list[1] = REAR_TOF_IMX316_CRC_ADDR1_MAP001;
-			} else {
-				finfo->crc_check_list[1] = REAR_TOF_IMX316_CRC_ADDR1_MAP002;
+			is_sec_sensorid_find_rear_tof(core);
+			if (specific->rear_tof_sensor_id == SENSOR_NAME_IMX316) {
+				finfo->rom_tof_cal_size_addr_len = 1;
+				if (finfo->cal_map_ver[3] == '1') {
+					finfo->crc_check_list[1] = REAR_TOF_IMX316_CRC_ADDR1_MAP001;
+				} else {
+					finfo->crc_check_list[1] = REAR_TOF_IMX316_CRC_ADDR1_MAP002;
+				}
 			}
-		}
 #endif
-		is_sec_sensor_find_rear_tof_mode_id(core, buf);
+			is_sec_sensor_find_rear_tof_mode_id(core, buf);
+		}
 	}
 #endif
 
@@ -1964,8 +1997,10 @@ crc_retry:
 	is_sec_check_module_state(finfo);
 
 #ifdef USE_CAMERA_NOTIFY_WACOM
-	if (!test_bit(IS_CRC_ERROR_HEADER, &finfo->crc_error))
-		is_eeprom_info_update(rom_id, finfo->header_ver);
+	if (sec_get_mcd_feat(MCD_FEAT_TYPE_USUV3)) {
+		if (!test_bit(IS_CRC_ERROR_HEADER, &finfo->crc_error))
+			is_eeprom_info_update(rom_id, finfo->header_ver);
+	}
 #endif
 
 #ifdef CONFIG_SEC_CAL_ENABLE
@@ -2107,19 +2142,21 @@ crc_retry:
 	is_sec_parse_rom_info(finfo, buf, rom_id);
 
 #ifdef CAMERA_REAR_TOF
-	if (rom_id == REAR_TOF_ROM_ID) {
-#ifdef REAR_TOF_CHECK_SENSOR_ID
-		is_sec_sensorid_find_rear_tof(core);
-		if (specific->rear_tof_sensor_id == SENSOR_NAME_IMX316) {
-			finfo->rom_tof_cal_size_addr_len = 1;
-			if (finfo->cal_map_ver[3] == '1') {
-				finfo->crc_check_list[1] = REAR_TOF_IMX316_CRC_ADDR1_MAP001;
-			} else {
-				finfo->crc_check_list[1] = REAR_TOF_IMX316_CRC_ADDR1_MAP002;
+	if (sec_get_mcd_feat(MCD_FEAT_TYPE_USU)) {
+		if (rom_id == REAR_TOF_ROM_ID) {
+	#ifdef REAR_TOF_CHECK_SENSOR_ID
+			is_sec_sensorid_find_rear_tof(core);
+			if (specific->rear_tof_sensor_id == SENSOR_NAME_IMX316) {
+				finfo->rom_tof_cal_size_addr_len = 1;
+				if (finfo->cal_map_ver[3] == '1') {
+					finfo->crc_check_list[1] = REAR_TOF_IMX316_CRC_ADDR1_MAP001;
+				} else {
+					finfo->crc_check_list[1] = REAR_TOF_IMX316_CRC_ADDR1_MAP002;
+				}
 			}
+	#endif
+			is_sec_sensor_find_rear_tof_mode_id(core, buf);
 		}
-#endif
-		is_sec_sensor_find_rear_tof_mode_id(core, buf);
 	}
 #endif
 
@@ -2153,8 +2190,10 @@ crc_retry:
 	is_sec_check_module_state(finfo);
 
 #ifdef USE_CAMERA_NOTIFY_WACOM
-	if (!test_bit(IS_CRC_ERROR_HEADER, &finfo->crc_error))
-		is_eeprom_info_update(rom_id, finfo->header_ver);
+	if (sec_get_mcd_feat(MCD_FEAT_TYPE_USUV3)) {
+		if (!test_bit(IS_CRC_ERROR_HEADER, &finfo->crc_error))
+			is_eeprom_info_update(rom_id, finfo->header_ver);
+	}
 #endif
 
 #ifdef CONFIG_SEC_CAL_ENABLE
@@ -3864,11 +3903,13 @@ int is_sec_sensorid_find_rear_tof(struct is_core *core)
 	struct is_vender_specific *specific = core->vender.private_data;
 	struct is_rom_info *finfo = NULL;
 
-	is_sec_get_sysfs_finfo(&finfo, REAR_TOF_ROM_ID);
+	if (sec_get_mcd_feat(MCD_FEAT_TYPE_USU)) {
+		is_sec_get_sysfs_finfo(&finfo, REAR_TOF_ROM_ID);
 
-	if(finfo->header_ver[FW_PIXEL_SIZE+1] == REAR_TOF_CHECK_SENSOR_ID) {
-		specific->rear_tof_sensor_id = SENSOR_NAME_IMX516;
-		info("current sensor is imx316");
+		if(finfo->header_ver[FW_PIXEL_SIZE+1] == REAR_TOF_CHECK_SENSOR_ID) {
+			specific->rear_tof_sensor_id = SENSOR_NAME_IMX516;
+			info("current sensor is imx316");
+		}
 	}
 #endif
 	return 0;
@@ -3880,15 +3921,17 @@ int is_sec_sensor_find_rear_tof_mode_id(struct is_core *core, char *buf)
 	struct is_vender_specific *specific = core->vender.private_data;
 	struct is_rom_info *finfo = NULL;
 
-	is_sec_get_sysfs_finfo(&finfo, REAR_TOF_ROM_ID);
+	if (sec_get_mcd_feat(MCD_FEAT_TYPE_USU)) {
+		is_sec_get_sysfs_finfo(&finfo, REAR_TOF_ROM_ID);
 
-	if (finfo->cal_map_ver[3] >= REAR_TOF_CHECK_MAP_VERSION) {
-		specific->rear_tof_mode_id = *((int32_t*)&buf[finfo->rom_tof_cal_mode_id_addr]);
-		info("rear_tof_mode_id: %x\n", specific->rear_tof_mode_id);
-	} else {
-		specific->rear_tof_mode_id = REAR_TOF_DEFAULT_UID;
-		info("rear_tof_mode_id: 0x%x, use default 0x%x", *((int32_t*)&buf[finfo->rom_tof_cal_mode_id_addr]),
-													specific->rear_tof_mode_id);
+		if (finfo->cal_map_ver[3] >= REAR_TOF_CHECK_MAP_VERSION) {
+			specific->rear_tof_mode_id = *((int32_t*)&buf[finfo->rom_tof_cal_mode_id_addr]);
+			info("rear_tof_mode_id: %x\n", specific->rear_tof_mode_id);
+		} else {
+			specific->rear_tof_mode_id = REAR_TOF_DEFAULT_UID;
+			info("rear_tof_mode_id: 0x%x, use default 0x%x", *((int32_t*)&buf[finfo->rom_tof_cal_mode_id_addr]),
+														specific->rear_tof_mode_id);
+		}
 	}
 #endif
 	return 0;
@@ -4121,7 +4164,10 @@ int is_sec_run_fw_sel(int rom_id)
 		is_sec_get_sysfs_finfo(&finfo_rear, ROM_ID_REAR);
 		if (!test_bit(IS_ROM_STATE_CAL_READ_DONE, &finfo_rear->rom_state) || force_caldata_dump) {
 #if defined(USE_CAMERA_DUALIZED)
-			ret = is_sec_fw_sel_rom(ROM_ID_REAR, true);
+			if (sec_get_mcd_feat(MCD_FEAT_TYPE_RSU))
+				ret = is_sec_fw_sel_rom(ROM_ID_REAR, true);
+			else
+				ret = is_sec_fw_sel_eeprom(ROM_ID_REAR, true);
 #else
 			ret = is_sec_fw_sel_eeprom(ROM_ID_REAR, true);
 #endif
@@ -4139,7 +4185,10 @@ int is_sec_run_fw_sel(int rom_id)
 				for (rom_id = ROM_ID_REAR; rom_id < ROM_ID_MAX; rom_id++) {
 					if (specific->rom_valid[rom_id] == true) {
 #if defined(USE_CAMERA_DUALIZED)
-						ret = is_sec_fw_sel_rom(rom_id, false);
+						if (sec_get_mcd_feat(MCD_FEAT_TYPE_RSU))
+							ret = is_sec_fw_sel_rom(rom_id, false);
+						else
+							ret = is_sec_fw_sel_eeprom(rom_id, false);
 #else
 						ret = is_sec_fw_sel_eeprom(rom_id, false);
 #endif
@@ -4155,7 +4204,10 @@ int is_sec_run_fw_sel(int rom_id)
 		} else
 #endif
 #if defined(USE_CAMERA_DUALIZED)
-			ret = is_sec_fw_sel_rom(rom_id, false);
+			if (sec_get_mcd_feat(MCD_FEAT_TYPE_RSU))
+				ret = is_sec_fw_sel_rom(rom_id, false);
+			else
+				ret = is_sec_fw_sel_eeprom(rom_id, false);
 #else
 			ret = is_sec_fw_sel_eeprom(rom_id, false);
 #endif
@@ -4197,11 +4249,13 @@ int is_sec_fw_sel_eeprom(int rom_id, bool headerOnly)
 #if defined(USE_CAMERA_DUALIZED)
 	struct is_module_enum *module;
 	int position = is_vendor_get_position_from_rom_id(rom_id);
-	ret = is_sec_update_dualized_sensor(core, rom_id);
-	is_vendor_get_module_from_position(position, &module);
-	if (module->pdata->rom_type == ROM_TYPE_OTPROM) {
-		ret = -ENODEV;
-		return ret;
+	if (sec_get_mcd_feat(MCD_FEAT_TYPE_RSU)) {
+		ret = is_sec_update_dualized_sensor(core, rom_id);
+		is_vendor_get_module_from_position(position, &module);
+		if (module->pdata->rom_type == ROM_TYPE_OTPROM) {
+			ret = -ENODEV;
+			return ret;
+		}
 	}
 #endif
 
