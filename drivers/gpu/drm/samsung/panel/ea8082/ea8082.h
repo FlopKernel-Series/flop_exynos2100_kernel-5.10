@@ -498,6 +498,10 @@ static int init_common_table(struct maptbl *);
 static int getidx_common_maptbl(struct maptbl *);
 static int init_gamma_mode2_brt_table(struct maptbl *tbl);
 static int getidx_gamma_mode2_brt_table(struct maptbl *);
+#ifdef CONFIG_SUPPORT_HMD
+static int init_gamma_mode2_hmd_brt_table(struct maptbl *tbl);
+static int getidx_gamma_mode2_hmd_brt_table(struct maptbl *tbl);
+#endif
 static int getidx_hbm_and_transition_table(struct maptbl *tbl);
 static int getidx_dia_onoff_table(struct maptbl *tbl);
 static int getidx_acl_opr_table(struct maptbl *);

@@ -1125,11 +1125,6 @@ static struct seqinfo r9_a2_s0_seqtbl[MAX_PANEL_SEQ] = {
 	[PANEL_INIT_SEQ] = SEQINFO_INIT("init-seq", r9_a2_s0_init_cmdtbl),
 	[PANEL_RES_INIT_SEQ] = SEQINFO_INIT("resource-init-seq", r9_a2_s0_res_init_cmdtbl),
 	[PANEL_SET_BL_SEQ] = SEQINFO_INIT("set-bl-seq", r9_a2_s0_set_bl_cmdtbl),
-#ifdef CONFIG_SUPPORT_HMD
-	[PANEL_HMD_ON_SEQ] = SEQINFO_INIT("hmd-on-seq", r9_a2_s0_hmd_on_cmdtbl),
-	[PANEL_HMD_OFF_SEQ] = SEQINFO_INIT("hmd-off-seq", r9_a2_s0_hmd_off_cmdtbl),
-	[PANEL_HMD_BL_SEQ] = SEQINFO_INIT("hmd-bl-seq", r9_a2_s0_hmd_bl_cmdtbl),
-#endif
 	[PANEL_DISPLAY_ON_SEQ] = SEQINFO_INIT("display-on-seq", r9_a2_s0_display_on_cmdtbl),
 	[PANEL_DISPLAY_OFF_SEQ] = SEQINFO_INIT("display-off-seq", r9_a2_s0_display_off_cmdtbl),
 	[PANEL_EXIT_SEQ] = SEQINFO_INIT("exit-seq", r9_a2_s0_exit_cmdtbl),
@@ -1191,10 +1186,6 @@ struct common_panel_info ea8082_r9_a2_s0_panel_info = {
 		.support_vrr = true,
 	},
 	.ddi_ops = {
-#ifdef CONFIG_SUPPORT_DDI_FLASH
-		.gamma_flash_checksum = do_gamma_flash_checksum,
-		.mtp_gamma_check = ea8082_mtp_gamma_check,
-#endif
 	},
 #ifdef CONFIG_SUPPORT_DSU
 	.mres = {
@@ -1222,9 +1213,6 @@ struct common_panel_info ea8082_r9_a2_s0_panel_info = {
 #endif
 	.panel_dim_info = {
 		[PANEL_BL_SUBDEV_TYPE_DISP] = &ea8082_r9_a2_s0_panel_dimming_info,
-#ifdef CONFIG_SUPPORT_HMD
-		[PANEL_BL_SUBDEV_TYPE_HMD] = &ea8082_r9_a2_s0_panel_hmd_dimming_info,
-#endif
 #ifdef CONFIG_SUPPORT_AOD_BL
 		[PANEL_BL_SUBDEV_TYPE_AOD] = &ea8082_r9_a2_s0_panel_aod_dimming_info,
 #endif
