@@ -69,4 +69,5 @@ config SEC_INPUT_RAWDATA
 
 source "drivers/input/sec_input/synaptics/Kconfig"
 source "drivers/input/sec_input/slsi/Kconfig"
+source "drivers/input/sec_input/wacom/Kconfig"
 
