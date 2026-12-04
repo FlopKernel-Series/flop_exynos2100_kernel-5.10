@@ -10,7 +10,7 @@
 
 #include <linux/kernel.h>
 #include <linux/miscdevice.h>
-#include <linux/of_platform.h>
+#include <linux/of.h>
 
 #include "panel_drv.h"
 #include "panel_spi.h"
@@ -1164,10 +1164,71 @@ static struct spi_driver panel_spi_driver = {
 		.bus		= &spi_bus_type,
 		.owner		= THIS_MODULE,
 		.of_match_table = panel_spi_match_table,
+		.probe_type	= PROBE_FORCE_SYNCHRONOUS,
 	},
 	.probe		= panel_spi_probe,
 	.remove		= panel_spi_remove,
 };
+
+static DEFINE_MUTEX(panel_spi_lock);
+
+static int panel_spi_attach(struct panel_device *panel)
+{
+	struct panel_spi_dev *spi_dev = &panel->panel_spi_dev;
+	struct device *dev;
+	int ret;
+
+	ret = spi_register_driver(&panel_spi_driver);
+	if (ret)
+		return ret;
+
+	dev = driver_find_next_device(&panel_spi_driver.driver, NULL);
+	if (!dev) {
+		panel_err("panel_spi device not found\n");
+		ret = -ENODEV;
+		goto unregister_driver;
+	}
+
+	spi_dev->setparam_buffer = devm_kzalloc(panel->dev, PANEL_SPI_MAX_CMD_SIZE,
+					      GFP_KERNEL);
+	if (!spi_dev->setparam_buffer) {
+		ret = -ENOMEM;
+		goto put_spi;
+	}
+
+	spi_dev->read_buf_data = devm_kzalloc(panel->dev, PANEL_SPI_RX_BUF_SIZE,
+					    GFP_KERNEL);
+	if (!spi_dev->read_buf_data) {
+		ret = -ENOMEM;
+		goto free_setparam;
+	}
+
+	spi_dev->ops = &panel_spi_drv_ops;
+	spi_dev->pdrv_ops = &panel_spi_drv_pdrv_ops;
+	spi_dev->dev.minor = MISC_DYNAMIC_MINOR;
+	spi_dev->dev.fops = &panel_spi_drv_fops;
+	spi_dev->dev.name = DRIVER_NAME;
+	spi_dev->auto_erase = false;
+	mutex_init(&spi_dev->f_lock);
+
+	ret = misc_register(&spi_dev->dev);
+	if (ret)
+		goto free_read_buf;
+
+	spi_dev->spi = to_spi_device(dev);
+
+	return 0;
+
+free_read_buf:
+	devm_kfree(panel->dev, spi_dev->read_buf_data);
+free_setparam:
+	devm_kfree(panel->dev, spi_dev->setparam_buffer);
+put_spi:
+	put_device(dev);
+unregister_driver:
+	spi_unregister_driver(&panel_spi_driver);
+	return ret;
+}
 
 struct spi_data *panel_spi_find_matched_data(struct spi_data **spi_data_tbl, int nr_spi_data_tbl, u32 read_id)
 {
@@ -1187,65 +1248,25 @@ struct spi_data *panel_spi_find_matched_data(struct spi_data **spi_data_tbl, int
 
 int panel_spi_drv_probe(struct panel_device *panel, struct spi_data **spi_data_tbl, int nr_spi_data_tbl)
 {
-	int ret = 0, i;
+	int ret, i;
 	struct panel_spi_dev *spi_dev;
-	struct spi_device *sdev;
-	struct device_node *np;
 	struct spi_data *spi_data;
 	struct spi_dev_info *spi_info;
-	static bool initialized;
 
-	if (!panel || nr_spi_data_tbl < 1) {
+	if (!panel || !spi_data_tbl || nr_spi_data_tbl < 1) {
 		panel_err("spi_data_tbl(%d) not exist\n", nr_spi_data_tbl);
-		ret = -ENODEV;
-		goto rest_init;
+		return -ENODEV;
 	}
 	spi_dev = &panel->panel_spi_dev;
 	spi_info = &spi_dev->spi_info;
 
-	if (!initialized) {
-		initialized = true;
-		spi_dev->ops = &panel_spi_drv_ops;
-		spi_dev->pdrv_ops = &panel_spi_drv_pdrv_ops;
-		spi_dev->setparam_buffer = (u8 *)devm_kzalloc(panel->dev, PANEL_SPI_MAX_CMD_SIZE * sizeof(u8), GFP_KERNEL);
-		spi_dev->read_buf_data = (u8 *)devm_kzalloc(panel->dev, PANEL_SPI_RX_BUF_SIZE * sizeof(u8), GFP_KERNEL);
-		spi_dev->dev.minor = MISC_DYNAMIC_MINOR;
-		spi_dev->dev.fops = &panel_spi_drv_fops;
-		spi_dev->dev.name = DRIVER_NAME;
-		spi_dev->auto_erase = false;
-		mutex_init(&spi_dev->f_lock);
-		ret = misc_register(&spi_dev->dev);
+	mutex_lock(&panel_spi_lock);
+	if (!spi_dev->spi) {
+		ret = panel_spi_attach(panel);
 		if (ret) {
-			panel_err("failed to register for spi_dev\n");
-			goto rest_init;
+			panel_err("failed to attach panel spi device: %d\n", ret);
+			goto unlock;
 		}
-
-		ret = spi_register_driver(&panel_spi_driver);
-		if (ret) {
-			panel_err("failed to register for spi device\n");
-			goto rest_init;
-		}
-
-		np = of_find_compatible_node(NULL, NULL, "poc_spi");
-		if (!np) {
-			panel_err("compatible(\"poc_spi\") node not found\n");
-			return -ENOENT;
-		}
-
-		sdev = of_find_spi_device_by_node(np);
-		of_node_put(np);
-		if (!sdev) {
-			panel_err("panel_spi device not found\n");
-			return -ENODEV;
-		}
-
-		spi_dev = (struct panel_spi_dev *)spi_get_drvdata(sdev);
-		if (!spi_dev) {
-			panel_err("failed to get pane_spi_device\n");
-			return -ENODEV;
-		}
-
-		spi_dev->spi = sdev;
 	}
 
 	spi_info->ready = false;
@@ -1253,14 +1274,16 @@ int panel_spi_drv_probe(struct panel_device *panel, struct spi_data **spi_data_t
 	ret = panel_spi_read_id(spi_dev, &spi_info->id);
 	if (ret < 0) {
 		panel_err("failed to read id. check cable connection\n");
-		return -EIO;
+		ret = -EIO;
+		goto unlock;
 	}
 
 	panel_info("read id: 0x%06X\n", spi_info->id);
 	spi_data = panel_spi_find_matched_data(spi_data_tbl, nr_spi_data_tbl, spi_info->id);
 	if (spi_data == NULL) {
 		panel_err("failed to find spi data. unknown ic 0x%06X\n", spi_info->id);
-		return -ENODATA;
+		ret = -ENODATA;
+		goto unlock;
 	}
 
 	spi_info->model = spi_data->model;
@@ -1287,12 +1310,29 @@ int panel_spi_drv_probe(struct panel_device *panel, struct spi_data **spi_data_t
 	}
 
 	panel_info("done\n");
+	ret = 0;
 
-rest_init:
+unlock:
+	mutex_unlock(&panel_spi_lock);
 	return ret;
 }
+
 int panel_spi_drv_remove(struct panel_device *panel)
 {
+	struct panel_spi_dev *spi_dev = &panel->panel_spi_dev;
+
+	mutex_lock(&panel_spi_lock);
+	if (spi_dev->spi) {
+		spi_dev->spi_info.ready = false;
+		misc_deregister(&spi_dev->dev);
+		spi_unregister_driver(&panel_spi_driver);
+		put_device(&spi_dev->spi->dev);
+		spi_dev->spi = NULL;
+		devm_kfree(panel->dev, spi_dev->read_buf_data);
+		devm_kfree(panel->dev, spi_dev->setparam_buffer);
+	}
+	mutex_unlock(&panel_spi_lock);
+
 	return 0;
 }
 

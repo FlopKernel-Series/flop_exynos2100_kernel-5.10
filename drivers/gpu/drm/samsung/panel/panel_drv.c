@@ -5279,6 +5279,10 @@ EXPORT_SYMBOL(panel_device_create);
 
 void panel_device_destroy(struct panel_device *panel)
 {
+#ifdef CONFIG_SUPPORT_POC_SPI
+	if (panel)
+		panel_spi_drv_remove(panel);
+#endif
 	kfree(panel);
 }
 EXPORT_SYMBOL(panel_device_destroy);
