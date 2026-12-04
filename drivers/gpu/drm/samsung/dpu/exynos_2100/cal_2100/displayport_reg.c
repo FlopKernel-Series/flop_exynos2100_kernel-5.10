@@ -9,6 +9,7 @@
  * published by the Free Software Foundation.
 */
 
+#include <video/videomode.h>
 #include <cal_config.h>
 #include <dp_cal.h>
 #include "../exynos_drm_dp.h"
@@ -802,11 +803,53 @@ void dp_reg_video_format_register_setting(u32 sst_id,
 	displayport_dbg("reg set - h pol: %d", val);
 }
 
+#ifdef FEATURE_USE_DRM_EDID_PARSER
+void dp_reg_drm_mode_register_setting(u32 sst_id)
+{
+	struct dp_device *dp = get_dp_drvdata();
+	struct videomode vm;
+	u32 val;
+
+	drm_display_mode_to_videomode(&dp->cur_mode, &vm);
+
+	displayport_write(SST1_VIDEO_VERTICAL_TOTAL_PIXELS + 0x1000 * sst_id,
+			  dp->cur_mode.vtotal);
+	displayport_write(SST1_VIDEO_HORIZONTAL_TOTAL_PIXELS + 0x1000 * sst_id,
+			  dp->cur_mode.htotal);
+	displayport_write(SST1_VIDEO_VERTICAL_ACTIVE + 0x1000 * sst_id,
+			  vm.vactive);
+	displayport_write(SST1_VIDEO_VERTICAL_FRONT_PORCH + 0x1000 * sst_id,
+			  vm.vfront_porch);
+	displayport_write(SST1_VIDEO_VERTICAL_BACK_PORCH + 0x1000 * sst_id,
+			  vm.vback_porch);
+	displayport_write(SST1_VIDEO_HORIZONTAL_ACTIVE + 0x1000 * sst_id,
+			  vm.hactive);
+	displayport_write(SST1_VIDEO_HORIZONTAL_FRONT_PORCH + 0x1000 * sst_id,
+			  vm.hfront_porch);
+	displayport_write(SST1_VIDEO_HORIZONTAL_BACK_PORCH + 0x1000 * sst_id,
+			  vm.hback_porch);
+
+	val = (dp->cur_mode.flags & DRM_MODE_FLAG_NVSYNC) ?
+	      SYNC_NEGATIVE : SYNC_POSITIVE;
+	displayport_write_mask(SST1_VIDEO_CONTROL + 0x1000 * sst_id,
+			       val, VSYNC_POLARITY);
+
+	val = (dp->cur_mode.flags & DRM_MODE_FLAG_NHSYNC) ?
+	      SYNC_NEGATIVE : SYNC_POSITIVE;
+	displayport_write_mask(SST1_VIDEO_CONTROL + 0x1000 * sst_id,
+			       val, HSYNC_POLARITY);
+}
+#endif
+
 u32 dp_reg_get_video_clk(void)
 {
 	struct dp_device *dp = get_dp_drvdata();
 
+#ifdef FEATURE_USE_DRM_EDID_PARSER
+	return dp->cur_mode.clock * 1000;
+#else
 	return supported_videos[dp->cur_video].dv_timings.bt.pixelclock;
+#endif
 }
 
 u32 dp_reg_get_ls_clk(struct dp_cal_res *cal_res)
@@ -1551,7 +1594,11 @@ void dp_reg_set_video_config(struct dp_cal_res *cal_res,
 	dp_reg_set_daynamic_range(SST1, (range)?CEA_RANGE:VESA_RANGE);
 	displayport_write_mask(SST1_VIDEO_CONTROL, bpc, BPC);	/* 0 : 6bits, 1 : 8bits */
 	displayport_write_mask(SST1_VIDEO_CONTROL, 0, COLOR_FORMAT);	/* RGB */
+#ifdef FEATURE_USE_DRM_EDID_PARSER
+	dp_reg_drm_mode_register_setting(SST1);
+#else
 	dp_reg_video_format_register_setting(SST1, video_format);
+#endif
 	dp_reg_set_video_clock(cal_res);
 	dp_reg_set_active_symbol(cal_res);
 	displayport_write_mask(SST1_VIDEO_MASTER_TIMING_GEN,
