@@ -28,6 +28,7 @@
 #include <drm/drm_modes.h>
 #include <drm/drm_modeset_lock.h>
 #include <drm/drm_plane.h>
+#include <drm/drm_probe_helper.h>
 #include <drm/drm_vblank.h>
 #include <drm/drm_writeback.h>
 
@@ -93,6 +94,9 @@ struct exynos_fb_hwc_dev {
 	u32 pending_req_fps;
 	u32 vsync_config_id;
 	ktime_t vsync_applied_time;
+
+	struct kthread_worker *commit_worker;
+	atomic_t pending_commits;
 };
 
 struct dpu30_fmt_desc {
@@ -368,6 +372,304 @@ static struct dp_device *hwc_find_dp(struct decon_device *decon)
 		return NULL;
 
 	return container_of(conn, struct dp_device, connector);
+}
+
+static void hwc_drm_mode_to_v4l2_timings(const struct drm_display_mode *mode,
+					 struct v4l2_dv_timings *timings)
+{
+	struct v4l2_bt_timings *bt = &timings->bt;
+
+	memset(timings, 0, sizeof(*timings));
+	timings->type = V4L2_DV_BT_656_1120;
+	bt->width = mode->hdisplay;
+	bt->height = mode->vdisplay;
+	bt->interlaced = (mode->flags & DRM_MODE_FLAG_INTERLACE) ?
+			 V4L2_DV_INTERLACED : V4L2_DV_PROGRESSIVE;
+	bt->polarities =
+		((mode->flags & DRM_MODE_FLAG_PVSYNC) ? V4L2_DV_VSYNC_POS_POL : 0) |
+		((mode->flags & DRM_MODE_FLAG_PHSYNC) ? V4L2_DV_HSYNC_POS_POL : 0);
+	bt->pixelclock = (u64)mode->clock * 1000ULL;
+	bt->hfrontporch = mode->hsync_start - mode->hdisplay;
+	bt->hsync = mode->hsync_end - mode->hsync_start;
+	bt->hbackporch = mode->htotal - mode->hsync_end;
+	bt->vfrontporch = mode->vsync_start - mode->vdisplay;
+	bt->vsync = mode->vsync_end - mode->vsync_start;
+	bt->vbackporch = mode->vtotal - mode->vsync_end;
+}
+
+static bool hwc_v4l2_timings_match_mode(const struct v4l2_dv_timings *timings,
+					const struct drm_display_mode *mode)
+{
+	const struct v4l2_bt_timings *bt = &timings->bt;
+	u32 clock_khz = (u32)div_u64(bt->pixelclock + 500ULL, 1000ULL);
+
+	if (bt->width != mode->hdisplay || bt->height != mode->vdisplay)
+		return false;
+	if (abs((int)clock_khz - mode->clock) > 1)
+		return false;
+	if (bt->hfrontporch != mode->hsync_start - mode->hdisplay ||
+	    bt->hsync != mode->hsync_end - mode->hsync_start ||
+	    bt->hbackporch != mode->htotal - mode->hsync_end)
+		return false;
+	if (bt->vfrontporch != mode->vsync_start - mode->vdisplay ||
+	    bt->vsync != mode->vsync_end - mode->vsync_start ||
+	    bt->vbackporch != mode->vtotal - mode->vsync_end)
+		return false;
+
+	return true;
+}
+
+static void hwc_ensure_dp_modes(struct dp_device *dp, bool force)
+{
+	struct drm_device *drm_dev;
+
+	if (!dp || dp->hpd_current_state != EXYNOS_HPD_PLUG)
+		return;
+
+	drm_dev = dp->connector.dev;
+	mutex_lock(&drm_dev->mode_config.mutex);
+	if (force || list_empty(&dp->connector.modes))
+		drm_helper_probe_single_connector_modes(&dp->connector, 4096, 2160);
+	mutex_unlock(&drm_dev->mode_config.mutex);
+}
+
+static int hwc_dp_apply_mode(struct exynos_fb_hwc_dev *hdev, struct dp_device *dp,
+			     const struct drm_display_mode *target)
+{
+	struct drm_device *drm_dev = hdev->ctx->drm_dev;
+	struct drm_crtc *crtc = &hdev->decon->crtc->base;
+	struct drm_modeset_acquire_ctx ctx;
+	struct drm_atomic_state *state;
+	struct drm_crtc_state *crtc_state;
+	struct drm_connector_state *conn_state;
+	int ret;
+
+	drm_mode_copy(&dp->cur_mode, target);
+
+	if (!crtc->state || !crtc->state->active)
+		return 0;
+
+	drm_modeset_acquire_init(&ctx, 0);
+retry:
+	state = drm_atomic_state_alloc(drm_dev);
+	if (!state) {
+		ret = -ENOMEM;
+		goto out_fini;
+	}
+	state->acquire_ctx = &ctx;
+
+	crtc_state = drm_atomic_get_crtc_state(state, crtc);
+	if (IS_ERR(crtc_state)) {
+		ret = PTR_ERR(crtc_state);
+		goto out_put;
+	}
+
+	conn_state = drm_atomic_get_connector_state(state, &dp->connector);
+	if (IS_ERR(conn_state)) {
+		ret = PTR_ERR(conn_state);
+		goto out_put;
+	}
+
+	ret = drm_atomic_set_mode_for_crtc(crtc_state, target);
+	if (ret)
+		goto out_put;
+
+	ret = drm_atomic_set_crtc_for_connector(conn_state, crtc);
+	if (ret)
+		goto out_put;
+
+	ret = drm_atomic_commit(state);
+out_put:
+	drm_atomic_state_put(state);
+	if (ret == -EDEADLK) {
+		drm_modeset_backoff(&ctx);
+		goto retry;
+	}
+out_fini:
+	drm_modeset_drop_locks(&ctx);
+	drm_modeset_acquire_fini(&ctx);
+	return ret;
+}
+
+static int hwc_dp_set_preset(struct exynos_fb_hwc_dev *hdev, struct dp_device *dp,
+			     const struct v4l2_dv_timings *timings)
+{
+	struct drm_display_mode *m;
+	struct drm_display_mode target;
+	bool found = false;
+
+	if (dp->hpd_current_state == EXYNOS_HPD_UNPLUG)
+		return 0;
+
+	hwc_ensure_dp_modes(dp, false);
+
+	mutex_lock(&hdev->ctx->drm_dev->mode_config.mutex);
+	list_for_each_entry(m, &dp->connector.modes, head) {
+		if (hwc_v4l2_timings_match_mode(timings, m)) {
+			drm_mode_copy(&target, m);
+			found = true;
+			break;
+		}
+	}
+	if (!found) {
+		list_for_each_entry(m, &dp->connector.modes, head) {
+			if (m->hdisplay == timings->bt.width &&
+			    m->vdisplay == timings->bt.height) {
+				drm_mode_copy(&target, m);
+				found = true;
+				break;
+			}
+		}
+	}
+	mutex_unlock(&hdev->ctx->drm_dev->mode_config.mutex);
+
+	if (!found)
+		return -EINVAL;
+
+	return hwc_dp_apply_mode(hdev, dp, &target);
+}
+
+#define HWC_DP_MAX_ENUM_MODES	64
+
+static int hwc_dp_enum_preset(struct exynos_fb_hwc_dev *hdev,
+			      struct dp_device *dp,
+			      struct v4l2_enum_dv_timings *etimings)
+{
+	const struct drm_display_mode *modes[HWC_DP_MAX_ENUM_MODES];
+	struct drm_display_mode *m;
+	u32 i, j, cnt = 0;
+
+	if (dp->hpd_current_state != EXYNOS_HPD_PLUG) {
+		if (etimings->index == 0) {
+			etimings->timings = supported_videos[V640X480P60].dv_timings;
+			return 0;
+		}
+		return -E2BIG;
+	}
+
+	hwc_ensure_dp_modes(dp, etimings->index == 0);
+
+	mutex_lock(&hdev->ctx->drm_dev->mode_config.mutex);
+	list_for_each_entry(m, &dp->connector.modes, head) {
+		bool is_vga = (m->hdisplay == 640 && m->vdisplay == 480);
+		int vref = drm_mode_vrefresh(m);
+		bool dup = false;
+
+		if (m->flags & DRM_MODE_FLAG_INTERLACE)
+			continue;
+		if (!is_vga && dp->cur_pix_clk && m->clock > (int)dp->cur_pix_clk)
+			continue;
+
+		for (i = 0; i < cnt; i++) {
+			if (modes[i]->hdisplay == m->hdisplay &&
+			    modes[i]->vdisplay == m->vdisplay &&
+			    drm_mode_vrefresh(modes[i]) == vref) {
+				dup = true;
+				break;
+			}
+		}
+		if (dup)
+			continue;
+
+		if (cnt < HWC_DP_MAX_ENUM_MODES)
+			modes[cnt++] = m;
+	}
+
+	/* Sort ascending by pixel clock (then area) to match dpu30 preset order */
+	for (i = 1; i < cnt; i++) {
+		const struct drm_display_mode *key = modes[i];
+		u64 key_area = (u64)key->hdisplay * key->vdisplay;
+
+		j = i;
+		while (j > 0) {
+			u64 prev_area = (u64)modes[j - 1]->hdisplay *
+					modes[j - 1]->vdisplay;
+
+			if (modes[j - 1]->clock < key->clock ||
+			    (modes[j - 1]->clock == key->clock &&
+			     prev_area <= key_area))
+				break;
+			modes[j] = modes[j - 1];
+			j--;
+		}
+		modes[j] = key;
+	}
+
+	if (etimings->index < cnt) {
+		hwc_drm_mode_to_v4l2_timings(modes[etimings->index],
+					     &etimings->timings);
+		mutex_unlock(&hdev->ctx->drm_dev->mode_config.mutex);
+		return 0;
+	}
+
+	mutex_unlock(&hdev->ctx->drm_dev->mode_config.mutex);
+	return -E2BIG;
+}
+
+static int hwc_get_dp_config(struct exynos_fb_hwc_dev *hdev, unsigned long arg)
+{
+	struct dp_device *dp = hwc_find_dp(hdev->decon);
+	struct dpu30_displayport_data data;
+	int ret = 0;
+
+	if (!dp)
+		return -ENODEV;
+
+	if (copy_from_user(&data, (void __user *)arg, sizeof(data)))
+		return -EFAULT;
+
+	switch (data.state) {
+	case DPU30_DP_STATE_PRESET:
+		if (dp->cur_mode.hdisplay && dp->cur_mode.vdisplay)
+			hwc_drm_mode_to_v4l2_timings(&dp->cur_mode, &data.timings);
+		else
+			data.timings = supported_videos[V640X480P60].dv_timings;
+		break;
+	case DPU30_DP_STATE_ENUM_PRESET:
+		ret = hwc_dp_enum_preset(hdev, dp, &data.etimings);
+		break;
+	case DPU30_DP_STATE_HDR_INFO:
+		data.hdr_support = (int)dp->rx_edid_data.hdr_support;
+		break;
+	case DPU30_DP_STATE_AUDIO:
+		data.audio_info = edid_audio_informs(dp);
+		break;
+	default:
+		ret = -EINVAL;
+		break;
+	}
+
+	if (!ret && copy_to_user((void __user *)arg, &data, sizeof(data)))
+		return -EFAULT;
+
+	return ret;
+}
+
+static int hwc_set_dp_config(struct exynos_fb_hwc_dev *hdev, unsigned long arg)
+{
+	struct dp_device *dp = hwc_find_dp(hdev->decon);
+	struct dpu30_displayport_data data;
+	int ret = 0;
+
+	if (!dp)
+		return -ENODEV;
+
+	if (copy_from_user(&data, (void __user *)arg, sizeof(data)))
+		return -EFAULT;
+
+	switch (data.state) {
+	case DPU30_DP_STATE_PRESET:
+		ret = hwc_dp_set_preset(hdev, dp, &data.timings);
+		break;
+	case DPU30_DP_STATE_RECONNECTION:
+		dp_set_reconnection(dp);
+		break;
+	default:
+		ret = -EINVAL;
+		break;
+	}
+
+	return ret;
 }
 #endif
 
@@ -658,7 +960,13 @@ static int hwc_get_disp_info(struct exynos_fb_hwc_dev *hdev, unsigned long arg)
 		info.mres_info.number = n;
 	} else if (hdev->decon->crtc->base.state) {
 		const struct drm_display_mode *m = &hdev->decon->crtc->base.state->mode;
+#if IS_ENABLED(CONFIG_DRM_SAMSUNG_DP)
+		struct dp_device *dp = hwc_find_dp(hdev->decon);
 
+		if ((!m->hdisplay || !m->vdisplay) && dp &&
+		    dp->cur_mode.hdisplay && dp->cur_mode.vdisplay)
+			m = &dp->cur_mode;
+#endif
 		info.mres_info.number = 1;
 		info.mres_info.res_info[0].width = m->hdisplay;
 		info.mres_info.res_info[0].height = m->vdisplay;
@@ -1144,6 +1452,11 @@ static int hwc_get_edid(struct exynos_fb_hwc_dev *hdev, unsigned long arg)
 		return -ENOMEM;
 
 	conn = hwc_find_connector(hdev->decon, -1);
+#if IS_ENABLED(CONFIG_DRM_SAMSUNG_DP)
+	if (conn && conn->connector_type == DRM_MODE_CONNECTOR_DisplayPort &&
+	    !conn->edid_blob_ptr)
+		hwc_ensure_dp_modes(hwc_find_dp(hdev->decon), false);
+#endif
 	if (conn && conn->edid_blob_ptr && conn->edid_blob_ptr->data) {
 		size_t copy_len = min_t(size_t, conn->edid_blob_ptr->length,
 					sizeof(edid->edid_data));
@@ -1180,6 +1493,9 @@ static int hwc_set_power_mode_val(struct exynos_fb_hwc_dev *hdev, u32 pwr_mode)
 	if (pwr_mode >= DPU30_PWR_MAX)
 		return -EINVAL;
 
+	if (hdev->commit_worker && atomic_read(&hdev->pending_commits))
+		kthread_flush_worker(hdev->commit_worker);
+
 	active = (pwr_mode != DPU30_PWR_OFF);
 
 	drm_modeset_acquire_init(&ctx, 0);
@@ -1209,6 +1525,26 @@ retry:
 
 	crtc_state->active = active;
 
+	if (!active) {
+		struct drm_plane *plane;
+
+		drm_for_each_plane(plane, drm_dev) {
+			struct drm_plane_state *pstate;
+
+			if (!plane->state || plane->state->crtc != crtc)
+				continue;
+			pstate = drm_atomic_get_plane_state(state, plane);
+			if (IS_ERR(pstate)) {
+				ret = PTR_ERR(pstate);
+				goto out_put;
+			}
+			ret = drm_atomic_set_crtc_for_plane(pstate, NULL);
+			if (ret)
+				goto out_put;
+			drm_atomic_set_fb_for_plane(pstate, NULL);
+		}
+	}
+
 	if (conn) {
 		conn_state = drm_atomic_get_connector_state(state, conn);
 		if (IS_ERR(conn_state)) {
@@ -1216,16 +1552,33 @@ retry:
 			goto out_put;
 		}
 		if (active && !crtc_state->enable) {
-			struct drm_display_mode *m =
-				hwc_match_mode(conn, &crtc_state->mode, 0, 0, 0, false);
+			const struct drm_display_mode *pref = &crtc_state->mode;
+			struct drm_display_mode *m;
+
+#if IS_ENABLED(CONFIG_DRM_SAMSUNG_DP)
+			if (conn->connector_type == DRM_MODE_CONNECTOR_DisplayPort) {
+				struct dp_device *dp = container_of(conn, struct dp_device,
+								    connector);
+
+				if (dp->cur_mode.hdisplay && dp->cur_mode.vdisplay)
+					pref = &dp->cur_mode;
+			}
+#endif
+			m = hwc_match_mode(conn, pref, 0, 0, 0, false);
 
 			if (m) {
 				ret = drm_atomic_set_mode_for_crtc(crtc_state, m);
 				if (ret)
 					goto out_put;
 			}
+		} else if (!active &&
+			   conn->connector_type == DRM_MODE_CONNECTOR_DisplayPort) {
+			ret = drm_atomic_set_mode_for_crtc(crtc_state, NULL);
+			if (ret)
+				goto out_put;
 		}
-		if (active || !crtc_state->enable) {
+		if (active || !crtc_state->enable ||
+		    conn->connector_type == DRM_MODE_CONNECTOR_DisplayPort) {
 			ret = drm_atomic_set_crtc_for_connector(conn_state,
 								active ? crtc : NULL);
 			if (ret)
@@ -1552,6 +1905,7 @@ static int hwc_apply_plane_state(struct drm_atomic_state *state,
 				 struct drm_crtc *crtc,
 				 struct drm_plane *plane,
 				 struct drm_framebuffer *fb,
+				 struct dma_fence *acq_fence,
 				 const struct dpu30_win_config *cfg,
 				 u32 zpos,
 				 bool is_color)
@@ -1604,14 +1958,10 @@ static int hwc_apply_plane_state(struct drm_atomic_state *state,
 		ps->rotation = (cfg->dpp_parm.rot < ARRAY_SIZE(dpu30_rot_map)) ?
 			dpu30_rot_map[cfg->dpp_parm.rot] : DRM_MODE_ROTATE_0;
 
-		if (cfg->acq_fence >= 0) {
-			struct dma_fence *in_fence = sync_file_get_fence(cfg->acq_fence);
-
-			if (!in_fence)
-				return -EINVAL;
+		if (acq_fence) {
 			if (ps->fence)
 				dma_fence_put(ps->fence);
-			ps->fence = in_fence;
+			ps->fence = dma_fence_get(acq_fence);
 		}
 	}
 
@@ -1781,8 +2131,55 @@ static int hwc_finish_off_state_config(struct dpu30_win_config_data *data)
 	return (data->retire_fence < 0) ? data->retire_fence : 0;
 }
 
-static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
-				 struct dpu30_win_config_data *data)
+struct hwc_prepared_win {
+	struct drm_plane *plane;
+	struct drm_framebuffer *fb;
+	struct dma_fence *acq_fence;
+	struct dpu30_win_config cfg;
+	bool is_color;
+};
+
+struct hwc_async_commit {
+	struct kthread_work work;
+	struct exynos_fb_hwc_dev *hdev;
+	struct hwc_prepared_win wins[DPU30_MAX_DECON_WIN];
+	struct dma_fence *out_fence;
+	unsigned long used_dpp_mask;
+	struct drm_clip_rect partial_clip;
+	bool has_partial;
+	bool fp_mask;
+	bool modeset_only;
+};
+
+static void hwc_release_prepared_wins(struct hwc_prepared_win *wins)
+{
+	int i;
+
+	for (i = 0; i < DPU30_MAX_DECON_WIN; i++) {
+		if (wins[i].fb) {
+			drm_framebuffer_put(wins[i].fb);
+			wins[i].fb = NULL;
+		}
+		if (wins[i].acq_fence) {
+			dma_fence_put(wins[i].acq_fence);
+			wins[i].acq_fence = NULL;
+		}
+		wins[i].plane = NULL;
+	}
+}
+
+static int hwc_submit_prepared_commit(struct exynos_fb_hwc_dev *hdev,
+				      const struct hwc_prepared_win *wins,
+				      unsigned long used_dpp_mask,
+				      const struct drm_clip_rect *partial_clip,
+				      bool has_partial,
+				      struct dpu30_win_config_data *wb_data,
+				      u32 req_w, u32 req_h, u32 req_fps,
+				      bool fp_mask, bool need_modeset,
+				      bool prefer_phs, bool modeset_only,
+				      struct dma_fence *out_fence,
+				      struct dma_fence **wb_fence_out,
+				      bool allow_busy_wait)
 {
 	struct decon_device *decon = hdev->decon;
 	struct drm_device *drm_dev = decon->drm_dev;
@@ -1793,31 +2190,17 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 	struct drm_crtc_state *crtc_state;
 	struct exynos_drm_crtc_state *exynos_crtc_state;
 	struct drm_pending_vblank_event *vbl_ev;
-	struct dma_fence *out_fence, *wb_fence;
-	unsigned long used_dpp_mask;
-	u32 req_w, req_h, req_fps;
-	bool fp_mask;
-	bool need_modeset;
-	bool prefer_phs;
-	bool modeset_only;
-	bool has_active_win;
+	struct dma_fence *wb_fence = NULL;
 	int busy_retries = 0;
 	int i, ret;
 
 	drm_modeset_acquire_init(&ctx, 0);
 retry:
 	vbl_ev = NULL;
-	out_fence = NULL;
-	wb_fence = NULL;
-	used_dpp_mask = 0;
-	req_w = 0;
-	req_h = 0;
-	req_fps = data->fps;
-	fp_mask = false;
-	need_modeset = false;
-	prefer_phs = false;
-	modeset_only = false;
-	has_active_win = false;
+	if (wb_fence) {
+		dma_fence_put(wb_fence);
+		wb_fence = NULL;
+	}
 
 	state = drm_atomic_state_alloc(drm_dev);
 	if (!state) {
@@ -1832,6 +2215,219 @@ retry:
 		goto out_put_state;
 	}
 	exynos_crtc_state = to_exynos_crtc_state(crtc_state);
+
+	if (!crtc_state->active && decon->config.out_type != DECON_OUT_WB) {
+		ret = -ENODEV;
+		goto out_put_state;
+	}
+
+	if (conn) {
+		bool need_conn_state = need_modeset ||
+			(req_fps && req_fps != drm_mode_vrefresh(&crtc_state->mode));
+#if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
+		if (conn->connector_type == DRM_MODE_CONNECTOR_DSI && conn->state &&
+		    to_exynos_connector_state(conn->state)->fingerprint_mask != fp_mask)
+			need_conn_state = true;
+#endif
+		if (need_conn_state) {
+			struct drm_connector_state *conn_state =
+				drm_atomic_get_connector_state(state, conn);
+
+			if (IS_ERR(conn_state)) {
+				ret = PTR_ERR(conn_state);
+				goto out_put_state;
+			}
+#if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
+			if (conn->connector_type == DRM_MODE_CONNECTOR_DSI)
+				to_exynos_connector_state(conn_state)->fingerprint_mask = fp_mask;
+#endif
+			if (need_modeset ||
+			    (req_fps && req_fps != drm_mode_vrefresh(&crtc_state->mode))) {
+				struct drm_display_mode *m =
+					hwc_match_mode(conn, &crtc_state->mode,
+						       req_w, req_h, req_fps, prefer_phs);
+
+				if (m && !drm_mode_equal(m, &crtc_state->mode)) {
+					ret = drm_atomic_set_mode_for_crtc(crtc_state, m);
+					if (ret)
+						goto out_put_state;
+					if (conn_state->crtc != crtc) {
+						ret = drm_atomic_set_crtc_for_connector(conn_state, crtc);
+						if (ret)
+							goto out_put_state;
+					}
+				}
+			}
+		}
+	}
+
+	for (i = 0; i < DPU30_MAX_DECON_WIN; i++) {
+		if (!wins[i].plane || !wins[i].fb)
+			continue;
+
+		ret = hwc_apply_plane_state(state, crtc, wins[i].plane,
+					    wins[i].fb, wins[i].acq_fence,
+					    &wins[i].cfg, i, wins[i].is_color);
+		if (ret) {
+			pr_err_ratelimited("exynos-fb-hwc: win%d apply failed (%d) acq=%d\n",
+					   i, ret, wins[i].cfg.acq_fence);
+			goto out_put_state;
+		}
+	}
+
+	if (!modeset_only) {
+		for (i = 0; i < decon->dpp_cnt && i < DPU30_MAX_DECON_WIN; i++) {
+			struct dpp_device *dpp = decon->dpp[i];
+			struct drm_plane_state *ps;
+
+			if (!dpp || test_bit(i, &used_dpp_mask))
+				continue;
+			if (!dpp->plane.base.state || dpp->plane.base.state->crtc != crtc)
+				continue;
+
+			ps = drm_atomic_get_plane_state(state, &dpp->plane.base);
+			if (IS_ERR(ps)) {
+				ret = PTR_ERR(ps);
+				goto out_put_state;
+			}
+			ret = drm_atomic_set_crtc_for_plane(ps, NULL);
+			if (ret)
+				goto out_put_state;
+			drm_atomic_set_fb_for_plane(ps, NULL);
+		}
+	}
+
+	drm_property_blob_put(exynos_crtc_state->partial);
+	exynos_crtc_state->partial = NULL;
+	if (has_partial) {
+		struct drm_property_blob *blob =
+			drm_property_create_blob(drm_dev, sizeof(*partial_clip),
+						 partial_clip);
+
+		if (IS_ERR(blob)) {
+			ret = PTR_ERR(blob);
+			goto out_put_state;
+		}
+		exynos_crtc_state->partial = blob;
+	}
+
+	if (wb_data) {
+		ret = hwc_setup_writeback(hdev, state, wb_data, &wb_fence);
+		if (ret) {
+			pr_err_ratelimited("exynos-fb-hwc: writeback setup failed (%d)\n", ret);
+			goto out_put_state;
+		}
+	}
+
+	vbl_ev = kzalloc(sizeof(*vbl_ev), GFP_KERNEL);
+	if (!vbl_ev) {
+		ret = -ENOMEM;
+		goto out_put_state;
+	}
+	vbl_ev->event.base.type = DRM_EVENT_FLIP_COMPLETE;
+	vbl_ev->event.base.length = sizeof(vbl_ev->event);
+	vbl_ev->event.vbl.crtc_id = crtc->base.id;
+	vbl_ev->base.event = &vbl_ev->event.base;
+	vbl_ev->base.fence = out_fence;
+	dma_fence_get(out_fence);
+	crtc_state->event = vbl_ev;
+
+	ret = drm_atomic_nonblocking_commit(state);
+	if (ret) {
+		if (ret != -EBUSY || (allow_busy_wait && busy_retries >= 15))
+			pr_err_ratelimited("exynos-fb-hwc: atomic commit failed (%d) modeset=%d\n",
+					   ret, drm_atomic_crtc_needs_modeset(crtc_state));
+		crtc_state->event = NULL;
+		dma_fence_put(out_fence);
+		kfree(vbl_ev);
+		goto out_put_state;
+	}
+
+	if (wb_fence_out) {
+		*wb_fence_out = wb_fence;
+		wb_fence = NULL;
+	}
+
+out_put_state:
+	drm_atomic_state_put(state);
+	if (ret == -EDEADLK) {
+		drm_modeset_backoff(&ctx);
+		goto retry;
+	}
+	if (ret == -EBUSY && allow_busy_wait && busy_retries++ < 15) {
+		struct drm_crtc_commit *commit;
+
+		drm_modeset_drop_locks(&ctx);
+		spin_lock(&crtc->commit_lock);
+		commit = list_first_entry_or_null(&crtc->commit_list,
+						  struct drm_crtc_commit,
+						  commit_entry);
+		if (commit)
+			drm_crtc_commit_get(commit);
+		spin_unlock(&crtc->commit_lock);
+
+		if (commit) {
+			wait_for_completion_timeout(&commit->hw_done,
+						    msecs_to_jiffies(100));
+			drm_crtc_commit_put(commit);
+		} else {
+			usleep_range(1000, 2000);
+		}
+		goto retry;
+	}
+out_fini:
+	if (wb_fence)
+		dma_fence_put(wb_fence);
+	drm_modeset_drop_locks(&ctx);
+	drm_modeset_acquire_fini(&ctx);
+	return ret;
+}
+
+static void hwc_async_commit_fn(struct kthread_work *work)
+{
+	struct hwc_async_commit *ac =
+		container_of(work, struct hwc_async_commit, work);
+	struct exynos_fb_hwc_dev *hdev = ac->hdev;
+	int ret;
+
+	ret = hwc_submit_prepared_commit(hdev, ac->wins, ac->used_dpp_mask,
+					 &ac->partial_clip, ac->has_partial,
+					 NULL, 0, 0, 0, ac->fp_mask,
+					 false, false, ac->modeset_only,
+					 ac->out_fence, NULL, true);
+	if (ret)
+		dma_fence_signal(ac->out_fence);
+
+	hwc_release_prepared_wins(ac->wins);
+	dma_fence_put(ac->out_fence);
+	kfree(ac);
+	atomic_dec(&hdev->pending_commits);
+}
+
+static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
+				 struct dpu30_win_config_data *data)
+{
+	struct decon_device *decon = hdev->decon;
+	struct drm_device *drm_dev = decon->drm_dev;
+	struct drm_crtc *crtc = &decon->crtc->base;
+	struct hwc_prepared_win wins[DPU30_MAX_DECON_WIN] = { };
+	struct drm_clip_rect partial_clip = { };
+	struct dma_fence *out_fence = NULL, *wb_fence = NULL;
+	unsigned long used_dpp_mask = 0;
+	u32 req_w = 0, req_h = 0, req_fps = data->fps;
+	bool fp_mask = false;
+	bool need_modeset = false;
+	bool prefer_phs = false;
+	bool modeset_only = false;
+	bool has_active_win = false;
+	bool has_partial = false;
+	bool has_wb = false;
+	bool has_hdr_fd = false;
+	bool can_defer;
+	int i, ret;
+
+	if (hdev->commit_worker && atomic_read(&hdev->pending_commits))
+		kthread_flush_worker(hdev->commit_worker);
 
 	for (i = 0; i <= DPU30_WIN_UPDATE_IDX; i++) {
 		const struct dpu30_win_config *cfg = &data->config[i];
@@ -1858,11 +2454,6 @@ retry:
 		}
 	}
 
-	if (!crtc_state->active && decon->config.out_type != DECON_OUT_WB) {
-		ret = hwc_finish_off_state_config(data);
-		goto out_put_state;
-	}
-
 	for (i = 0; i < DPU30_MAX_DECON_WIN; i++) {
 		const struct dpu30_win_config *cfg = &data->config[i];
 
@@ -1875,6 +2466,9 @@ retry:
 		if (hwc_is_buffer_state(cfg->state) &&
 		    cfg->dst.w && cfg->dst.h && cfg->src.w && cfg->src.h) {
 			u32 ch = cfg->channel;
+
+			if (cfg->fd_hdr >= 0)
+				has_hdr_fd = true;
 
 			if (ch < MAX_DPP_CNT && get_dpp_drvdata(ch)) {
 				int idx;
@@ -1898,8 +2492,7 @@ retry:
 			hdev->pending_prefer_phs = prefer_phs;
 			hdev->has_pending_mode = true;
 		}
-		ret = hwc_finish_off_state_config(data);
-		goto out_put_state;
+		return hwc_finish_off_state_config(data);
 	}
 
 	if (!(need_modeset || req_fps) && hdev->has_pending_mode) {
@@ -1910,44 +2503,23 @@ retry:
 		need_modeset = true;
 	}
 
-	if (conn) {
-		struct drm_connector_state *conn_state =
-			drm_atomic_get_connector_state(state, conn);
+	if (data->config[DPU30_WIN_UPDATE_IDX].state == DPU30_WIN_STATE_UPDATE) {
+		const struct dpu30_frame *dst = &data->config[DPU30_WIN_UPDATE_IDX].dst;
 
-		if (IS_ERR(conn_state)) {
-			ret = PTR_ERR(conn_state);
-			goto out_put_state;
-		}
-#if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
-		if (conn->connector_type == DRM_MODE_CONNECTOR_DSI)
-			to_exynos_connector_state(conn_state)->fingerprint_mask = fp_mask;
-#endif
-		if (need_modeset ||
-		    (req_fps && req_fps != drm_mode_vrefresh(&crtc_state->mode))) {
-			struct drm_display_mode *m =
-				hwc_match_mode(conn, &crtc_state->mode,
-					       req_w, req_h, req_fps, prefer_phs);
-
-			if (m && !drm_mode_equal(m, &crtc_state->mode)) {
-				ret = drm_atomic_set_mode_for_crtc(crtc_state, m);
-				if (ret)
-					goto out_put_state;
-				if (conn_state->crtc != crtc) {
-					ret = drm_atomic_set_crtc_for_connector(conn_state, crtc);
-					if (ret)
-						goto out_put_state;
-				}
-			}
-		}
+		partial_clip.x1 = dst->x;
+		partial_clip.y1 = dst->y;
+		partial_clip.x2 = dst->x + dst->w;
+		partial_clip.y2 = dst->y + dst->h;
+		has_partial = true;
 	}
 
-	modeset_only = !has_active_win &&
-		(need_modeset || (req_fps && req_fps != drm_mode_vrefresh(&crtc_state->mode)));
+	has_wb = (data->config[DPU30_MAX_DECON_WIN + 1].state == DPU30_WIN_STATE_BUFFER);
 
 	for (i = 0; i < DPU30_MAX_DECON_WIN; i++) {
 		const struct dpu30_win_config *cfg = &data->config[i];
 		struct drm_plane *plane = NULL;
 		struct drm_framebuffer *fb = NULL;
+		struct dma_fence *acq_fence = NULL;
 		bool is_color = false;
 
 		if (!cfg->dst.w || !cfg->dst.h)
@@ -1966,7 +2538,15 @@ retry:
 				ret = PTR_ERR(fb);
 				pr_err_ratelimited("exynos-fb-hwc: win%d fb failed (%d) fmt=%u ch=%u fd=%d\n",
 						   i, ret, cfg->format, cfg->channel, cfg->fd_idma[0]);
-				goto out_put_state;
+				goto out_release_wins;
+			}
+			if (cfg->acq_fence >= 0) {
+				acq_fence = sync_file_get_fence(cfg->acq_fence);
+				if (!acq_fence) {
+					drm_framebuffer_put(fb);
+					ret = -EINVAL;
+					goto out_release_wins;
+				}
 			}
 		} else if (cfg->state == DPU30_WIN_STATE_COLOR) {
 			is_color = true;
@@ -1979,101 +2559,93 @@ retry:
 				ret = PTR_ERR(fb);
 				pr_err_ratelimited("exynos-fb-hwc: win%d color fb failed (%d)\n",
 						   i, ret);
-				goto out_put_state;
+				goto out_release_wins;
 			}
 		} else {
 			continue;
 		}
 
-		ret = hwc_apply_plane_state(state, crtc, plane, fb, cfg, i, is_color);
-		drm_framebuffer_put(fb);
-		if (ret) {
-			pr_err_ratelimited("exynos-fb-hwc: win%d apply failed (%d) acq=%d\n",
-					   i, ret, cfg->acq_fence);
-			goto out_put_state;
-		}
-	}
-
-	/* Clear planes attached to this CRTC unless this is a modeset-only commit */
-	if (!modeset_only) {
-		for (i = 0; i < decon->dpp_cnt && i < DPU30_MAX_DECON_WIN; i++) {
-			struct dpp_device *dpp = decon->dpp[i];
-			struct drm_plane_state *ps;
-
-			if (!dpp || test_bit(i, &used_dpp_mask))
-				continue;
-			if (!dpp->plane.base.state || dpp->plane.base.state->crtc != crtc)
-				continue;
-
-			ps = drm_atomic_get_plane_state(state, &dpp->plane.base);
-			if (IS_ERR(ps)) {
-				ret = PTR_ERR(ps);
-				goto out_put_state;
-			}
-			ret = drm_atomic_set_crtc_for_plane(ps, NULL);
-			if (ret)
-				goto out_put_state;
-			drm_atomic_set_fb_for_plane(ps, NULL);
-		}
-	}
-
-	/* Partial region */
-	drm_property_blob_put(exynos_crtc_state->partial);
-	exynos_crtc_state->partial = NULL;
-	if (data->config[DPU30_WIN_UPDATE_IDX].state == DPU30_WIN_STATE_UPDATE) {
-		const struct dpu30_frame *dst = &data->config[DPU30_WIN_UPDATE_IDX].dst;
-		struct drm_clip_rect clip = {
-			.x1 = dst->x,
-			.y1 = dst->y,
-			.x2 = dst->x + dst->w,
-			.y2 = dst->y + dst->h,
-		};
-		struct drm_property_blob *blob =
-			drm_property_create_blob(drm_dev, sizeof(clip), &clip);
-
-		if (IS_ERR(blob)) {
-			ret = PTR_ERR(blob);
-			goto out_put_state;
-		}
-		exynos_crtc_state->partial = blob;
-	}
-
-	ret = hwc_setup_writeback(hdev, state, data, &wb_fence);
-	if (ret) {
-		pr_err_ratelimited("exynos-fb-hwc: writeback setup failed (%d)\n", ret);
-		goto out_put_state;
+		wins[i].plane = plane;
+		wins[i].fb = fb;
+		wins[i].acq_fence = acq_fence;
+		wins[i].cfg = *cfg;
+		wins[i].is_color = is_color;
 	}
 
 	out_fence = hwc_create_fence(crtc->base.id,
 				     ++hdev->vsync_config_id, false);
 	if (!out_fence) {
 		ret = -ENOMEM;
-		goto out_put_state;
+		goto out_release_wins;
 	}
 
-	vbl_ev = kzalloc(sizeof(*vbl_ev), GFP_KERNEL);
-	if (!vbl_ev) {
-		ret = -ENOMEM;
-		goto out_put_fence;
-	}
-	vbl_ev->event.base.type = DRM_EVENT_FLIP_COMPLETE;
-	vbl_ev->event.base.length = sizeof(vbl_ev->event);
-	vbl_ev->event.vbl.crtc_id = crtc->base.id;
-	vbl_ev->base.event = &vbl_ev->event.base;
-	vbl_ev->base.fence = out_fence;
-	dma_fence_get(out_fence);
-	crtc_state->event = vbl_ev;
+	modeset_only = !has_active_win &&
+		(need_modeset ||
+		 (req_fps && crtc->state &&
+		  req_fps != drm_mode_vrefresh(&crtc->state->mode)));
 
-	ret = drm_atomic_nonblocking_commit(state);
-	if (ret) {
-		if (ret != -EBUSY || busy_retries >= 15)
-			pr_err_ratelimited("exynos-fb-hwc: atomic commit failed (%d) modeset=%d\n",
-					   ret, drm_atomic_crtc_needs_modeset(crtc_state));
-		crtc_state->event = NULL;
-		dma_fence_put(out_fence);
-		kfree(vbl_ev);
+	can_defer = hdev->commit_worker && !need_modeset && !req_fps &&
+		    !has_wb && !has_hdr_fd;
+
+	ret = hwc_submit_prepared_commit(hdev, wins, used_dpp_mask,
+					 &partial_clip, has_partial,
+					 has_wb ? data : NULL,
+					 req_w, req_h, req_fps,
+					 fp_mask, need_modeset, prefer_phs,
+					 modeset_only, out_fence, &wb_fence,
+					 !can_defer);
+	if (ret == -ENODEV) {
+		ret = hwc_finish_off_state_config(data);
 		goto out_put_fence;
 	}
+
+	if (ret == -EBUSY && can_defer) {
+		struct hwc_async_commit *ac = kzalloc(sizeof(*ac), GFP_KERNEL);
+
+		if (ac) {
+			kthread_init_work(&ac->work, hwc_async_commit_fn);
+			ac->hdev = hdev;
+			memcpy(ac->wins, wins, sizeof(wins));
+			memset(wins, 0, sizeof(wins));
+			ac->out_fence = out_fence;
+			ac->used_dpp_mask = used_dpp_mask;
+			ac->partial_clip = partial_clip;
+			ac->has_partial = has_partial;
+			ac->fp_mask = fp_mask;
+			ac->modeset_only = modeset_only;
+
+			if (has_active_win) {
+				hdev->presented_once = true;
+				hdev->has_pending_mode = false;
+			}
+			data->retire_fence = hwc_install_sync_fd(out_fence);
+			for (i = 0; i < DPU30_MAX_DECON_WIN; i++) {
+				if (hwc_is_buffer_state(data->config[i].state) ||
+				    data->config[i].state == DPU30_WIN_STATE_COLOR)
+					data->config[i].rel_fence = hwc_install_sync_fd(out_fence);
+			}
+			hdev->vsync_applied_time = ktime_get();
+
+			out_fence = NULL;
+			atomic_inc(&hdev->pending_commits);
+			kthread_queue_work(hdev->commit_worker, &ac->work);
+			return 0;
+		}
+
+		ret = hwc_submit_prepared_commit(hdev, wins, used_dpp_mask,
+						 &partial_clip, has_partial,
+						 NULL, req_w, req_h, req_fps,
+						 fp_mask, need_modeset, prefer_phs,
+						 modeset_only, out_fence, NULL,
+						 true);
+		if (ret == -ENODEV) {
+			ret = hwc_finish_off_state_config(data);
+			goto out_put_fence;
+		}
+	}
+
+	if (ret)
+		goto out_put_fence;
 
 	if (has_active_win) {
 		hdev->presented_once = true;
@@ -2097,36 +2669,8 @@ out_put_fence:
 		dma_fence_put(out_fence);
 	if (wb_fence)
 		dma_fence_put(wb_fence);
-out_put_state:
-	drm_atomic_state_put(state);
-	if (ret == -EDEADLK) {
-		drm_modeset_backoff(&ctx);
-		goto retry;
-	}
-	if (ret == -EBUSY && busy_retries++ < 15) {
-		struct drm_crtc_commit *commit;
-
-		drm_modeset_drop_locks(&ctx);
-		spin_lock(&crtc->commit_lock);
-		commit = list_first_entry_or_null(&crtc->commit_list,
-						  struct drm_crtc_commit,
-						  commit_entry);
-		if (commit)
-			drm_crtc_commit_get(commit);
-		spin_unlock(&crtc->commit_lock);
-
-		if (commit) {
-			wait_for_completion_timeout(&commit->flip_done,
-						    msecs_to_jiffies(100));
-			drm_crtc_commit_put(commit);
-		} else {
-			usleep_range(1000, 2000);
-		}
-		goto retry;
-	}
-out_fini:
-	drm_modeset_drop_locks(&ctx);
-	drm_modeset_acquire_fini(&ctx);
+out_release_wins:
+	hwc_release_prepared_wins(wins);
 	return ret;
 }
 
@@ -2330,9 +2874,15 @@ int exynos_drm_fb_hwc_ioctl(struct fb_info *info, unsigned int cmd,
 		ret = 0;
 		break;
 	case EXYNOS_GET_DISPLAYPORT_CONFIG:
+#if IS_ENABLED(CONFIG_DRM_SAMSUNG_DP)
+		ret = hwc_get_dp_config(hdev, arg);
+#else
+		ret = -ENODEV;
+#endif
+		break;
 	case EXYNOS_SET_DISPLAYPORT_CONFIG:
 #if IS_ENABLED(CONFIG_DRM_SAMSUNG_DP)
-		ret = hwc_find_dp(hdev->decon) ? 0 : -ENODEV;
+		ret = hwc_set_dp_config(hdev, arg);
 #else
 		ret = -ENODEV;
 #endif
@@ -2343,7 +2893,8 @@ int exynos_drm_fb_hwc_ioctl(struct fb_info *info, unsigned int cmd,
 		return -ENOTTY;
 	}
 
-	if (ret && ret != -ERESTARTSYS && ret != -EINTR)
+	if (ret && ret != -ERESTARTSYS && ret != -EINTR &&
+	    !(cmd == EXYNOS_GET_DISPLAYPORT_CONFIG && ret == -E2BIG))
 		pr_err_ratelimited("exynos-fb-hwc: decon%u ioctl cmd=0x%08x nr=%u failed (%d)\n",
 				   hdev->decon->id, cmd, _IOC_NR(cmd), ret);
 
@@ -2376,6 +2927,11 @@ EXPORT_SYMBOL_GPL(exynos_drm_fb_hwc_release);
 
 static int hwc_aux_fb_blank(int blank, struct fb_info *info)
 {
+	struct exynos_fb_hwc_dev *hdev = hwc_find_dev(info);
+
+	if (hdev && hdev->decon && (hdev->decon->config.out_type & DECON_OUT_DP))
+		return exynos_drm_fb_hwc_blank(blank, info);
+
 	return 0;
 }
 
@@ -2463,6 +3019,10 @@ int exynos_drm_fb_hwc_init(struct drm_device *drm_dev, struct fb_info *fb0)
 		hdev->pwr_mode = DPU30_PWR_OFF;
 		mutex_init(&hdev->lock);
 		init_waitqueue_head(&hdev->vsync_wait);
+		atomic_set(&hdev->pending_commits, 0);
+		hdev->commit_worker = kthread_create_worker(0, "decon%d-hwc", i);
+		if (IS_ERR(hdev->commit_worker))
+			hdev->commit_worker = NULL;
 
 		if (!device_create_file(decon->dev, &dev_attr_vsync))
 			hdev->sysfs_on_decon = true;
@@ -2489,6 +3049,12 @@ int exynos_drm_fb_hwc_init(struct drm_device *drm_dev, struct fb_info *fb0)
 		} else {
 			hdev->fbi = hwc_register_aux_fb(decon, fb0);
 			hdev->own_fbi = true;
+			if (decon->config.out_type & DECON_OUT_DP) {
+				hdev->vsync_thread = kthread_run(hwc_vsync_thread_fn,
+								 hdev, "decon%d-vsync", i);
+				if (IS_ERR(hdev->vsync_thread))
+					hdev->vsync_thread = NULL;
+			}
 			pr_info("exynos-fb-hwc: registered aux decon%d -> %s\n",
 				i, hdev->fbi ? dev_name(hdev->fbi->dev) : "failed");
 		}
@@ -2521,6 +3087,10 @@ void exynos_drm_fb_hwc_fini(struct drm_device *drm_dev)
 		if (!hdev)
 			continue;
 
+		if (hdev->commit_worker) {
+			kthread_destroy_worker(hdev->commit_worker);
+			hdev->commit_worker = NULL;
+		}
 		if (hdev->vsync_thread) {
 			kthread_stop(hdev->vsync_thread);
 			hdev->vsync_thread = NULL;
