@@ -3,4 +3,5 @@
 source "drivers/misc/samsung/vibrator/common/Kconfig"
 
 source "drivers/misc/samsung/vibrator/maxim/Kconfig"
+source "drivers/misc/samsung/vibrator/cs40l2x/Kconfig"
 

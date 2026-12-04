@@ -2,3 +2,4 @@
 obj-y				+= common/
 
 obj-y				+= maxim/
+obj-y				+= cs40l2x/
