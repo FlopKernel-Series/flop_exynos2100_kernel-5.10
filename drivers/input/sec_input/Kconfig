@@ -67,3 +67,5 @@ config SEC_INPUT_RAWDATA
 	help
 	  Say Y hear if you need to use rawdata.
 
+source "drivers/input/sec_input/synaptics/Kconfig"
+
