@@ -33,6 +33,7 @@ obj-$(CONFIG_INPUT_SEC_NOTIFIER) += sec_input_notifier.o
 obj-$(CONFIG_TOUCHSCREEN_SYNAPTICS_I2C) += synaptics/
 obj-$(CONFIG_TOUCHSCREEN_SYNAPTICS_SPI) += synaptics/
 obj-$(CONFIG_TOUCHSCREEN_SLSI) += slsi/
+obj-$(CONFIG_EPEN_WACOM_WEZ01) += wacom/
 
 ifneq ($(filter y m, $(CONFIG_SEC_KUNIT)),)
 ifneq ($(filter y m, $(CONFIG_UML)),)
