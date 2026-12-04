@@ -197,3 +197,5 @@ obj-$(CONFIG_KSU_NEXT)		+= ksunext/kernel/
 obj-$(CONFIG_KSU_FINASU)	+= finasu/kernel/
 
 obj-y				+= sensors/vl53l5/
+obj-y				+= uwb/uwb_logger/
+obj-y				+= uwb/
