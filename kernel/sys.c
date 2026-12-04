@@ -68,7 +68,7 @@
 #include <linux/kmsg_dump.h>
 /* Move somewhere else to avoid recompiling? */
 #include <generated/utsrelease.h>
-
+#include <linux/floppykernel.h>
 #include <linux/uaccess.h>
 #include <asm/io.h>
 #include <asm/unistd.h>
@@ -1290,6 +1290,80 @@ static int override_release(char __user *release, size_t len)
 		ret = copy_to_user(release, buf, copy + 1);
 	}
 	return ret;
+}
+
+static int fk_feature_get_state(u32 feature_id, u64 *value, bool *supported)
+{
+	if (!value || !supported)
+		return -EINVAL;
+
+	*value = 0;
+	*supported = false;
+
+	return 0;
+}
+
+static int fk_feature_get_info_by_index(u32 index,
+					struct prctl_fk_feature_info *info)
+{
+	if (!info)
+		return -EINVAL;
+
+	memset(info, 0, sizeof(*info));
+
+	return -ENOENT;
+}
+
+static int fk_feature_get_info_by_id(u32 feature_id,
+				     struct prctl_fk_feature_info *info)
+{
+	bool supported;
+	int ret;
+
+	if (!info)
+		return -EINVAL;
+
+	memset(info, 0, sizeof(*info));
+	info->feature_id = feature_id;
+
+	ret = fk_feature_get_state(feature_id, &info->value, &supported);
+	if (ret)
+		return ret;
+
+	if (supported)
+		info->flags |= PR_FK_FEATURE_SUPPORTED;
+
+	return 0;
+}
+
+static int prctl_get_fk_feature(unsigned long feature_id, unsigned long arg,
+				unsigned long arg4, unsigned long arg5)
+{
+	struct prctl_fk_feature_info info;
+	int ret;
+
+	if (arg5 || !arg)
+		return -EINVAL;
+
+	/*
+	 * Do not expose this interface as a detectable fingerprint to
+	 * ordinary apps: make unprivileged callers observe the same
+	 * -EINVAL they would get on a kernel without this extension.
+	 */
+	if (current_uid().val != 0)
+		return -EINVAL;
+
+	if (arg4 & PR_FK_FEATURE_BY_INDEX)
+		ret = fk_feature_get_info_by_index(feature_id, &info);
+	else
+		ret = fk_feature_get_info_by_id(feature_id, &info);
+	if (ret)
+		return ret;
+
+	if (copy_to_user((void __user *)arg, &info, sizeof(info)))
+		return -EFAULT;
+
+	return 0;
 }
 
 #ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME
@@ -2662,6 +2736,9 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
 			return -EINVAL;
 
 		error = (current->flags & PR_IO_FLUSHER) == PR_IO_FLUSHER;
+		break;
+	case PR_GET_FK_FEATURE:
+		error = prctl_get_fk_feature(arg2, arg3, arg4, arg5);
 		break;
 	case PR_SET_VMA:
 		error = prctl_set_vma(arg2, arg3, arg4, arg5);
