@@ -25,6 +25,7 @@
 #include <drm/drm_mipi_dsi.h>
 #include <linux/dma-buf.h>
 #include <linux/pm_runtime.h>
+#include <linux/sec_detect.h>
 
 #include <dpu_trace.h>
 
@@ -829,7 +830,7 @@ void exynos_atomic_commit_tail(struct drm_atomic_state *old_state)
 			ops->set_trigger(exynos_crtc, exynos_crtc_state);
 
 #if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
-		if (ops->set_fingerprint_mask)
+		if (sec_get_feat_support_mask_layer_fast() && ops->set_fingerprint_mask)
 			ops->set_fingerprint_mask(exynos_crtc, old_crtc_state, 1);
 #endif
 	}

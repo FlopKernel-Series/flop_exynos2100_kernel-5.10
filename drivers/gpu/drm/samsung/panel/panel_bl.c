@@ -490,7 +490,8 @@ static void panel_bl_update_acl_state(struct panel_bl_device *panel_bl)
 	panel_data = &panel->panel_data;
 
 #ifdef CONFIG_SUPPORT_HMD
-	if (panel_bl->props.id == PANEL_BL_SUBDEV_TYPE_HMD) {
+	if (sec_get_feat_support_hmd_fast() &&
+	    panel_bl->props.id == PANEL_BL_SUBDEV_TYPE_HMD) {
 		panel_bl->props.acl_opr = 0;
 		panel_bl->props.acl_pwrsave = ACL_PWRSAVE_OFF;
 		return;
@@ -504,7 +505,8 @@ static void panel_bl_update_acl_state(struct panel_bl_device *panel_bl)
 	}
 #endif
 #ifdef CONFIG_SUPPORT_MASK_LAYER
-	if (panel_bl->props.mask_layer_br_hook == MASK_LAYER_HOOK_ON) {
+	if (sec_get_feat_support_mask_layer_fast() &&
+	    panel_bl->props.mask_layer_br_hook == MASK_LAYER_HOOK_ON) {
 		panel_bl->props.acl_opr = 0;
 		panel_bl->props.acl_pwrsave = ACL_PWRSAVE_OFF;
 		return;
@@ -843,7 +845,7 @@ int panel_bl_set_brightness(struct panel_bl_device *panel_bl, int id, u32 send_c
 
 	//g_tracing_mark_write('C', "lcd_br", luminance);
 #ifdef CONFIG_SUPPORT_HMD
-	if (id == PANEL_BL_SUBDEV_TYPE_HMD)
+	if (sec_get_feat_support_hmd_fast() && id == PANEL_BL_SUBDEV_TYPE_HMD)
 		index = PANEL_HMD_BL_SEQ;
 #endif
 #ifdef CONFIG_SUPPORT_AOD_BL
@@ -852,7 +854,8 @@ int panel_bl_set_brightness(struct panel_bl_device *panel_bl, int id, u32 send_c
 #endif
 
 #ifdef CONFIG_EVASION_DISP_DET
-	if (panel->state.cur_state == PANEL_STATE_NORMAL)
+	if (sec_get_feat(SEC_FEAT_EVASION_DISP_DET) &&
+	    panel->state.cur_state == PANEL_STATE_NORMAL)
 		panel_disable_disp_det_irq(panel);
 #endif
 
@@ -879,7 +882,8 @@ int panel_bl_set_brightness(struct panel_bl_device *panel_bl, int id, u32 send_c
 	panel_bl_inc_brightness_set_count(panel_bl);
 
 #ifdef CONFIG_EVASION_DISP_DET
-	if (panel->state.cur_state == PANEL_STATE_NORMAL)
+	if (sec_get_feat(SEC_FEAT_EVASION_DISP_DET) &&
+	    panel->state.cur_state == PANEL_STATE_NORMAL)
 		panel_enable_disp_det_irq(panel);
 #endif
 	panel_bl_set_saved_flag(panel_bl, false);
@@ -936,7 +940,8 @@ int _panel_update_brightness(struct panel_device *panel, u32 send_cmd)
 	}
 
 #ifdef CONFIG_SUPPORT_MASK_LAYER
-	if (panel_bl->props.mask_layer_br_hook == MASK_LAYER_HOOK_ON) {
+	if (sec_get_feat_support_mask_layer_fast() &&
+	    panel_bl->props.mask_layer_br_hook == MASK_LAYER_HOOK_ON) {
 		brightness = panel_bl->props.mask_layer_br_target;
 		panel_info("mask_layer_br_hook (%d)->(%d)\n",
 			bd->props.brightness, panel_bl->props.mask_layer_br_target);
@@ -952,7 +957,7 @@ int _panel_update_brightness(struct panel_device *panel, u32 send_cmd)
 
 	id = panel_bl->props.id;
 #ifdef CONFIG_SUPPORT_HMD
-	if (id == PANEL_BL_SUBDEV_TYPE_HMD) {
+	if (sec_get_feat_support_hmd_fast() && id == PANEL_BL_SUBDEV_TYPE_HMD) {
 		panel_info("keep plat_br:%d\n", brightness);
 		ret = -EINVAL;
 		goto exit_set;

@@ -15,6 +15,7 @@
 #include <linux/of_gpio.h>
 #include <linux/platform_device.h>
 #include <linux/regulator/consumer.h>
+#include <linux/sec_detect.h>
 
 #include <drm/drm_panel.h>
 #include <drm/drm_encoder.h>
@@ -1240,6 +1241,9 @@ static int mcd_drm_panel_set_fingermask_layer(struct exynos_panel *ctx, u32 afte
 				to_exynos_connector_state(conn->state);
 
 	int ret = 0;
+
+	if (!sec_get_feat_support_mask_layer_fast())
+		return 0;
 
 	if (ctx->fingerprint_mask == exynos_state->fingerprint_mask)
 		return 0;
