@@ -778,6 +778,7 @@ config RN5T618_POWER
 
 source "drivers/power/supply/samsung/common/Kconfig"
 source "drivers/power/supply/samsung/charger/max77705_charger/Kconfig"
+source "drivers/power/supply/samsung/charger/pca9468_charger/Kconfig"
 source "drivers/power/supply/samsung/charger/sm5451_charger/Kconfig"
 source "drivers/power/supply/samsung/fuelgauge/max77705_fuelgauge/Kconfig"
 source "drivers/power/supply/samsung/wireless/Kconfig"
