@@ -37,8 +37,20 @@ typedef enum _sec_direct_chg_mode {
 	SEC_DIRECT_CHG_MODE_DIRECT_ON_ADJUST,
 	SEC_DIRECT_CHG_MODE_DIRECT_ON,
 	SEC_DIRECT_CHG_MODE_DIRECT_DONE,
+	SEC_DIRECT_CHG_MODE_DIRECT_BYPASS,
 	SEC_DIRECT_CHG_MODE_MAX,
 } sec_direct_chg_mode_t;
+
+enum {
+	DC_NORMAL_MODE = 0,
+	DC_BYPASS_MODE,
+};
+
+enum pass_through_mode {
+	PTM_NONE = 0,
+	PTM_1TO1,
+	PTM_2TO1,
+};
 
 #define is_direct_chg_mode_on(direct_chg_mode) ( \
 	direct_chg_mode == SEC_DIRECT_CHG_MODE_DIRECT_PRESET || \
