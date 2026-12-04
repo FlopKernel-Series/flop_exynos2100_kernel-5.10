@@ -963,14 +963,8 @@ static void decon_atomic_flush(struct exynos_drm_crtc *exynos_crtc,
 
 	decon_reg_start(decon->id, &decon->config);
 
-	if (!new_crtc_state->no_vblank) {
-		if ((decon->config.mode.op_mode == DECON_VIDEO_MODE) &&
-				(decon->config.out_type & DECON_OUT_DP))
-			decon_reg_wait_update_done_timeout(decon->id,
-				SHADOW_UPDATE_TIMEOUT_US);
-
+	if (!new_crtc_state->no_vblank)
 		exynos_crtc_handle_event(exynos_crtc);
-	}
 
 	if (exynos_crtc->profiler)
 		exynos_profiler_update_ems_frame_cnt(exynos_crtc->profiler);
@@ -1315,6 +1309,7 @@ static void _decon_enable(struct decon_device *decon)
 
 	decon_reg_init(decon->id, &decon->config);
 	exynos_dqe_enable(decon->crtc->dqe);
+	decon->state = DECON_STATE_ON;
 	decon_enable_irqs(decon);
 
 	WARN_ON(drm_crtc_vblank_get(crtc) != 0);
