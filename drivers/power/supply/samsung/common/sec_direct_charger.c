@@ -24,6 +24,7 @@ char *sec_direct_chg_mode_str[] = {
 	"ON_ADJUST", // SEC_DIRECT_CHG_MODE_DIRECT_ON_ADJUST
 	"ON", //SEC_DIRECT_CHG_MODE_DIRECT_ON
 	"DONE", //SEC_DIRECT_CHG_MODE_DIRECT_DONE
+	"BYPASS", //SEC_DIRECT_CHG_MODE_DIRECT_BYPASS
 };
 
 char *sec_direct_charger_mode_str[] = {
