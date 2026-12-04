@@ -35,29 +35,14 @@ build_images() {
     echo -e "\n$(log_info "Building dtb image...")"
     python3 "$MKDTBOIMG" create "$OUT_DTBIMAGE" --custom0=0x00000000 --custom1=0xff000000 --version=0 --page_size=2048 "$DTB_INPUT" || exit 1
 
-    local DTBO_FILES=("$IN_DTBO_DIR"/*.dtbo)
-    if [ -f "${DTBO_FILES[0]}" ]; then
-        echo -e "$(log_info "Building dtbo image...")"
-        local DTBO_ARGS=()
-        local dtbo_file hw_min hw_max
-        for dtbo_file in "${DTBO_FILES[@]}"; do
-            hw_min=$(fdtget "$dtbo_file" / dtbo-hw_rev 2>/dev/null || echo "0")
-            hw_max=$(fdtget "$dtbo_file" / dtbo-hw_rev_end 2>/dev/null || echo "$hw_min")
-            DTBO_ARGS+=("$dtbo_file" "--custom0=$((hw_min << 24))" "--custom1=$((hw_max << 24))")
-        done
-        python3 "$MKDTBOIMG" create "$OUT_DTBOIMAGE" --page_size=2048 "${DTBO_ARGS[@]}" || exit 1
-    else
-        log_warn "No DTBO overlays found in $IN_DTBO_DIR, the TAR will not carry one"
-    fi
-
-    echo -e "$(log_info "Building OneUI boot image...")"
+    echo -e "$(log_info "Building boot image...")"
     python3 "$MKBOOTIMG" --header_version "$BOOT_HEADER_VERSION" \
         --kernel "$OUT_KERNEL" \
-        --output "$OUT_BOOTIMG_ONEUI" \
+        --output "$OUT_BOOTIMG" \
         --ramdisk "$PREBUILT_RAMDISK" \
         --os_version "$BOOT_OS_VERSION" \
         --os_patch_level "$BOOT_OS_PATCH_LEVEL" || exit 1
-    echo -e "$(log_info "OneUI boot.img created!")"
+    echo -e "$(log_info "boot.img created!")"
 
     echo -e "$(log_info "Building vendor_boot image...")"
     cd "$RAMDISK_DIR"

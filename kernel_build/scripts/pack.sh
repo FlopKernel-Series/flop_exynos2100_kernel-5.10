@@ -1,25 +1,96 @@
-packing() {
-    if [ "$DO_TAR" != "1" ]; then
+prepare_ak3() {
+    AK3_MANAGED=0
+
+    if [ "$DO_ZIP" != "1" ]; then
+        export AK3_MANAGED
         return
     fi
 
-    echo -e "\n$(log_info "Building TAR packages...")"
-    cd "$TMPDIR"
-
-    rm -f "$TAR_PATH_ONEUI"
-    lz4 -c -12 -B6 --content-size "$OUT_BOOTIMG_ONEUI" > boot.img.lz4 2>/dev/null
-    lz4 -c -12 -B6 --content-size "$OUT_VENDORBOOTIMG" > vendor_boot.img.lz4 2>/dev/null
-    tar -cf "$TAR_PATH_ONEUI" boot.img.lz4 vendor_boot.img.lz4
-    rm -f boot.img.lz4 vendor_boot.img.lz4
-    echo -e "$(log_info "Output: $TAR_PATH_ONEUI")"
-
-    if [ -f "$OUT_DTBOIMAGE" ]; then
-        rm -f "$TAR_PATH_DTBO"
-        lz4 -c -12 -B6 --content-size "$OUT_DTBOIMAGE" > dtbo.img.lz4 2>/dev/null
-        tar -cf "$TAR_PATH_DTBO" dtbo.img.lz4
-        rm -f dtbo.img.lz4
-        echo -e "$(log_info "Output: $TAR_PATH_DTBO")"
+    if [ -d "$AK3_DIR/.git" ]; then
+        export AK3_MANAGED
+        return
     fi
 
-    cd "$KDIR"
+    if [ -e "$AK3_DIR" ]; then
+        log_warn "AnyKernel3 directory exists at $AK3_DIR but is not a git checkout, skipping ZIP packaging"
+        DO_ZIP=0
+        export AK3_MANAGED
+        return
+    fi
+
+    mkdir -p "$(dirname "$AK3_DIR")"
+
+    ak3_clone_ok=0
+    for ak3_try in 1 2 3 4 5; do
+        if git clone -q -b "$AK3_BRANCH" --depth=1 "$AK3_URL" "$AK3_DIR"; then
+            ak3_clone_ok=1
+            AK3_MANAGED=1
+            break
+        fi
+
+        rm -rf "$AK3_DIR"
+        if [ "$ak3_try" -lt 5 ]; then
+            log_warn "AnyKernel3 clone failed (attempt $ak3_try/5), retrying in 1 second..."
+            sleep 1
+        fi
+    done
+
+    if [ "$ak3_clone_ok" != "1" ]; then
+        log_warn "Failed to fetch AnyKernel3 after 5 attempts, ZIP packaging will be skipped"
+        DO_ZIP=0
+    fi
+
+    export AK3_MANAGED
+}
+
+packing() {
+    if [ "$DO_ZIP" = "1" ]; then
+        echo -e "\n$(log_info "Building AnyKernel ZIP...")"
+
+        if [ ! -d "$AK3_DIR/.git" ]; then
+            log_warn "AnyKernel3 directory not found at $AK3_DIR, skipping ZIP packaging"
+        else
+            cd "$AK3_DIR"
+            git checkout "$AK3_BRANCH" &> /dev/null
+
+            rm -f boot.img dtb dtb.img Image* zImage* dtbo*.img vendor_boot.img
+
+            cp -f "$OUT_KERNEL" .
+            cp -f "$OUT_VENDORBOOTIMG" vendor_boot.img
+
+            if [ -f "$OUT_DTBOIMAGE" ]; then
+                cp -f "$OUT_DTBOIMAGE" "./dtbo_${CODENAME}.img"
+            else
+                log_warn "No DTBO image at $OUT_DTBOIMAGE, the ZIP will not carry one"
+            fi
+
+            rm -f "$ZIP_PATH"
+            zip -r9 -q "$ZIP_PATH" . -x .git\* .github\* README.md
+            cd "$KDIR"
+
+            echo -e "$(log_info "Output: $ZIP_PATH")"
+        fi
+    fi
+
+    if [ "$DO_TAR" = "1" ]; then
+        echo -e "\n$(log_info "Building TAR packages...")"
+        cd "$TMPDIR"
+
+        rm -f "$TAR_PATH"
+        lz4 -c -12 -B6 --content-size "$OUT_BOOTIMG" > boot.img.lz4 2>/dev/null
+        lz4 -c -12 -B6 --content-size "$OUT_VENDORBOOTIMG" > vendor_boot.img.lz4 2>/dev/null
+        tar -cf "$TAR_PATH" boot.img.lz4 vendor_boot.img.lz4
+        rm -f boot.img.lz4 vendor_boot.img.lz4
+        echo -e "$(log_info "Output: $TAR_PATH")"
+
+        if [ -f "$OUT_DTBOIMAGE" ]; then
+            rm -f "$TAR_PATH_DTBO"
+            lz4 -c -12 -B6 --content-size "$OUT_DTBOIMAGE" > dtbo.img.lz4 2>/dev/null
+            tar -cf "$TAR_PATH_DTBO" dtbo.img.lz4
+            rm -f dtbo.img.lz4
+            echo -e "$(log_info "Output: $TAR_PATH_DTBO")"
+        fi
+
+        cd "$KDIR"
+    fi
 }

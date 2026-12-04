@@ -69,9 +69,3 @@ else
     log_info "distro not supported, install manually: ${DEPS[*]}"
     echo ""
 fi
-
-if [ "$DO_ZIP" = "1" ]; then
-    if [ ! -d "$AK3_DIR" ]; then
-        git clone -q -b "$AK3_BRANCH" --depth=1 "$AK3_URL" "$AK3_DIR"
-    fi
-fi

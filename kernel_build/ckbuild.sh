@@ -42,6 +42,25 @@ if [ ! -f "arch/arm64/configs/$DEFAULT_DEFCONFIG" ]; then
     exit 1
 fi
 
+## Secrets
+KERNEL_URL="${KERNEL_URL:-https://github.com/FlopKernel-Series/flop_exynos2100_kernel}"
+
+if [ -f "../chat_ci" ] && [ -f "../bot_token" ]; then
+    chat_ci_hash=$(md5sum ../chat_ci | awk '{print $1}')
+    bot_token_hash=$(md5sum ../bot_token | awk '{print $1}')
+
+    if [ "$chat_ci_hash" != "68b329da9893e34099c7d8ad5cb9c940" ] || \
+       [ "$bot_token_hash" != "68b329da9893e34099c7d8ad5cb9c940" ]; then
+        TELEGRAM_CHAT_ID="$(<../chat_ci)"
+        TELEGRAM_BOT_TOKEN="$(<../bot_token)"
+        SECRETS="1"
+    else
+        SECRETS="0"
+    fi
+else
+    SECRETS="0"
+fi
+
 # Other
 SECONDS=0 # Built-in bash timer
 DATE="$(date '+%Y%m%d-%H%M')"
@@ -79,10 +98,10 @@ PREBUILT_RAMDISK="$KDIR/kernel_build/boot/ramdisk"
 MODULES_DIR="$RAMDISK_DIR/lib/modules"
 OUT_KERNEL="$OUTDIR/arch/arm64/boot/Image"
 IMAGES_DIR="$KDIR/kernel_build/images"
-OUT_BOOTIMG_ONEUI="$IMAGES_DIR/boot_oneui.img"
+OUT_BOOTIMG="$IMAGES_DIR/boot.img"
 OUT_VENDORBOOTIMG="$IMAGES_DIR/vendor_boot.img"
 OUT_DTBIMAGE="$TMPDIR/dtb.img"
-OUT_DTBOIMAGE="$IMAGES_DIR/dtbo.img"
+OUT_DTBOIMAGE="$IMAGES_DIR/dtbo_${CODENAME}.img"
 
 # Tools
 MKBOOTIMG="$(pwd)/kernel_build/mkbootimg/mkbootimg.py"
@@ -97,15 +116,16 @@ AK3_URL="https://github.com/FlopKernel-Series/AnyKernel3-exynos2100"
 AK3_BRANCH="floppy-unity-v2"
 AK3_DIR="$WP/AnyKernel3-exynos2100"
 
-# Toggles: TAR only for now, One UI only
 USE_CCACHE="${USE_CCACHE:-1}"
-DO_TAR=1
-DO_ZIP=0
+DO_TAR="${DO_TAR:-1}"
+DO_ZIP="${DO_ZIP:-1}"
 
 # Other variables
 DO_CLEAN=0
 DO_MENUCONFIG=0
 DO_BAKA=0
+DO_TG=0
+DO_BASHUP=0
 IS_RELEASE=0
 DO_REGEN=0
 DO_FLTO=0
@@ -129,6 +149,18 @@ for arg in "$@"; do
         log_info "Release argument passed, build marked as release"
         IS_RELEASE=1
     fi
+    if [[ "$arg" == *t* ]]; then
+        if [ "$SECRETS" = "0" ]; then
+            log_warn "Telegram argument was passed, but secrets were not found. Skipping Telegram Upload"
+        else
+            log_info "Telegram argument passed, build will be uploaded to CI"
+            DO_TG=1
+        fi
+    fi
+    if [[ "$arg" == *b* ]]; then
+        log_info "bashupload.com argument passed, build will be uploaded to bashupload.com"
+        DO_BASHUP=1
+    fi
     if [[ "$arg" == *r* ]]; then
         log_info "config regeneration mode"
         DO_REGEN=1
@@ -142,10 +174,6 @@ for arg in "$@"; do
         log_info "Quiet argument passed"
         log_warn "Only errors and warnings will be shown"
         DO_QUIET=1
-    fi
-    if [[ "$arg" == *z* ]]; then
-        log_info "zip argument passed, flashable zip will be built"
-        DO_ZIP=1
     fi
 done
 
@@ -175,8 +203,9 @@ else
     FK_TYPE_SHORT="V"
 fi
 
-TAR_PATH_ONEUI="$KDIR/kernel_build/FloppyOneUI_${FK_VER}-${FK_TYPE}-${CODENAME}-${DATE}.tar"
+TAR_PATH="$KDIR/kernel_build/Floppy_${FK_VER}-${FK_TYPE}-${CODENAME}-${DATE}.tar"
 TAR_PATH_DTBO="$KDIR/kernel_build/Floppy-DTBO-${CODENAME}-${DATE}.tar"
+ZIP_PATH="$KDIR/kernel_build/Floppy_${FK_VER}-${FK_TYPE}-${CODENAME}-${DATE}.zip"
 
 echo -e "\n$(log_info "Build info:")
 - Device: $DEVICE ($CODENAME)
@@ -186,6 +215,7 @@ echo -e "\n$(log_info "Build info:")
 - Defconfig: $DEFCONFIG
 - Build date: $DATE
 - Build type: $BUILD_TYPE
+- Package ZIP: $([ "$DO_ZIP" -eq 1 ] && echo "Yes" || echo "No")
 - Clean build: $([ "$DO_CLEAN" -eq 1 ] && echo "Yes" || echo "No")
 "
 
@@ -203,7 +233,17 @@ source "$SCRIPTS_DIR/tc.sh"
 source "$SCRIPTS_DIR/build.sh"
 source "$SCRIPTS_DIR/post.sh"
 source "$SCRIPTS_DIR/images.sh"
+source "$SCRIPTS_DIR/dtbo.sh"
 source "$SCRIPTS_DIR/pack.sh"
+source "$SCRIPTS_DIR/upload.sh"
+
+cleanup() {
+    if [ "${AK3_MANAGED:-0}" = "1" ]; then
+        rm -rf "$AK3_DIR"
+    fi
+}
+
+trap cleanup EXIT
 
 prep_build() {
     if [ "$USE_CCACHE" == "1" ]; then
@@ -235,8 +275,12 @@ fi
 
 kernel_modules
 build_images
+build_dtbo_images
+prepare_ak3
 packing
 echo -e "\n$(log_info "Completed in $((SECONDS / 60)) minute(s) and $((SECONDS % 60)) second(s) !")\n"
 clean_tmp
+
+upload
 
 unset AC_DIR PC_DIR LZ_DIR SL_DIR GC_DIR ZC_DIR RV_DIR CUST_DIR KBUILD_COMPILER_STRING
