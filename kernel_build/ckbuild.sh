@@ -105,6 +105,7 @@ DO_ZIP=0
 # Other variables
 DO_CLEAN=0
 DO_MENUCONFIG=0
+DO_BAKA=0
 IS_RELEASE=0
 DO_REGEN=0
 DO_FLTO=0
@@ -115,6 +116,10 @@ for arg in "$@"; do
     if [[ "$arg" == *m* ]]; then
         log_info "menuconfig argument passed, kernel configuration menu will be shown"
         DO_MENUCONFIG=1
+    fi
+    if [[ "$arg" == *s* ]]; then
+        log_info "BakaSU argument passed, a BakaSU build will be made"
+        DO_BAKA=1
     fi
     if [[ "$arg" == *c* ]]; then
         log_info "clean argument passed, output directory will be wiped"
@@ -153,8 +158,22 @@ fi
 ## Build type
 LINUX_VER=$(make kernelversion 2>/dev/null || echo "unknown")
 
-FK_TYPE="Vanilla"
-FK_TYPE_SHORT="V"
+# Check for multiple SU variants
+SU_COUNT=0
+[ "$DO_BAKA" == "1" ] && SU_COUNT=$((SU_COUNT + 1))
+
+if [ "$SU_COUNT" -gt 1 ]; then
+    log_err "Multiple SU variants are mutually exclusive. Please select only one."
+    exit 1
+fi
+
+if [ "$DO_BAKA" == "1" ]; then
+    FK_TYPE="BakaSU"
+    FK_TYPE_SHORT="BK"
+else
+    FK_TYPE="Vanilla"
+    FK_TYPE_SHORT="V"
+fi
 
 TAR_PATH_ONEUI="$KDIR/kernel_build/FloppyOneUI_${FK_VER}-${FK_TYPE}-${CODENAME}-${DATE}.tar"
 TAR_PATH_DTBO="$KDIR/kernel_build/Floppy-DTBO-${CODENAME}-${DATE}.tar"

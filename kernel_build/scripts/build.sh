@@ -68,6 +68,7 @@ build() {
     if [ "$DO_REGEN" != "1" ] && [ -f "arch/arm64/configs/$DEVICE_FRAGMENT" ]; then
         FRAGMENTS="$FRAGMENTS $DEVICE_FRAGMENT"
     fi
+    [ "$DO_BAKA" = "1" ] && FRAGMENTS="$FRAGMENTS bakasu.config"
 
     if [ "$DO_QUIET" = "1" ]; then
         run_make O=$OUTDIR CC="$CC" "$DEFCONFIG" $FRAGMENTS
@@ -87,6 +88,10 @@ build() {
     rm -f "$OUT_KERNEL"
 
     if [ "$DO_REGEN" = "1" ]; then
+        if [ "$SU_COUNT" -gt 0 ]; then
+            log_err "Can't regenerate with an SU variant argument"
+            exit 1
+        fi
         cp -f out/.config arch/arm64/configs/$DEFCONFIG
         log_info "Configuration regenerated. Check the changes!"
         exit 0

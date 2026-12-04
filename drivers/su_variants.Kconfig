@@ -1,0 +1,18 @@
+choice
+	prompt "Select SU variant"
+	optional
+	help
+	  Select which Kernel SU variant to build.
+
+config KSU_BAKA
+	bool "BakaSU"
+	select OVERLAY_FS
+	help
+	  Enable BakaSU.
+	  This is a KernelSU fork with additional features.
+
+endchoice
+
+if KSU_BAKA
+source "drivers/bakasu/kernel/Kconfig"
+endif
