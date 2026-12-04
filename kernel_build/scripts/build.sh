@@ -65,7 +65,7 @@ build() {
     else
         log_warn "vendor/unified.config not found, building with the defconfig alone"
     fi
-    if [ "$DO_REGEN" != "1" ] && [ -f "arch/arm64/configs/$DEVICE_FRAGMENT" ]; then
+    if [ "$DO_REGEN" != "1" ] && [ -n "$DEVICE_FRAGMENT" ] && [ -f "arch/arm64/configs/$DEVICE_FRAGMENT" ]; then
         FRAGMENTS="$FRAGMENTS $DEVICE_FRAGMENT"
     fi
     [ "$DO_BAKA" = "1" ] && FRAGMENTS="$FRAGMENTS bakasu.config"
