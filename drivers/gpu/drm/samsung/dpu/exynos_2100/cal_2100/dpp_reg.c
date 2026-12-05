@@ -280,7 +280,7 @@ static void idma_reg_set_sbwc(u32 id, enum dpp_comp_type ct, u32 size_32x, u32 r
 	if (ct != COMP_TYPE_NONE)
 		rcv_en = IDMA_RECOVERY_EN;
 
-	dma_write_mask(id, RDMA_IN_CTRL_0, sbwc_en, IDMA_SBWC_EN);
+	dma_write_mask(id, RDMA_IN_CTRL_0, sbwc_en, IDMA_SBWC_LOSSY | IDMA_SBWC_EN);
 	dma_write_mask(id, RDMA_SBWC_PARAM,
 			IDMA_CHM_BLK_BYTENUM(size_32x) | IDMA_LUM_BLK_BYTENUM(size_32x),
 			IDMA_CHM_BLK_BYTENUM_MASK | IDMA_LUM_BLK_BYTENUM_MASK);
@@ -926,7 +926,9 @@ static void dma_reg_set_base_addr(u32 id, struct dpp_params_info *p,
 		else
 			dma_write(id, RDMA_BASEADDR_C8, p->addr[1]);
 
-		if (fmt_info->num_planes == 4) { /* use 4 base addresses */
+		/* SBWC uses four DMA addresses for two framebuffer planes. */
+		if (fmt_info->num_planes == 4 || p->comp_type == COMP_TYPE_SBWC ||
+		    p->comp_type == COMP_TYPE_SBWCL) {
 			dma_write(id, RDMA_BASEADDR_Y2, p->addr[2]);
 			dma_write(id, RDMA_BASEADDR_C2, p->addr[3]);
 			dma_write_mask(id, RDMA_SRC_STRIDE_1,
