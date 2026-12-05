@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: GPL-2.0
 config CHARGER_SM5451
 	tristate "SM5451 direct charger support"
 	depends on I2C
