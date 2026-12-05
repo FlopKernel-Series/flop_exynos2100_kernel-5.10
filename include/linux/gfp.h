@@ -709,4 +709,9 @@ static inline int alloc_pages_highorder_except(int order,
 }
 #endif
 
+#ifdef CONFIG_KZEROD
+struct page *alloc_zeroed_page(void);
+unsigned long kzerod_get_zeroed_size(void);
+#endif
+
 #endif /* __LINUX_GFP_H */

@@ -7176,9 +7176,16 @@ static ssize_t kswapd_cpu_store(struct kobject *kobj,
 
 static struct kobj_attribute kswapd_cpu_attr = __ATTR_RW(kswapd_cpu);
 
+#ifdef CONFIG_KZEROD
+extern struct kobj_attribute am_app_launch_attr;
+#endif
+
 static struct attribute *vmscan_attrs[] = {
 	&kswapd_threads_attr.attr,
 	&kswapd_cpu_attr.attr,
+#ifdef CONFIG_KZEROD
+	&am_app_launch_attr.attr,
+#endif
 	NULL,
 };
 
