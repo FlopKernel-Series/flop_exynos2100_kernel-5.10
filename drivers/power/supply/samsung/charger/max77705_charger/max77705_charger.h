@@ -322,6 +322,8 @@ ssize_t max77705_chg_store_attrs(struct device *dev,
 #define WC_CURRENT_STEP		100
 #define WC_CURRENT_START	480
 
+#define WC_DEFAULT_CURRENT 0x10
+
 typedef struct max77705_charger_platform_data {
 	/* wirelss charger */
 	char *wireless_charger_name;
@@ -337,11 +339,9 @@ typedef struct max77705_charger_platform_data {
 	unsigned int topoff_time;
 	int fac_vsys;
 	bool enable_noise_wa;
+	bool factory_wcin_irq;
 	bool enable_sysovlo_irq;
 	int fsw;
-#if defined(CONFIG_SUPPORT_SHIP_MODE)
-	int disable_ship_mode;
-#endif
 
 	/* OVP/UVLO check */
 	int ovp_uvlo_check_type;
@@ -367,6 +367,9 @@ struct max77705_charger_data {
 	struct delayed_work	isr_work;
 	struct delayed_work wc_current_work;
 	struct delayed_work wc_chg_current_work;
+#if defined(CONFIG_USE_POGO)
+	struct delayed_work	wcin_det_work;
+#endif
 
 	/* mutex */
 	struct mutex            charger_mutex;
@@ -379,6 +382,9 @@ struct max77705_charger_data {
 	struct wakeup_source *otg_ws;
 	struct wakeup_source *sysovlo_ws;
 	struct wakeup_source *wc_chg_current_ws;
+#if defined(CONFIG_USE_POGO)
+	struct wakeup_source *wcin_det_ws;
+#endif
 
 	unsigned int	is_charging;
 	unsigned int	cable_type;
@@ -399,15 +405,17 @@ struct max77705_charger_data {
 #endif
 	int		irq_chgin;
 	int		irq_aicl;
-	int		irq_aicl_enabled;
+	int irq_sysovlo;
+#if defined(CONFIG_USE_POGO)
+	int irq_wcin;
+#endif
 
+	int		irq_aicl_enabled;
 	int		wc_current;
 	int		wc_pre_current;
 
 	bool	jig_low_active;
 	int		jig_gpio;
-
-	int irq_sysovlo;
 
 	bool otg_on;
 	bool uno_on;
@@ -416,6 +424,7 @@ struct max77705_charger_data {
 	int float_voltage;
 
 	int misalign_cnt;
+	bool hp_otg;
 
 	max77705_charger_platform_data_t *pdata;
 };

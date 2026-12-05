@@ -20,9 +20,10 @@
 
 #include "sec_battery.h"
 #include "sec_charging_common.h"
+#include "sb_pass_through.h"
 
 #define SEC_DIRECT_CHG_MIN_IOUT			2000
-#define SEC_DIRECT_CHG_MIN_VBAT			3100
+#define SEC_DIRECT_CHG_MIN_VBAT			3500
 #define SEC_DIRECT_CHG_MAX_VBAT			4200
 
 typedef enum _sec_direct_chg_src {
@@ -42,14 +43,14 @@ typedef enum _sec_direct_chg_mode {
 } sec_direct_chg_mode_t;
 
 enum {
-	DC_NORMAL_MODE = 0,
-	DC_BYPASS_MODE,
+	LOW_VBAT_SET = 0,
+	LOW_VBAT_NONE,
+	LOW_VBAT_OFF,
 };
 
-enum pass_through_mode {
-	PTM_NONE = 0,
-	PTM_1TO1,
-	PTM_2TO1,
+enum {
+	DC_NORMAL_MODE = 0,
+	DC_BYPASS_MODE,
 };
 
 #define is_direct_chg_mode_on(direct_chg_mode) ( \
@@ -64,6 +65,7 @@ struct sec_direct_charger_platform_data {
 	char *direct_sub_charger_name;
 
 	int dchg_min_current;
+	int dchg_min_vbat;
 	int dchg_temp_low_threshold;
 	int dchg_temp_high_threshold;
 };
@@ -73,6 +75,8 @@ struct sec_direct_charger_info {
 	struct sec_direct_charger_platform_data *pdata;
 	struct power_supply*	psy_chg;
 	struct mutex charger_mutex;
+
+	struct sb_pt	*pt;
 
 	sec_direct_chg_mode_t direct_chg_mode;
 	unsigned int charger_mode;
@@ -94,8 +98,8 @@ struct sec_direct_charger_info {
 	bool direct_chg_done;
 	bool wc_tx_enable;
 	bool now_isApdo;
-	bool hv_pdo;
 	bool store_mode;
+	int vbat_min_src;
 
 	int bat_temp;
 

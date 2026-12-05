@@ -17,6 +17,17 @@
 	thermal_zone == BAT_THERMAL_COOL1 || \
 	thermal_zone == BAT_THERMAL_COOL2)
 
+static bool skip_ttf_event(unsigned int misc_event)
+{
+	return (misc_event & BATT_MISC_EVENT_PASS_THROUGH);
+}
+
+static bool check_ttf_state(unsigned int capacity, int bat_sts)
+{
+	return ((bat_sts == POWER_SUPPLY_STATUS_CHARGING) ||
+		(bat_sts == POWER_SUPPLY_STATUS_FULL && capacity != 100));
+}
+
 int sec_calc_ttf(struct sec_battery_info * battery, unsigned int ttf_curr)
 {
 	struct sec_cv_slope *cv_data = battery->ttf_d->cv_data;
@@ -115,8 +126,8 @@ void sec_bat_calc_time_to_full(struct sec_battery_info * battery)
 {
 	if (delayed_work_pending(&battery->ttf_d->timetofull_work)) {
 		pr_info("%s: keep time_to_full(%5d sec)\n", __func__, battery->ttf_d->timetofull);
-	} else if ((battery->status == POWER_SUPPLY_STATUS_CHARGING ||
-		(battery->status == POWER_SUPPLY_STATUS_FULL && battery->capacity != 100)) && !battery->wc_tx_enable) {
+	} else if (check_ttf_state(battery->capacity, battery->status) &&
+		!battery->wc_tx_enable && !skip_ttf_event(battery->misc_event)) {
 		int charge = 0;
 
 		if (is_hv_wire_12v_type(battery->cable_type)) {
@@ -169,16 +180,17 @@ void sec_bat_calc_time_to_full(struct sec_battery_info * battery)
 }
 
 #if IS_ENABLED(CONFIG_WIRELESS_CHARGING)
-void sec_bat_predict_wireless20_time_to_full_current(struct sec_battery_info *battery, int rx_power)
+void sec_bat_predict_wc20_time_to_full_current(struct sec_battery_info *battery, int info_idx)
 {
-	if (rx_power < 0)
+	if (info_idx < 0)
 		battery->ttf_d->ttf_predict_wc20_charge_current = 0;
 	else
 		battery->ttf_d->ttf_predict_wc20_charge_current =
-			battery->pdata->wireless_power_info[rx_power].ttf_charge_current;
+			battery->pdata->wireless_power_info[info_idx].ttf_charge_current;
 
 	pr_info("%s: %dmA \n", __func__, battery->ttf_d->ttf_predict_wc20_charge_current);
 }
+EXPORT_SYMBOL_KUNIT(sec_bat_predict_wc20_time_to_full_current);
 #endif
 
 int sec_ttf_parse_dt(struct sec_battery_info *battery)
@@ -334,15 +346,15 @@ void ttf_work_start(struct sec_battery_info *battery)
 int ttf_display(unsigned int capacity, int bat_sts, int thermal_zone, int time)
 {
 	if (capacity == 100)
-			return 0;
+		return 0;
 
-	if (((bat_sts == POWER_SUPPLY_STATUS_CHARGING) ||
-		(bat_sts == POWER_SUPPLY_STATUS_FULL && capacity != 100)) &&
+	if (check_ttf_state(capacity, bat_sts) &&
 		is_ttf_thermal_zone(thermal_zone))
 		return time;
-	else
-		return 0;
+
+	return 0;
 }
+EXPORT_SYMBOL_KUNIT(ttf_display);
 
 void ttf_init(struct sec_battery_info *battery)
 {
@@ -356,3 +368,4 @@ void ttf_init(struct sec_battery_info *battery)
 
 	INIT_DELAYED_WORK(&battery->ttf_d->timetofull_work, sec_bat_time_to_full_work);
 }
+EXPORT_SYMBOL_KUNIT(ttf_init);

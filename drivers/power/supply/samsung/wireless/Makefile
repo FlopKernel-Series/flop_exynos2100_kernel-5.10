@@ -1,4 +1,11 @@
-# SPDX-License-Identifier: GPL-2.0
-obj-$(CONFIG_WIRELESS_CHARGER_MFC)	+= mfc_charger.o
+obj-$(CONFIG_SB_MFC)		+= sb-mfc.o
+sb-mfc-$(CONFIG_SB_MFC)		+= sb_mfc.o
+
+ifeq ($(CONFIG_SEC_KUNIT), y)
+ GCOV_PROFILE_sb_mfc.o := $(CONFIG_SEC_KUNIT)
+endif
+
+obj-$(CONFIG_WIRELESS_CHARGER_S2MIW04)	+= s2miw04_charger.o
+obj-$(CONFIG_WIRELESS_CHARGER_P9320)	+= p9320_charger.o
 
 ccflags-y := -Wformat

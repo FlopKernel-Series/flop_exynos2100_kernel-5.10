@@ -19,6 +19,7 @@
 
 #include "sb_full_soc.h"
 #include "sec_battery.h"
+#include "battery_logger.h"
 
 struct sb_full_soc {
 	int full_capacity;
@@ -245,6 +246,9 @@ static void eu_eco_work(struct work_struct *work)
 update_state:
 	pr_info("%s: update eu eco rechg(%d --> %d)\n",
 		__func__, fs->is_eu_eco_rechg, fs->eu_eco_rechg_state);
+	store_battery_log("EUECO:%d->%d,%s,%d%%",
+		fs->is_eu_eco_rechg, fs->eu_eco_rechg_state,
+		sb_get_bst_str(battery->status), battery->capacity);
 	fs->is_eu_eco_rechg = fs->eu_eco_rechg_state;
 end_work:
 	mutex_unlock(&fs->lock);
@@ -349,6 +353,10 @@ static ssize_t sb_full_soc_store_attrs(struct device *dev,
 		if ((get_full_capacity(battery->fs) != x) ||
 			(get_full_cap_event(battery->fs) != full_cap_event)) {
 			is_changed = true;
+
+			store_battery_log("FCAP:%d%%->%d%%,%s->%s",
+				get_full_capacity(battery->fs), x,
+				conv_full_cap_str(get_full_cap_event(battery->fs)), conv_full_cap_str(full_cap_event));
 
 			set_full_capacity(battery->fs, x);
 			set_full_cap_event(battery->fs, full_cap_event);

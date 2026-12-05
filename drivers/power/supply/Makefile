@@ -99,6 +99,7 @@ obj-$(CONFIG_CHARGER_BD99954)	+= bd99954-charger.o
 obj-$(CONFIG_CHARGER_WILCO)	+= wilco-charger.o
 obj-$(CONFIG_RN5T618_POWER)	+= rn5t618_power.o
 
+obj-y += samsung/core/
 obj-y += samsung/common/
 obj-y += samsung/charger/max77705_charger/
 obj-y += samsung/charger/pca9468_charger/

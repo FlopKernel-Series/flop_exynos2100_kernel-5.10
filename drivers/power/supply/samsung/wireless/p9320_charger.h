@@ -1,8 +1,8 @@
 /*
- * MFC_charger.h
- * Samsung MFC Charger Header
+ * p9320_charger.h
+ * Samsung P9320 Charger Header
  *
- * Copyright (C) 2015 Samsung Electronics, Inc.
+ * Copyright (C) 2021 Samsung Electronics, Inc.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -10,13 +10,13 @@
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
  * GNU General Public License for more details.
  *
  */
 
-#ifndef __WIRELESS_CHARGER_MFC_H
-#define __WIRELESS_CHARGER_MFC_H __FILE__
+#ifndef __WIRELESS_CHARGER_P9320_H
+#define __WIRELESS_CHARGER_P9320_H __FILE__
 
 #include <linux/mfd/core.h>
 #include <linux/regulator/machine.h>
@@ -25,13 +25,13 @@
 #include <linux/pm_wakeup.h>
 #include "../common/sec_charging_common.h"
 
-#define MFC_FW_BIN_VERSION			0x151
-#define MFC_FW_BIN_FULL_VERSION		0x01510000
+#define MFC_FW_BIN_VERSION			0x150
+#define MFC_FW_BIN_FULL_VERSION		0x01500000
 #define MFC_FW_BIN_VERSION_ADDR		0x0084 //fw rev85 address
 #define MTP_MAX_PROGRAM_SIZE 0x4000
 #define MTP_VERIFY_ADDR			0x0000
 #define MTP_VERIFY_SIZE			0x4680
-#define MTP_VERIFY_CHKSUM		0x4EBB
+#define MTP_VERIFY_CHKSUM		0x4875
 
 #define MFC_FLASH_FW_HEX_PATH		"mfc/mfc_fw_flash.bin"
 #define MFC_FW_SDCARD_BIN_PATH		"wpc_fw_sdcard.bin"
@@ -80,7 +80,8 @@
 #define MFC_SYS_OP_MODE_REG_RX_MODE_SHIFT		5
 
 #define MFC_BATTERY_CHG_STATUS_REG			0x3A
-#define MFC_EPT_REG					0x3B /* EPT(End of Power Transfer) cases. PMA has only EOC case */
+/* EPT(End of Power Transfer) cases. PMA has only EOC case */
+#define MFC_EPT_REG					0x3B
 #define MFC_ADC_VOUT_L_REG					0x3C
 #define MFC_ADC_VOUT_H_REG					0x3D
 #define MFC_VOUT_SET_REG					0x3E
@@ -278,8 +279,14 @@
 #define MFC_RX_PPP_PACKET_COUNTER2			0x02AA
 #define MFC_RX_PPP_PACKET_COUNTER3			0x02AB
 
-#define	MFC_TX_IEC_DATA2					0x0480
-#define MFC_TX_IEC_FOD_ENABLE				0x049D
+#define	IEC_DATA2					0x0480
+#define IEC_DATA1					0x048C
+#define P_FO1_THLD					0x048E
+#define W_FO_THLD					0x0494
+#define P_FO2_THLD					0x0498
+#define FOD_COUNTER					0x049A
+#define P_nFO_THLD					0x049C
+#define IEC_FOD_ENABLE					0x049D
 
 /* ADT Buffer Registers, (0x0800 ~ 0x0FFF) */
 #define MFC_ADT_BUFFER_ADT_TYPE_REG				0x0800
@@ -331,7 +338,7 @@
 #define	RX_DATA_VAL2_12_5V				0x69
 #define	RX_DATA_VAL2_20V				0x9B
 #define	RX_DATA_VAL2_TA_CONNECT_DURING_WC		0x55
-#define	RX_DATA_VAL2_WATCH_MISALIGN			0xFF
+#define	RX_DATA_VAL2_MISALIGN			0xFF
 #define	RX_DATA_VAL2_ENABLE				0x01
 
 #define	RX_DATA_VAL2_RXID_ACC_BUDS			0x70
@@ -358,18 +365,25 @@
 
 /* value of WPC_TX_COM_TX_ID(0x01) */
 #define TX_ID_UNKNOWN				0x00
-#define TX_ID_SNGL_PORT_START		0x01
+#define TX_ID_SNGL_PORT_START			0x01
 #define TX_ID_VEHICLE_PAD			0x11
+#define TX_ID_DREAM_DOWN			0x14
+#define TX_ID_P1100_PAD				0x16
+#define TX_ID_P1300_PAD				0x17
+#define TX_ID_P2400_PAD_NOAUTH			0x18
 #define TX_ID_SNGL_PORT_END			0x1F
-#define TX_ID_MULTI_PORT_START		0x20
-#define TX_ID_MULTI_PORT_END		0x2F
-#define TX_ID_STAND_TYPE_START		0x30
-#define TX_ID_STAND_TYPE_END		0x3F
+#define TX_ID_MULTI_PORT_START			0x20
+#define TX_ID_P4300_PAD				0x25
+#define TX_ID_P5400_PAD_NOAUTH			0x27
+#define TX_ID_MULTI_PORT_END			0x2F
+#define TX_ID_STAND_TYPE_START			0x30
+#define TX_ID_DREAM_STAND			0x31
+#define TX_ID_N3300_PAD				0x35
+#define TX_ID_STAND_TYPE_END			0x3F
 #define TX_ID_BATT_PACK_TA			0x41 /* 0x40 ~ 0x41 is N/C*/
 #define TX_ID_BATT_PACK				0x42
 #define TX_ID_BATT_PACK_END			0x4F /* reserved 0x40 ~ 0x4F for wireless battery pack */
-#define TX_ID_DREAM_STAND			0x31
-#define TX_ID_DREAM_DOWN			0x14
+
 #define TX_ID_UNO_TX				0x72
 #define TX_ID_UNO_TX_B0				0x80
 #define TX_ID_UNO_TX_B1				0x81
@@ -379,18 +393,13 @@
 #define TX_ID_AUTH_PAD				0xA0
 #define TX_ID_DAVINCI_PAD_V			0xA1
 #define TX_ID_DAVINCI_PAD_H			0xA2
-#define TX_ID_AUTH_PAD_ACLASS_END	0xAF
+#define TX_ID_P2400_PAD				0xA3
+#define TX_ID_P5400_PAD				0xA4
+#define TX_ID_AUTH_PAD_ACLASS_END		0xAF
 #define TX_ID_AUTH_PAD_END			0xBF /* reserved 0xA1 ~ 0xBF for auth pad */
+#define TX_ID_FG_PAD				0xEF /* Galaxy Friends */
 #define TX_ID_NON_AUTH_PAD			0xF0
-#define TX_ID_NON_AUTH_PAD_END		0xFF
-
-#define can_pad_control(pad_id) (\
-	(pad_id >= 0x14 && pad_id <= 0x1f) || \
-	(pad_id >= 0x25 && pad_id <= 0x2f) || \
-	(pad_id >= 0x30 && pad_id <= 0x3f) || \
-	(pad_id >= 0x46 && pad_id <= 0x4f) || \
-	(pad_id >= 0xa1 && pad_id <= 0xcf) || \
-	(pad_id >= 0xd0 && pad_id <= 0xff))
+#define TX_ID_NON_AUTH_PAD_END			0xFF
 
 /* value of WPC_TX_COM_CHG_ERR(0x05) */
 #define TX_CHG_ERR_OTP			0x12
@@ -427,7 +436,8 @@
 #define MFC_CMD_TOGGLE_PHM_MASK				(1 << MFC_CMD_TOGGLE_PHM_SHIFT)
 #define MFC_CMD_RESERVED6_MASK				(1 << MFC_CMD_RESERVED6_SHIFT)
 #define MFC_CMD_CLEAR_INT_MASK				(1 << MFC_CMD_CLEAR_INT_SHIFT)
-#define MFC_CMD_SEND_CHG_STS_MASK			(1 << MFC_CMD_SEND_CHG_STS_SHIFT) /* MFC MCU sends ChgStatus packet to TX */
+/* MFC MCU sends ChgStatus packet to TX */
+#define MFC_CMD_SEND_CHG_STS_MASK			(1 << MFC_CMD_SEND_CHG_STS_SHIFT)
 #define MFC_CMD_SEND_EOP_MASK				(1 << MFC_CMD_SEND_EOP_SHIFT)
 #define MFC_CMD_MCU_RESET_MASK				(1 << MFC_CMD_MCU_RESET_SHIFT)
 #define MFC_CMD_TOGGLE_LDO_MASK				(1 << MFC_CMD_TOGGLE_LDO_SHIFT)
@@ -463,7 +473,7 @@
 #define MFC_STAT_L_TXCONFLICT_MASK				(1 << MFC_STAT_L_TXCONFLICT_SHIFT)
 
 #define MFC_STAT_H_TRX_DATA_RECEIVED_SHIFT		7
-#define MFC_STAT_H_TX_IEC_FOD_SHIFT				6
+#define MFC_STAT_H_TX_OCP_SHIFT					6
 #define MFC_STAT_H_TX_OVER_TEMP_SHIFT			5
 #define MFC_STAT_H_TX_FOD_SHIFT					4
 #define MFC_STAT_H_TX_CON_DISCON_SHIFT			3
@@ -471,7 +481,7 @@
 #define MFC_STAT_H_ADT_RECEIVED_SHIFT			1
 #define MFC_STAT_H_ADT_SENT_SHIFT				0
 #define MFC_STAT_H_TRX_DATA_RECEIVED_MASK		(1 << MFC_STAT_H_TRX_DATA_RECEIVED_SHIFT)
-#define MFC_STAT_H_TX_IEC_FOD_MASK					(1 << MFC_STAT_H_TX_IEC_FOD_SHIFT)
+#define MFC_STAT_H_TX_OCP_MASK					(1 << MFC_STAT_H_TX_OCP_SHIFT)
 #define MFC_STAT_H_TX_OVER_TEMP_MASK			(1 << MFC_STAT_H_TX_OVER_TEMP_SHIFT)
 #define MFC_STAT_H_TX_FOD_MASK					(1 << MFC_STAT_H_TX_FOD_SHIFT)
 #define MFC_STAT_H_TX_CON_DISCON_MASK			(1 << MFC_STAT_H_TX_CON_DISCON_SHIFT)
@@ -499,7 +509,7 @@
 
 /* Interrupt A Enable Register (0x25) */
 #define MFC_INTA_H_TRX_DATA_RECEIVED_SHIFT		7
-#define MFC_INTA_H_TX_IEC_FOD_SHIFT				6
+#define MFC_INTA_H_TX_OCP_SHIFT					6
 #define MFC_INTA_H_TX_MODE_RX_NOT_DET			5
 #define MFC_INTA_H_TX_FOD_SHIFT					4
 #define MFC_INTA_H_TX_CON_DISCON_SHIFT			3
@@ -507,7 +517,7 @@
 #define MFC_INTA_H_ADT_RECEIVED_SHIFT			1
 #define MFC_INTA_H_ADT_SENT_SHIFT				0
 #define MFC_INTA_H_TRX_DATA_RECEIVED_MASK		(1 << MFC_INTA_H_TRX_DATA_RECEIVED_SHIFT)
-#define MFC_INTA_H_TX_IEC_FOD_MASK					(1 << MFC_INTA_H_TX_IEC_FOD_SHIFT)
+#define MFC_INTA_H_TX_OCP_MASK					(1 << MFC_INTA_H_TX_OCP_SHIFT)
 #define MFC_INTA_H_TX_MODE_RX_NOT_DET_MASK			(1 << MFC_INTA_H_TX_MODE_RX_NOT_DET)
 #define MFC_INTA_H_TX_FOD_MASK					(1 << MFC_INTA_H_TX_FOD_SHIFT)
 #define MFC_INTA_H_TX_CON_DISCON_MASK			(1 << MFC_INTA_H_TX_CON_DISCON_SHIFT)
@@ -600,10 +610,13 @@
 #define WPC_REQUEST_AFC_TX		0x00
 #define WPC_REQUEST_TX_ID		0x00
 #define WPC_DISABLE_TX			0x55
+#define WPC_UNO_OFF_TX			0xFF
 #define WPC_ENTER_PHM			0x01
 #define WPC_PAD_LED_ON			0x01
 
 #define WPC_SET_OP_FREQ_120P5KHZ	0x69	/* 120.5khz */
+
+#define REQ_AFC_DLY	200
 
 #define MFC_FW_MSG		"@MFC_FW "
 
@@ -686,20 +699,6 @@ enum {
 	MFC_REPAIR_ERR_BUFFER_WRITE_IN_SECTOR,
 };
 
-enum {
-	MFC_VOUT_4_5V = 0,
-	MFC_VOUT_5V,	// 1
-	MFC_VOUT_5_5V,	// 2
-	MFC_VOUT_6V, // 3
-	MFC_VOUT_7V, // 4
-	MFC_VOUT_8V, // 5
-	MFC_VOUT_9V, // 6
-	MFC_VOUT_10V, // 7
-	MFC_VOUT_11V, // 8
-	MFC_VOUT_12V, // 9
-	MFC_VOUT_12_5V, // 10
-};
-
 /* PAD Vout */
 enum {
 	PAD_VOUT_5V = 0,
@@ -718,7 +717,7 @@ enum {
 	MFC_ADC_RX_IOUT,
 	MFC_ADC_DIE_TEMP,
 	MFC_ADC_OP_FRQ,
-	MFC_ADC_TX_OP_FRQ,
+	MFC_ADC_TX_MAX_OP_FRQ,
 	MFC_ADC_TX_MIN_OP_FRQ,
 	MFC_ADC_PING_FRQ,
 	MFC_ADC_TX_IOUT,
@@ -732,7 +731,6 @@ enum {
 	MFC_PACKET,
 	MFC_FLICKER_TEST,
 	TEST,
-	MFC_FOD_THR,
 };
 
 static const u8 mfc_idt_vout_val[] = {
@@ -747,6 +745,7 @@ static const u8 mfc_idt_vout_val[] = {
 	0x4B, /* MFC_VOUT_11V */
 	0x55, /* MFC_VOUT_12V */
 	0x5A, /* MFC_VOUT_12_5V */
+	0x0C, /* MFC_VOUT_OTG, 4.7V */
 };
 
 ssize_t mfc_show_attrs(struct device *dev,
@@ -811,31 +810,21 @@ enum mfc_fod_state {
 	FOD_STATE_MAX
 };
 
-enum mfc_fod_flag {
-	FOD_FLAG_NONE = 0,
-	FOD_FLAG_ADD,
-	FOD_FLAG_USE_CC,
-	FOD_FLAG_USE_DEFAULT,
-};
-
 typedef struct _mfc_fod_data {
 	int pad_id;
 	int flag;
-	u32* data[FOD_STATE_MAX];
+	u32 *data[FOD_STATE_MAX];
 } mfc_fod_data;
 
+#define NoTA 0
+#define WithTA 1
 struct mfc_iec_data {
-	u8 fod_enable;
-	u16 fod_thres1;
-	u16 fod_thres2;
-	u8 fod_counter;
-};
-
-enum mfc_iec_state {
-	IEC_STATE_NONE = 0,
-	IEC_STATE_NORMAL,
-	IEC_STATE_FOD,
-	IEC_STATE_THROTTLING,
+	u16 reg_048E;
+	u16 reg_0494;
+	u16 reg_0498;
+	u8 reg_049A;
+	u8 reg_049C;
+	u8 reg_049D;
 };
 
 static const u8 MTPVerifier9320[] = {
@@ -1104,6 +1093,7 @@ struct mfc_charger_platform_data {
 	int wpc_int;
 	int mst_pwr_en;
 	int wpc_en;
+	int coil_sw_en;
 	int irq_wpc_int;
 	int cs100_status;
 	int vout_status;
@@ -1141,23 +1131,19 @@ struct mfc_charger_platform_data {
 	u32 gear_ping_freq;
 	u32 gear_fod1;
 	u32 gear_fod2;
-	u32 gear_aov_phm_alarm;
-	u32 gear_re_phm_delay;
 	u32 gear_min_op_freq;
 	u32 gear_min_op_freq_delay;
 	u32 cep_timeout;
-	bool wpc_vout_ctrl_lcd_on;
 	u32 wpc_vout_ctrl_full;
 	bool wpc_headroom_ctrl_full;
 	bool mis_align_guide;
 	u32 mis_align_target_vout;
-#if defined(CONFIG_TX_GEAR_PHM_VOUT_CTRL) || defined(CONFIG_TX_GEAR_AOV)
-	u32 phm_vout_ctrl_dev;
-#endif
-	mfc_fod_data* fod_list;
+	u32 mis_align_offset;
+
+	mfc_fod_data *fod_list;
 	int fod_data_count;
 
-	struct mfc_iec_data iec_params;
+	struct mfc_iec_data iec_params[WithTA + 1];
 };
 
 #define mfc_charger_platform_data_t \
@@ -1165,12 +1151,11 @@ struct mfc_charger_platform_data {
 
 #define MST_MODE_0			0
 #define MST_MODE_2			1
-#define REQ_AFC_DLY	200
 
 struct mfc_charger_data {
 	struct i2c_client				*client;
 	struct device					*dev;
-	mfc_charger_platform_data_t 	*pdata;
+	mfc_charger_platform_data_t	*pdata;
 	struct mutex io_lock;
 	struct mutex wpc_en_lock;
 	struct mutex fw_lock;
@@ -1197,22 +1182,23 @@ struct mfc_charger_data {
 	struct wakeup_source *wpc_cs100_ws;
 	struct wakeup_source *wpc_tx_ac_missing_ws;
 	struct wakeup_source *align_check_ws;
-	struct wakeup_source *wpc_tx_iec_fod_ws;
+	struct wakeup_source *mode_change_ws;
+	struct wakeup_source *wpc_check_rx_power_ws;
 	struct workqueue_struct *wqueue;
-	struct work_struct	wcin_work;
-	struct delayed_work	wpc_det_work;
-	struct delayed_work	wpc_opfq_work;
-	struct delayed_work	wpc_isr_work;
-	struct delayed_work	wpc_tx_isr_work;
-	struct delayed_work	wpc_tx_id_work;
-	struct delayed_work	wpc_int_req_work;
-	struct delayed_work	wpc_fw_update_work;
-	struct delayed_work	wpc_afc_vout_work;
-	struct delayed_work	wpc_fw_booting_work;
-	struct delayed_work	wpc_vout_mode_work;
+	struct work_struct wcin_work;
+	struct delayed_work wpc_det_work;
+	struct delayed_work wpc_opfq_work;
+	struct delayed_work wpc_isr_work;
+	struct delayed_work wpc_tx_isr_work;
+	struct delayed_work wpc_tx_id_work;
+	struct delayed_work wpc_int_req_work;
+	struct delayed_work wpc_fw_update_work;
+	struct delayed_work wpc_afc_vout_work;
+	struct delayed_work wpc_fw_booting_work;
+	struct delayed_work wpc_vout_mode_work;
 	struct delayed_work wpc_i2c_error_work;
-	struct delayed_work	wpc_rx_type_det_work;
-	struct delayed_work	wpc_rx_connection_work;
+	struct delayed_work wpc_rx_type_det_work;
+	struct delayed_work wpc_rx_connection_work;
 	struct delayed_work wpc_tx_op_freq_work;
 	struct delayed_work wpc_tx_min_op_freq_work;
 	struct delayed_work wpc_tx_phm_work;
@@ -1222,7 +1208,8 @@ struct mfc_charger_data {
 	struct delayed_work wpc_tx_ac_missing_work;
 	struct delayed_work wpc_init_work;
 	struct delayed_work align_check_work;
-	struct delayed_work wpc_tx_iec_fod_work;
+	struct delayed_work mode_change_work;
+	struct delayed_work wpc_check_rx_power_work;
 
 	struct alarm phm_alarm;
 
@@ -1262,6 +1249,7 @@ struct mfc_charger_data {
 	bool wc_tx_ac_missing;
 	int wc_rx_type;
 	bool wc_rx_connected;
+	bool wc_rx_fod;
 	bool wc_ldo_status;
 	int non_sleep_mode_cnt;
 	u8 adt_transfer_status;
@@ -1282,9 +1270,9 @@ struct mfc_charger_data {
 	bool wc_checking_align;
 	struct timespec64 wc_align_check_start;
 	int vout_strength;
+	u32 mis_align_tx_try_cnt;
 	bool skip_phm_work_in_sleep;
-	u8 tx_iec_fod_cnt;
-	u8 tx_iec_fod_state;
+	bool check_rx_power;
 #if defined(CONFIG_WIRELESS_IC_PARAM)
 	unsigned int wireless_param_info;
 	unsigned int wireless_fw_ver_param;
@@ -1292,4 +1280,24 @@ struct mfc_charger_data {
 	unsigned int wireless_fw_mode_param;
 #endif
 };
-#endif /* __WIRELESS_CHARGER_MFC_H */
+
+#define fan_ctrl_pad(pad_id) (\
+	(pad_id >= 0x14 && pad_id <= 0x1f) || \
+	(pad_id >= 0x25 && pad_id <= 0x2f) || \
+	(pad_id >= 0x30 && pad_id <= 0x3f) || \
+	(pad_id >= 0x46 && pad_id <= 0x4f) || \
+	(pad_id >= 0xa1 && pad_id <= 0xcf) || \
+	(pad_id >= 0xd0 && pad_id <= 0xff))
+
+#define opfreq_ctrl_pad(pad_id) (\
+	((pad_id >= TX_ID_NON_AUTH_PAD) && (pad_id <= TX_ID_NON_AUTH_PAD_END)) || \
+	((pad_id >= TX_ID_DAVINCI_PAD_V) && (pad_id <= TX_ID_AUTH_PAD_ACLASS_END)) || \
+	(pad_id == TX_ID_P1300_PAD) || \
+	(pad_id == TX_ID_N3300_PAD) || \
+	(pad_id == TX_ID_P4300_PAD))
+
+#define volt_ctrl_pad(pad_id) (\
+	(pad_id != TX_ID_DREAM_STAND) && \
+	(pad_id != TX_ID_DREAM_DOWN))
+
+#endif /* __WIRELESS_CHARGER_P9320_H */
