@@ -624,12 +624,32 @@ static void decon_disable_win(struct decon_device *decon, int win_id)
 		decon_reg_set_win_enable(decon->id, win_id, 0);
 }
 
-static void _dpp_disable(struct exynos_drm_plane *exynos_plane)
+static void decon_disable_unused_dpps(struct decon_device *decon)
 {
-	if (exynos_plane->is_win_connected) {
-		exynos_plane->ops->atomic_disable(exynos_plane);
-		exynos_plane->is_win_connected = false;
+	int i;
+
+	for (i = 0; i < decon->dpp_cnt; i++) {
+		struct dpp_device *dpp = decon->dpp[i];
+		struct exynos_drm_plane *plane = &dpp->plane;
+
+		if (dpp->decon_id == decon->id && dpp->state == DPP_STATE_ON &&
+		    !plane->is_win_connected)
+			plane->ops->atomic_disable(plane);
 	}
+}
+
+static void decon_disconnect_dpp(struct decon_device *decon,
+				 struct exynos_drm_plane *plane)
+{
+	if (!plane->is_win_connected)
+		return;
+
+	plane->is_win_connected = false;
+	/* The previous command-mode window can still use this DPP. */
+	if (decon->state != DECON_STATE_ON ||
+	    !(decon->config.out_type & DECON_OUT_DSI) ||
+	    decon->config.mode.op_mode != DECON_COMMAND_MODE)
+		plane->ops->atomic_disable(plane);
 }
 
 static void decon_update_plane(struct exynos_drm_crtc *exynos_crtc,
@@ -707,7 +727,7 @@ static void decon_update_plane(struct exynos_drm_crtc *exynos_crtc,
 		exynos_plane->ops->atomic_update(exynos_plane, exynos_plane_state);
 		exynos_plane->is_win_connected = true;
 	} else {
-		_dpp_disable(exynos_plane);
+		decon_disconnect_dpp(decon, exynos_plane);
 	}
 
 	exynos_plane->win_id = win_id;
@@ -731,7 +751,7 @@ static void decon_disable_plane(struct exynos_drm_crtc *exynos_crtc,
 
 	decon_disable_win(decon, exynos_plane->win_id);
 
-	_dpp_disable(exynos_plane);
+	decon_disconnect_dpp(decon, exynos_plane);
 
 	DPU_EVENT_LOG("PLANE_DISABLE", exynos_crtc, 0, "CH:%2d, WIN:%2d",
 			drm_plane_index(&exynos_plane->base), exynos_plane->win_id);
@@ -963,6 +983,9 @@ static void decon_atomic_flush(struct exynos_drm_crtc *exynos_crtc,
 
 	decon_reg_start(decon->id, &decon->config);
 
+	if (new_exynos_crtc_state->skip_frameupdate)
+		decon_disable_unused_dpps(decon);
+
 	if (!new_crtc_state->no_vblank)
 		exynos_crtc_handle_event(exynos_crtc);
 
@@ -1114,6 +1137,7 @@ static void decon_set_trigger(struct exynos_drm_crtc *exynos_crtc,
 	if (mcd_drm_check_commit_skip(exynos_crtc, __func__)) {
 		if (mode->op_mode == DECON_COMMAND_MODE)
 			decon_reg_set_trigger(decon->id, mode, DECON_TRIG_MASK);
+		decon_disable_unused_dpps(decon);
 		return;
 	}
 #endif
@@ -1147,6 +1171,7 @@ exit:
 		DPU_EVENT_LOG("DECON_TRIG_MASK", exynos_crtc, 0, NULL);
 		decon_reg_set_trigger(decon->id, mode, DECON_TRIG_MASK);
 	}
+	decon_disable_unused_dpps(decon);
 }
 
 #if defined(CONFIG_EXYNOS_CMD_SVSYNC)
@@ -1484,6 +1509,7 @@ static void _decon_disable(struct decon_device *decon)
 	decon_disable_irqs(decon);
 	exynos_dqe_disable(decon->crtc->dqe);
 	decon_reg_stop(decon->id, &decon->config, true, decon->bts.fps);
+	decon_disable_unused_dpps(decon);
 	drm_crtc_vblank_put(crtc);
 }
 
