@@ -1927,6 +1927,120 @@ static int f2fs_file_flush(struct file *file, fl_owner_t id)
 	return 0;
 }
 
+#ifdef CONFIG_F2FS_SEC_SUPPORT_DNODE_RELOCATION
+static pgoff_t compressed_dnode_index(pgoff_t index, unsigned int old_inode,
+		unsigned int old_node, unsigned int new_inode, unsigned int new_node)
+{
+	u32 offset;
+	u64 node;
+
+	if (index < new_inode)
+		return index;
+
+	node = div_u64_rem(index - new_inode, new_node, &offset);
+	return old_inode + node * old_node + offset;
+}
+
+static int convert_and_set_compress_context(struct inode *inode)
+{
+	struct f2fs_sb_info *sbi = F2FS_I_SB(inode);
+	struct f2fs_inode_info *fi = F2FS_I(inode);
+	unsigned int cluster_size = 1 << F2FS_OPTION(sbi).compress_log_size;
+	unsigned int old_inode = ADDRS_PER_INODE(inode);
+	unsigned int old_node = ADDRS_PER_BLOCK(inode);
+	unsigned int new_inode = ALIGN_DOWN(old_inode, cluster_size);
+	unsigned int new_node = ALIGN_DOWN(old_node, cluster_size);
+	pgoff_t pages = DIV_ROUND_UP(i_size_read(inode), PAGE_SIZE);
+	pgoff_t src, dst, last;
+	struct dnode_of_data dn;
+	struct node_info ni;
+	bool moved = false;
+	block_t blkaddr;
+	int err;
+
+	if (fi->i_extra_isize < F2FS_COMPRESS_SUPPORT_EXTRA_ATTR_SIZE)
+		return -EINVAL;
+	if (!pages)
+		return set_compress_context(inode);
+
+	inode_dio_wait(inode);
+	err = f2fs_convert_inline_inode(inode);
+	if (err)
+		return err;
+	err = filemap_write_and_wait(inode->i_mapping);
+	if (err)
+		return err;
+
+	f2fs_down_write(&fi->i_gc_rwsem[WRITE]);
+	f2fs_down_write(&fi->i_mmap_sem);
+	f2fs_lock_op(sbi);
+	f2fs_down_write(&fi->i_dnode_sem);
+	f2fs_drop_extent_tree(inode);
+
+	last = compressed_dnode_index(pages - 1, old_inode, old_node,
+				      new_inode, new_node);
+	if (last != pages - 1) {
+		for (dst = old_inode; dst <= last; dst += old_node) {
+			set_new_dnode(&dn, inode, NULL, NULL, 0);
+			dn.for_dnode_relocation = true;
+			err = f2fs_get_dnode_of_data(&dn, dst, ALLOC_NODE);
+			if (err)
+				goto out;
+			f2fs_put_dnode(&dn);
+		}
+	}
+
+	/* Visit higher offsets first because alignment only moves blocks up. */
+	for (src = pages; src-- > new_inode;) {
+		dst = compressed_dnode_index(src, old_inode, old_node,
+					    new_inode, new_node);
+		if (src == dst)
+			continue;
+
+		set_new_dnode(&dn, inode, NULL, NULL, 0);
+		dn.for_dnode_relocation = true;
+		err = f2fs_get_dnode_of_data(&dn, src, LOOKUP_NODE);
+		if (!err) {
+			blkaddr = dn.data_blkaddr;
+			f2fs_put_dnode(&dn);
+		} else if (err == -ENOENT) {
+			blkaddr = NULL_ADDR;
+		} else {
+			goto out;
+		}
+
+		set_new_dnode(&dn, inode, NULL, NULL, 0);
+		dn.for_dnode_relocation = true;
+		err = f2fs_get_dnode_of_data(&dn, dst, LOOKUP_NODE);
+		if (err)
+			goto out;
+		err = f2fs_get_node_info(sbi, dn.nid, &ni, false);
+		if (!err) {
+			f2fs_relocate_ofs_in_node_of_block(sbi, &dn, blkaddr,
+							  ni.version);
+			moved = true;
+			if (f2fs_cp_error(sbi))
+				err = -EIO;
+		}
+		f2fs_put_dnode(&dn);
+		if (err)
+			goto out;
+	}
+
+	err = set_compress_context(inode);
+out:
+	if (err && moved) {
+		set_sbi_flag(sbi, SBI_NEED_FSCK);
+		f2fs_stop_checkpoint(sbi, true, STOP_CP_REASON_UPDATE_INODE);
+	}
+	f2fs_up_write(&fi->i_dnode_sem);
+	f2fs_unlock_op(sbi);
+	f2fs_up_write(&fi->i_mmap_sem);
+	f2fs_up_write(&fi->i_gc_rwsem[WRITE]);
+	return err;
+}
+#endif
+
 static int f2fs_setflags_common(struct inode *inode, u32 iflags, u32 mask)
 {
 	struct f2fs_inode_info *fi = F2FS_I(inode);
@@ -1958,12 +2072,22 @@ static int f2fs_setflags_common(struct inode *inode, u32 iflags, u32 mask)
 			if (!f2fs_disable_compressed_file(inode))
 				return -EINVAL;
 		} else {
+			int err;
+
 			if (!f2fs_may_compress(inode))
 				return -EINVAL;
+#ifdef CONFIG_F2FS_SEC_SUPPORT_DNODE_RELOCATION
+			if (S_ISREG(inode->i_mode))
+				err = convert_and_set_compress_context(inode);
+			else
+				err = set_compress_context(inode);
+#else
 			if (S_ISREG(inode->i_mode) && inode->i_size)
 				return -EINVAL;
-			if (set_compress_context(inode))
-				return -EOPNOTSUPP;
+			err = set_compress_context(inode);
+#endif
+			if (err)
+				return err;
 		}
 	}
 

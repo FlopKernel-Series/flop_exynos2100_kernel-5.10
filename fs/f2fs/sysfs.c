@@ -1044,6 +1044,10 @@ F2FS_FEATURE_RO_ATTR(pin_file);
 F2FS_FEATURE_RO_ATTR(linear_lookup);
 #endif
 
+#ifdef CONFIG_F2FS_SEC_SUPPORT_DNODE_RELOCATION
+F2FS_FEATURE_RO_ATTR(sec_dnode_relocation);
+#endif
+
 /* For ATGC */
 F2FS_RW_ATTR(ATGC_INFO, atgc_management, atgc_candidate_ratio, candidate_ratio);
 F2FS_RW_ATTR(ATGC_INFO, atgc_management, atgc_candidate_count, max_candidate_count);
@@ -1188,6 +1192,10 @@ static struct attribute *f2fs_feat_attrs[] = {
 	ATTR_LIST(pin_file),
 #ifdef CONFIG_UNICODE
 	ATTR_LIST(linear_lookup),
+#endif
+
+#ifdef CONFIG_F2FS_SEC_SUPPORT_DNODE_RELOCATION
+	ATTR_LIST(sec_dnode_relocation),
 #endif
 	NULL,
 };

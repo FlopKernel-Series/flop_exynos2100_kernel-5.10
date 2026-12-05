@@ -143,6 +143,13 @@ config F2FS_FS_ZSTD
 	help
 	  Support ZSTD compress algorithm, if unsure, say Y.
 
+config F2FS_SEC_SUPPORT_DNODE_RELOCATION
+	bool "Dnode relocation support"
+	depends on F2FS_FS_COMPRESSION
+	help
+	  Relocate data block addresses when enabling compression on an
+	  existing file.
+
 config F2FS_IOSTAT
 	bool "F2FS IO statistics information"
 	depends on F2FS_FS
