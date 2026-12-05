@@ -22,16 +22,7 @@
 #ifdef CONFIG_USB_HOST_NOTIFY
 #include <linux/usb_notify.h>
 #endif
-
-#if IS_ENABLED(CONFIG_SEC_DEBUG)
 #include <linux/sec_debug.h>
-#endif
-
-#if defined(CONFIG_SEC_KUNIT)
-#define __visible_for_testing
-#else
-#define __visible_for_testing static
-#endif
 
 #define ENABLE 1
 #define DISABLE 0
@@ -41,17 +32,19 @@
 #else
 #define WC_CURRENT_WORK_STEP	1000
 #endif
+#define WC_CURRENT_WORK_STEP_OTG	200
 #define AICL_WORK_DELAY		100
 
 #if IS_ENABLED(CONFIG_SEC_MPARAM) || (IS_MODULE(CONFIG_SEC_PARAM) && defined(CONFIG_ARCH_EXYNOS))
 extern unsigned int lpcharge;
-#if defined(CONFIG_SEC_FACTORY)
-extern int factory_mode;
-#endif
 #else
 static unsigned int __read_mostly lpcharge;
 module_param(lpcharge, uint, 0444);
+#endif
 #if defined(CONFIG_SEC_FACTORY)
+#if IS_ENABLED(CONFIG_SEC_MPARAM) || (IS_MODULE(CONFIG_SEC_PARAM) && defined(CONFIG_ARCH_EXYNOS))
+extern int factory_mode;
+#else
 static int __read_mostly factory_mode;
 module_param(factory_mode, int, 0444);
 #endif
@@ -77,19 +70,26 @@ static struct device_attribute max77705_charger_attrs[] = {
 	MAX77705_CHARGER_ATTR(data),
 };
 
-__visible_for_testing void max77705_charger_initialize(struct max77705_charger_data *charger);
-__visible_for_testing int max77705_get_vbus_state(struct max77705_charger_data *charger);
-__visible_for_testing int max77705_get_charger_state(struct max77705_charger_data *charger);
+static void max77705_charger_initialize(struct max77705_charger_data *charger);
+static int max77705_get_vbus_state(struct max77705_charger_data *charger);
+static int max77705_get_charger_state(struct max77705_charger_data *charger);
 static void max77705_enable_aicl_irq(struct max77705_charger_data *charger);
-__visible_for_testing void max77705_chg_set_mode_state(struct max77705_charger_data *charger,
+static void max77705_chg_set_mode_state(struct max77705_charger_data *charger,
 					unsigned int state);
-__visible_for_testing void max77705_set_switching_frequency(struct max77705_charger_data *charger,
+static void max77705_set_switching_frequency(struct max77705_charger_data *charger,
 					int frequency);
 
 static unsigned int max77705_get_lpmode(void) { return lpcharge; }
 #if defined(CONFIG_SEC_FACTORY)
 static unsigned int max77705_get_facmode(void) { return factory_mode; }
 #endif
+
+int max77705_charger_probed(void)
+{
+	pr_info("%s\n", __func__);
+	return 0;
+}
+EXPORT_SYMBOL(max77705_charger_probed);
 
 static bool max77705_charger_unlock(struct max77705_charger_data *charger)
 {
@@ -138,7 +138,7 @@ static void max77705_test_read(struct max77705_charger_data *charger)
 	pr_info("max77705 : %s\n", str);
 }
 
-__visible_for_testing int max77705_get_autoibus(struct max77705_charger_data *charger)
+static int max77705_get_autoibus(struct max77705_charger_data *charger)
 {
 	u8 reg_data;
 
@@ -149,13 +149,13 @@ __visible_for_testing int max77705_get_autoibus(struct max77705_charger_data *ch
 	return 0; /* set by USBC */
 }
 
-__visible_for_testing int max77705_get_vbus_state(struct max77705_charger_data *charger)
+static int max77705_get_vbus_state(struct max77705_charger_data *charger)
 {
 	u8 reg_data;
 
 	max77705_read_reg(charger->i2c, MAX77705_CHG_REG_DETAILS_00, &reg_data);
 
-	if (is_wireless_type(charger->cable_type))
+	if (is_wcin_type(charger->cable_type))
 		reg_data = ((reg_data & MAX77705_WCIN_DTLS) >>
 			    MAX77705_WCIN_DTLS_SHIFT);
 	else
@@ -182,7 +182,7 @@ __visible_for_testing int max77705_get_vbus_state(struct max77705_charger_data *
 	return reg_data;
 }
 
-__visible_for_testing int max77705_get_charger_state(struct max77705_charger_data *charger)
+static int max77705_get_charger_state(struct max77705_charger_data *charger)
 {
 	int status = POWER_SUPPLY_STATUS_UNKNOWN;
 	u8 reg_data;
@@ -218,7 +218,7 @@ __visible_for_testing int max77705_get_charger_state(struct max77705_charger_dat
 	return (int)status;
 }
 
-__visible_for_testing bool max77705_chg_get_wdtmr_status(struct max77705_charger_data *charger)
+static bool max77705_chg_get_wdtmr_status(struct max77705_charger_data *charger)
 {
 	u8 reg_data;
 
@@ -233,7 +233,7 @@ __visible_for_testing bool max77705_chg_get_wdtmr_status(struct max77705_charger
 	return false;
 }
 
-__visible_for_testing int max77705_chg_set_wdtmr_en(struct max77705_charger_data *charger,
+static int max77705_chg_set_wdtmr_en(struct max77705_charger_data *charger,
 					bool enable)
 {
 	pr_info("%s: WDT en = %d\n", __func__, enable);
@@ -243,7 +243,7 @@ __visible_for_testing int max77705_chg_set_wdtmr_en(struct max77705_charger_data
 	return 0;
 }
 
-__visible_for_testing int max77705_chg_set_wdtmr_kick(struct max77705_charger_data *charger)
+static int max77705_chg_set_wdtmr_kick(struct max77705_charger_data *charger)
 {
 	pr_info("%s: WDT Kick\n", __func__);
 	max77705_update_reg(charger->i2c, MAX77705_CHG_REG_CNFG_06,
@@ -253,7 +253,7 @@ __visible_for_testing int max77705_chg_set_wdtmr_kick(struct max77705_charger_da
 	return 0;
 }
 
-__visible_for_testing void max77705_set_float_voltage(struct max77705_charger_data *charger,
+static void max77705_set_float_voltage(struct max77705_charger_data *charger,
 					int float_voltage)
 {
 	u8 reg_data = 0;
@@ -281,7 +281,7 @@ __visible_for_testing void max77705_set_float_voltage(struct max77705_charger_da
 	pr_info("%s: battery cv voltage 0x%x\n", __func__, reg_data);
 }
 
-__visible_for_testing int max77705_get_float_voltage(struct max77705_charger_data *charger)
+static int max77705_get_float_voltage(struct max77705_charger_data *charger)
 {
 	u8 reg_data = 0;
 	int float_voltage;
@@ -300,7 +300,7 @@ __visible_for_testing int max77705_get_float_voltage(struct max77705_charger_dat
 	return float_voltage;
 }
 
-__visible_for_testing int max77705_get_charging_health(struct max77705_charger_data *charger)
+static int max77705_get_charging_health(struct max77705_charger_data *charger)
 {
 	union power_supply_propval value = {0,}, val_iin = {0,}, val_vbyp = {0,};
 	int state = POWER_SUPPLY_HEALTH_GOOD;
@@ -388,7 +388,7 @@ __visible_for_testing int max77705_get_charging_health(struct max77705_charger_d
 	/*  OVP is higher priority */
 	if (vbus_state == 0x02) {	/*  CHGIN_OVLO */
 		pr_info("%s: vbus ovp\n", __func__);
-		if (is_wireless_type(charger->cable_type)) {
+		if (is_wcin_type(charger->cable_type)) {
 			retry_cnt = 0;
 			do {
 				msleep(50);
@@ -405,12 +405,12 @@ __visible_for_testing int max77705_get_charging_health(struct max77705_charger_d
 		}
 	} else if (((vbus_state == 0x0) || (vbus_state == 0x01)) && (chg_dtls & 0x08)
 		   && (chg_cnfg_00 & MAX77705_MODE_5_BUCK_CHG_ON)
-		   && (is_not_wireless_type(charger->cable_type))) {
+		   && !is_wcin_type(charger->cable_type)) {
 		pr_info("%s: vbus is under\n", __func__);
 		state = POWER_SUPPLY_EXT_HEALTH_UNDERVOLTAGE;
 	} else if ((value.intval == POWER_SUPPLY_EXT_HEALTH_UNDERVOLTAGE) &&
 		   ((vbus_state == 0x0) || (vbus_state == 0x01)) &&
-		   (is_not_wireless_type(charger->cable_type))) {
+		   !is_wcin_type(charger->cable_type)) {
 		pr_info("%s: keep under-voltage\n", __func__);
 		state = POWER_SUPPLY_EXT_HEALTH_UNDERVOLTAGE;
 	} else if (wdt_status) {
@@ -433,7 +433,7 @@ __visible_for_testing int max77705_get_charging_health(struct max77705_charger_d
 	return (int)state;
 }
 
-__visible_for_testing int max77705_get_charge_current(struct max77705_charger_data *charger)
+static int max77705_get_charge_current(struct max77705_charger_data *charger)
 {
 	u8 reg_data;
 	int get_current = 0;
@@ -449,7 +449,7 @@ __visible_for_testing int max77705_get_charge_current(struct max77705_charger_da
 	return get_current;
 }
 
-__visible_for_testing int max77705_get_input_current_type(struct max77705_charger_data
+static int max77705_get_input_current_type(struct max77705_charger_data
 					*charger, int cable_type)
 {
 	u8 reg_data;
@@ -484,48 +484,37 @@ __visible_for_testing int max77705_get_input_current_type(struct max77705_charge
 	return get_current;
 }
 
-__visible_for_testing int max77705_get_input_current(struct max77705_charger_data *charger)
+static int max77705_get_input_current(struct max77705_charger_data *charger)
 {
-	if (is_wireless_type(charger->cable_type))
+	if (is_wcin_type(charger->cable_type))
 		return max77705_get_input_current_type(charger, SEC_BATTERY_CABLE_WIRELESS);
 	else
 		return max77705_get_input_current_type(charger,	SEC_BATTERY_CABLE_TA);
 }
 
-__visible_for_testing void reduce_input_current(struct max77705_charger_data *charger, int curr)
+static void reduce_input_current(struct max77705_charger_data *charger)
 {
-	u8 set_reg = 0, set_mask = 0, set_value = 0;
-	unsigned int curr_step = 25;
 	int input_current = 0, max_value = 0;
 
 	input_current = max77705_get_input_current(charger);
 	if (input_current <= MINIMUM_INPUT_CURRENT)
 		return;
 
-	if (is_wireless_type(charger->cable_type)) {
-		set_reg = MAX77705_CHG_REG_CNFG_10;
-		set_mask = MAX77705_CHG_WCIN_LIM;
+	if (is_wcin_type(charger->cable_type))
 		max_value = 1600;
-	} else {
-		set_reg = MAX77705_CHG_REG_CNFG_09;
-		set_mask = MAX77705_CHG_CHGIN_LIM;
+	else
 		max_value = 3200;
-	}
 
-	input_current -= curr;
+	input_current -= REDUCE_CURRENT_STEP;
 	input_current = (input_current > max_value) ? max_value :
-		((input_current < MINIMUM_INPUT_CURRENT) ? MINIMUM_INPUT_CURRENT : input_current);
+			((input_current < MINIMUM_INPUT_CURRENT) ? MINIMUM_INPUT_CURRENT : input_current);
 
-	set_value |= (input_current / curr_step) - 0x01;
-	max77705_update_reg(charger->i2c, set_reg, set_value, set_mask);
-
-	pr_info("%s: reg:(0x%x), val(0x%x), input current(%d)\n",
-		__func__, set_reg, set_value, input_current);
+	sec_votef("ICL", VOTER_AICL, true, input_current);
 	charger->input_current = max77705_get_input_current(charger);
 	charger->aicl_curr = input_current;
 }
 
-__visible_for_testing bool max77705_check_battery(struct max77705_charger_data *charger)
+static bool max77705_check_battery(struct max77705_charger_data *charger)
 {
 	u8 reg_data, reg_data2;
 
@@ -547,7 +536,7 @@ static void max77705_check_cnfg12_reg(struct max77705_charger_data *charger)
 
 	if (is_valid) {
 		reg_data = MAX77705_CHG_WCINSEL;
-		valid_cnfg12 = (is_wireless_type(charger->cable_type)) ?
+		valid_cnfg12 = is_wcin_type(charger->cable_type) ?
 			reg_data : (reg_data | (1 << CHG_CNFG_12_CHGINSEL_SHIFT));
 
 		max77705_read_reg(charger->i2c, MAX77705_CHG_REG_CNFG_12, &reg_data);
@@ -559,13 +548,24 @@ static void max77705_check_cnfg12_reg(struct max77705_charger_data *charger)
 		}
 	}
 }
+static void max77705_force_change_charge_path(struct max77705_charger_data *charger)
+{
+	u8 cnfg12 = (1 << CHG_CNFG_12_CHGINSEL_SHIFT);
 
-__visible_for_testing void max77705_change_charge_path(struct max77705_charger_data *charger,
+	max77705_update_reg(charger->i2c, MAX77705_CHG_REG_CNFG_12,
+			    cnfg12, CHG_CNFG_12_CHGINSEL_MASK);
+	max77705_read_reg(charger->i2c, MAX77705_CHG_REG_CNFG_12, &cnfg12);
+	pr_info("%s : CHG_CNFG_12(0x%02x)\n", __func__, cnfg12);
+
+	max77705_check_cnfg12_reg(charger);
+}
+
+static void max77705_change_charge_path(struct max77705_charger_data *charger,
 					int path)
 {
 	u8 cnfg12;
 
-	if (is_wireless_type(path))
+	if (is_wcin_type(charger->cable_type))
 		cnfg12 = (0 << CHG_CNFG_12_CHGINSEL_SHIFT);
 	else
 		cnfg12 = (1 << CHG_CNFG_12_CHGINSEL_SHIFT);
@@ -578,7 +578,7 @@ __visible_for_testing void max77705_change_charge_path(struct max77705_charger_d
 	max77705_check_cnfg12_reg(charger);
 }
 
-__visible_for_testing void max77705_set_ship_mode(struct max77705_charger_data *charger,
+static void max77705_set_ship_mode(struct max77705_charger_data *charger,
 					int enable)
 {
 	u8 cnfg07 = ((enable ? 1 : 0) << CHG_CNFG_07_REG_SHIPMODE_SHIFT);
@@ -589,7 +589,7 @@ __visible_for_testing void max77705_set_ship_mode(struct max77705_charger_data *
 	pr_info("%s : CHG_CNFG_07(0x%02x)\n", __func__, cnfg07);
 }
 
-__visible_for_testing void max77705_set_auto_ship_mode(struct max77705_charger_data *charger,
+static void max77705_set_auto_ship_mode(struct max77705_charger_data *charger,
 					int enable)
 {
 	u8 cnfg03 = ((enable ? 1 : 0) << CHG_CNFG_03_REG_AUTO_SHIPMODE_SHIFT);
@@ -601,7 +601,7 @@ __visible_for_testing void max77705_set_auto_ship_mode(struct max77705_charger_d
 	pr_info("%s : CHG_CNFG_03(0x%02x)\n", __func__, cnfg03);
 }
 
-__visible_for_testing void max77705_set_input_current(struct max77705_charger_data *charger,
+static void max77705_set_input_current(struct max77705_charger_data *charger,
 					int input_current)
 {
 	int curr_step = 25;
@@ -615,7 +615,7 @@ __visible_for_testing void max77705_set_input_current(struct max77705_charger_da
 
 	mutex_lock(&charger->charger_mutex);
 
-	if (is_wireless_type(charger->cable_type)) {
+	if (is_wcin_type(charger->cable_type)) {
 		set_reg = MAX77705_CHG_REG_CNFG_10;
 		set_mask = MAX77705_CHG_WCIN_LIM;
 		input_current = (input_current > 1600) ? 1600 : input_current;
@@ -638,7 +638,7 @@ __visible_for_testing void max77705_set_input_current(struct max77705_charger_da
 		__func__, set_reg, reg_data, input_current);
 }
 
-__visible_for_testing void max77705_set_charge_current(struct max77705_charger_data *charger,
+static void max77705_set_charge_current(struct max77705_charger_data *charger,
 					int fast_charging_current)
 {
 	int curr_step = 50;
@@ -662,10 +662,10 @@ __visible_for_testing void max77705_set_charge_current(struct max77705_charger_d
 		MAX77705_CHG_REG_CNFG_02, reg_data, fast_charging_current);
 }
 
-__visible_for_testing void max77705_set_wireless_input_current(
+static void max77705_set_wireless_input_current(
 				struct max77705_charger_data *charger, int input_current)
 {
-	union power_supply_propval value = {0,};
+	union power_supply_propval value = {0, };
 	unsigned int work_state;
 
 	cancel_delayed_work(&charger->wc_chg_current_work);
@@ -699,7 +699,7 @@ __visible_for_testing void max77705_set_wireless_input_current(
 	mutex_unlock(&charger->icl_mutex);
 }
 
-__visible_for_testing void max77705_set_topoff_current(struct max77705_charger_data *charger,
+static void max77705_set_topoff_current(struct max77705_charger_data *charger,
 					int termination_current)
 {
 	int curr_base = 150, curr_step = 50;
@@ -718,7 +718,7 @@ __visible_for_testing void max77705_set_topoff_current(struct max77705_charger_d
 		__func__, reg_data, termination_current);
 }
 
-__visible_for_testing void max77705_set_topoff_time(struct max77705_charger_data *charger,
+static void max77705_set_topoff_time(struct max77705_charger_data *charger,
 					int topoff_time)
 {
 	u8 reg_data = (topoff_time / 10) << CHG_CNFG_03_TO_TIME_SHIFT;
@@ -730,7 +730,7 @@ __visible_for_testing void max77705_set_topoff_time(struct max77705_charger_data
 		__func__, reg_data, topoff_time);
 }
 
-__visible_for_testing void max77705_set_switching_frequency(struct max77705_charger_data *charger,
+static void max77705_set_switching_frequency(struct max77705_charger_data *charger,
 				int frequency)
 {
 	u8 cnfg_08;
@@ -745,7 +745,7 @@ __visible_for_testing void max77705_set_switching_frequency(struct max77705_char
 	pr_info("%s : CHG_CNFG_08(0x%02x)\n", __func__, cnfg_08);
 }
 
-__visible_for_testing void max77705_set_skipmode(struct max77705_charger_data *charger,
+static void max77705_set_skipmode(struct max77705_charger_data *charger,
 				int enable)
 {
 	u8 reg_data = enable ? MAX77705_AUTO_SKIP : MAX77705_DISABLE_SKIP;
@@ -755,7 +755,7 @@ __visible_for_testing void max77705_set_skipmode(struct max77705_charger_data *c
 			CHG_CNFG_12_REG_DISKIP_MASK);
 }
 
-__visible_for_testing void max77705_set_b2sovrc(struct max77705_charger_data *charger,
+static void max77705_set_b2sovrc(struct max77705_charger_data *charger,
 					u32 ocp_current, u32 ocp_dtc)
 {
 	u8 reg_data = MAX77705_B2SOVRC_4_6A;
@@ -781,7 +781,7 @@ __visible_for_testing void max77705_set_b2sovrc(struct max77705_charger_data *ch
 	return;
 }
 
-__visible_for_testing int max77705_check_wcin_before_otg_on(struct max77705_charger_data *charger)
+static int max77705_check_wcin_before_otg_on(struct max77705_charger_data *charger)
 {
 	union power_supply_propval value = {0,};
 	struct power_supply *psy;
@@ -830,30 +830,41 @@ __visible_for_testing int max77705_check_wcin_before_otg_on(struct max77705_char
     return 0;
 }
 
-__visible_for_testing int max77705_set_otg(struct max77705_charger_data *charger, int enable)
+static void max77705_set_otg(struct max77705_charger_data *charger, int enable)
 {
-	union power_supply_propval value = {0,};
-	u8 chg_int_state;
+	union power_supply_propval value = {0, };
+	u8 chg_int_state, otg_lim;
 	int ret = 0;
 
 	pr_info("%s: CHGIN-OTG %s\n", __func__,	enable > 0 ? "on" : "off");
 	if (charger->otg_on == enable || max77705_get_lpmode())
-		return 0;
+		return;
 
 	if (charger->pdata->wireless_charger_name) {
 		ret = max77705_check_wcin_before_otg_on(charger);
 		pr_info("%s: wc_state = %d\n", __func__, ret);
 		if (ret < 0)
-			return ret;
+			return;
 	}
 
 	__pm_stay_awake(charger->otg_ws);
 	/* CHGIN-OTG */
 	value.intval = enable;
+	mutex_lock(&charger->charger_mutex);
+	charger->otg_on = enable;
+	mutex_unlock(&charger->charger_mutex);
 
-	/* otg current limit 900mA */
+	if (!enable)
+		charger->hp_otg = false;
+
+	/* otg current limit 900mA or 1500mA */
+	if (charger->hp_otg)
+		otg_lim = MAX77705_OTG_ILIM_1500;
+	else
+		otg_lim = MAX77705_OTG_ILIM_900;
+
 	max77705_update_reg(charger->i2c, MAX77705_CHG_REG_CNFG_02,
-			MAX77705_OTG_ILIM_900 << CHG_CNFG_02_OTG_ILIM_SHIFT,
+			otg_lim << CHG_CNFG_02_OTG_ILIM_SHIFT,
 			CHG_CNFG_02_OTG_ILIM_MASK);
 
 	if (enable) {
@@ -861,13 +872,11 @@ __visible_for_testing int max77705_set_otg(struct max77705_charger_data *charger
 			POWER_SUPPLY_EXT_PROP_CHARGE_OTG_CONTROL, value);
 
 		mutex_lock(&charger->charger_mutex);
-		charger->otg_on = enable;
 		/* OTG on, boost on */
 		max77705_chg_set_mode_state(charger, SEC_BAT_CHG_MODE_OTG_ON);
 		mutex_unlock(&charger->charger_mutex);
 	} else {
 		mutex_lock(&charger->charger_mutex);
-		charger->otg_on = enable;
 		/* OTG off(UNO on), boost off */
 		max77705_chg_set_mode_state(charger, SEC_BAT_CHG_MODE_OTG_OFF);
 		mutex_unlock(&charger->charger_mutex);
@@ -877,18 +886,16 @@ __visible_for_testing int max77705_set_otg(struct max77705_charger_data *charger
 			POWER_SUPPLY_EXT_PROP_CHARGE_OTG_CONTROL, value);
 	}
 	max77705_read_reg(charger->i2c, MAX77705_CHG_REG_INT_MASK, &chg_int_state);
-
-	__pm_relax(charger->otg_ws);
 	pr_info("%s: INT_MASK(0x%x)\n", __func__, chg_int_state);
-	power_supply_changed(charger->psy_otg);
 
-	return 0;
+	power_supply_changed(charger->psy_otg);
+	__pm_relax(charger->otg_ws);
 }
 
-__visible_for_testing void max77705_check_slow_charging(struct max77705_charger_data *charger,
+static void max77705_check_slow_charging(struct max77705_charger_data *charger,
 					int input_current)
 {
-	union power_supply_propval value = {0,};
+	union power_supply_propval value = {0, };
 
 	/* under 400mA considered as slow charging concept for VZW */
 	if (input_current <= SLOW_CHARGING_CURRENT_STANDARD &&
@@ -903,7 +910,7 @@ __visible_for_testing void max77705_check_slow_charging(struct max77705_charger_
 	}
 }
 
-__visible_for_testing void max77705_charger_initialize(struct max77705_charger_data *charger)
+static void max77705_charger_initialize(struct max77705_charger_data *charger)
 {
 	u8 reg_data;
 	int jig_gpio;
@@ -1045,7 +1052,7 @@ __visible_for_testing void max77705_charger_initialize(struct max77705_charger_d
 	max77705_test_read(charger);
 }
 
-__visible_for_testing void max77705_set_sysovlo(struct max77705_charger_data *charger, int enable)
+static void max77705_set_sysovlo(struct max77705_charger_data *charger, int enable)
 {
 	u8 reg_data;
 
@@ -1157,7 +1164,7 @@ ssize_t max77705_chg_store_attrs(struct device *dev,
 	return ret;
 }
 
-__visible_for_testing void max77705_set_uno(struct max77705_charger_data *charger, int en)
+static void max77705_set_uno(struct max77705_charger_data *charger, int en)
 {
 	u8 chg_int_state;
 	u8 reg;
@@ -1206,7 +1213,7 @@ __visible_for_testing void max77705_set_uno(struct max77705_charger_data *charge
 		__func__, charger->uno_on, chg_int_state, reg);
 }
 
-__visible_for_testing void max77705_set_uno_iout(struct max77705_charger_data *charger, int iout)
+static void max77705_set_uno_iout(struct max77705_charger_data *charger, int iout)
 {
 	u8 reg = 0;
 
@@ -1234,7 +1241,7 @@ __visible_for_testing void max77705_set_uno_iout(struct max77705_charger_data *c
 	pr_info("@Tx_mode %s: CNFG_05 (0x%x)\n", __func__, reg);
 }
 
-__visible_for_testing void max77705_set_uno_vout(struct max77705_charger_data *charger, int vout)
+static void max77705_set_uno_vout(struct max77705_charger_data *charger, int vout)
 {
 	u8 reg = 0;
 
@@ -1276,7 +1283,11 @@ static int max77705_chg_get_property(struct power_supply *psy,
 		if (!max77705_read_reg(charger->i2c,
 				      MAX77705_CHG_REG_INT_OK, &reg_data)) {
 			if (reg_data & MAX77705_WCIN_OK) {
+#if defined(CONFIG_USE_POGO)
+				val->intval = SEC_BATTERY_CABLE_POGO;
+#else
 				val->intval = SEC_BATTERY_CABLE_WIRELESS;
+#endif
 			} else if (reg_data & MAX77705_CHGIN_OK) {
 				val->intval = SEC_BATTERY_CABLE_TA;
 			}
@@ -1363,10 +1374,6 @@ static int max77705_chg_get_property(struct power_supply *psy,
 			reg_data &= CHG_CNFG_00_MODE_MASK;
 			val->intval = (reg_data & MAX77705_MODE_BOOST) ? 1 : 0;
 			break;
-#if defined(CONFIG_AFC_CHARGER_MODE)
-		case POWER_SUPPLY_EXT_PROP_AFC_CHARGER_MODE:
-			return -ENODATA;
-#endif
 		case POWER_SUPPLY_EXT_PROP_CHARGE_OTG_CONTROL:
 			mutex_lock(&charger->charger_mutex);
 			val->intval = charger->otg_on;
@@ -1379,14 +1386,8 @@ static int max77705_chg_get_property(struct power_supply *psy,
 			break;
 		case POWER_SUPPLY_EXT_PROP_SHIPMODE_TEST:
 #if defined(CONFIG_SUPPORT_SHIP_MODE)
-			if (charger->pdata->disable_ship_mode) {
-				val->intval = 0;
-				pr_info("%s: disable_ship_mode(%d), ship mode is not supported\n",
-						__func__, charger->pdata->disable_ship_mode);
-			} else {
-				val->intval = max77705_get_fw_ship_mode();
-				pr_info("%s: ship mode op is %d\n", __func__, val->intval);
-			}
+			val->intval = max77705_get_fw_ship_mode();
+			pr_info("%s: ship mode op is %d\n", __func__, val->intval);
 #else
 			val->intval = 0;
 			pr_info("%s: ship mode is not supported\n", __func__);
@@ -1405,10 +1406,11 @@ static int max77705_chg_get_property(struct power_supply *psy,
 	return 0;
 }
 
-__visible_for_testing void max77705_chg_set_mode_state(struct max77705_charger_data *charger,
+static void max77705_chg_set_mode_state(struct max77705_charger_data *charger,
 					unsigned int state)
 {
 	u8 reg;
+	union power_supply_propval value = {0,};
 
 	if (state == SEC_BAT_CHG_MODE_CHARGING)
 		charger->is_charging = true;
@@ -1571,6 +1573,11 @@ __visible_for_testing void max77705_chg_set_mode_state(struct max77705_charger_d
 		pr_info("%s : enable WCIN_SEL after change mode to 0xF\n", __func__);
 		max77705_update_reg(charger->i2c, MAX77705_CHG_REG_CNFG_12,
 			MAX77705_CHG_WCINSEL, CHG_CNFG_12_WCINSEL_MASK);
+		if (is_wireless_type(charger->cable_type)) {
+			value.intval = WIRELESS_VOUT_5V;
+			psy_do_property(charger->pdata->wireless_charger_name, set,
+				POWER_SUPPLY_EXT_PROP_INPUT_VOLTAGE_REGULATION, value);
+		}
 	}
 
 	max77705_read_reg(charger->i2c, MAX77705_CHG_REG_CNFG_00, &reg);
@@ -1640,8 +1647,6 @@ static int max77705_chg_set_property(struct power_supply *psy,
 						MAX77705_CHG_REG_INT_MASK, &reg_data);
 					pr_info("%s: disable aicl : 0x%x\n",
 						__func__, reg_data);
-					charger->aicl_curr = 0;
-					charger->slow_charging = false;
 				}
 			}
 		}
@@ -1665,6 +1670,7 @@ static int max77705_chg_set_property(struct power_supply *psy,
 
 			if (is_nocharge_type(charger->cable_type))
 				max77705_set_wireless_input_current(charger, input_current);
+
 			charger->input_current = input_current;
 		}
 		break;
@@ -1698,28 +1704,23 @@ static int max77705_chg_set_property(struct power_supply *psy,
 			}
 			break;
 		case POWER_SUPPLY_EXT_PROP_CHGINSEL:
-			max77705_change_charge_path(charger, charger->cable_type);
+			if (val->intval == WL_TO_W)
+				max77705_force_change_charge_path(charger);
+			else
+				max77705_change_charge_path(charger, charger->cable_type);
 			break;
 		case POWER_SUPPLY_EXT_PROP_PAD_VOLT_CTRL:
-			__pm_relax(charger->wc_current_ws);
-			cancel_delayed_work(&charger->wc_current_work);
-			max77705_set_input_current(charger, val->intval);
 			break;
 		case POWER_SUPPLY_EXT_PROP_SHIPMODE_TEST:
 #if defined(CONFIG_SUPPORT_SHIP_MODE)
-			if (charger->pdata->disable_ship_mode) {
-				pr_info("%s: disable_ship_mode(%d), ship mode(%d) is not supported\n",
-						__func__, charger->pdata->disable_ship_mode,  val->intval);
+			if (val->intval == SHIP_MODE_EN) {
+				pr_info("%s: set ship mode enable\n", __func__);
+				max77705_set_ship_mode(charger, 1);
+			} else if (val->intval == SHIP_MODE_EN_OP) {
+				pr_info("%s: set ship mode op enable\n", __func__);
+				max77705_set_fw_ship_mode(1);
 			} else {
-				if (val->intval == SHIP_MODE_EN) {
-					pr_info("%s: set ship mode enable\n", __func__);
-					max77705_set_ship_mode(charger, 1);
-				} else if (val->intval == SHIP_MODE_EN_OP) {
-					pr_info("%s: set ship mode op enable\n", __func__);
-					max77705_set_fw_ship_mode(1);
-				} else {
-					pr_info("%s: ship mode disable is not supported\n", __func__);
-				}
+				pr_info("%s: ship mode disable is not supported\n", __func__);
 			}
 #else
 			pr_info("%s: ship mode(%d) is not supported\n", __func__, val->intval);
@@ -1762,11 +1763,6 @@ static int max77705_chg_set_property(struct power_supply *psy,
 			charger->misalign_cnt = 0;
 			max77705_chg_set_mode_state(charger, charger->charge_mode);
 			break;
-#if defined(CONFIG_AFC_CHARGER_MODE)
-		case POWER_SUPPLY_EXT_PROP_AFC_CHARGER_MODE:
-			muic_hv_charger_init();
-			break;
-#endif
 		case POWER_SUPPLY_EXT_PROP_CHARGE_OTG_CONTROL:
 			max77705_set_otg(charger, val->intval);
 			break;
@@ -1779,7 +1775,7 @@ static int max77705_chg_set_property(struct power_supply *psy,
 			charger->charging_current = val->intval;
 			__pm_stay_awake(charger->wc_chg_current_ws);
 			queue_delayed_work(charger->wqueue, &charger->wc_chg_current_work,
-				msecs_to_jiffies(3000));
+				msecs_to_jiffies(0));
 			break;
 		default:
 			return -EINVAL;
@@ -1875,11 +1871,13 @@ static int max77705_otg_set_property(struct power_supply *psy,
 		pr_info("POWER_SUPPLY_PROP_VOLTAGE_MAX, set otg current limit %dmA\n", (val->intval) ? 1500 : 900);
 
 		if (val->intval) {
+			charger->hp_otg = true;
 			/* otg current limit 1500mA */
 			max77705_update_reg(charger->i2c, MAX77705_CHG_REG_CNFG_02,
 					MAX77705_OTG_ILIM_1500 << CHG_CNFG_02_OTG_ILIM_SHIFT,
 					CHG_CNFG_02_OTG_ILIM_MASK);
 		} else {
+			charger->hp_otg = false;
 			/* otg current limit 900mA */
 			max77705_update_reg(charger->i2c, MAX77705_CHG_REG_CNFG_02,
 					MAX77705_OTG_ILIM_900 << CHG_CNFG_02_OTG_ILIM_SHIFT,
@@ -1961,7 +1959,7 @@ static irqreturn_t max77705_chg_irq_thread(int irq, void *irq_data)
 static irqreturn_t max77705_batp_irq(int irq, void *data)
 {
 	struct max77705_charger_data *charger = data;
-	union power_supply_propval value = {0,};
+	union power_supply_propval value = {0, };
 	u8 reg_data;
 
 	pr_info("%s : irq(%d)\n", __func__, irq);
@@ -1982,7 +1980,7 @@ extern void s2mps18_print_adc_val_power(void);
 static irqreturn_t max77705_bat_irq(int irq, void *data)
 {
 	struct max77705_charger_data *charger = data;
-	union power_supply_propval value = {0,};
+	union power_supply_propval value = {0, };
 	u8 reg_int_ok, reg_data;
 
 	max77705_read_reg(charger->i2c, MAX77705_CHG_REG_INT_OK, &reg_int_ok);
@@ -2059,28 +2057,30 @@ static irqreturn_t max77705_bypass_irq(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
-__visible_for_testing void max77705_aicl_isr_work(struct work_struct *work)
+static void max77705_aicl_isr_work(struct work_struct *work)
 {
 	struct max77705_charger_data *charger =
 		container_of(work, struct max77705_charger_data, aicl_work.work);
-	union power_supply_propval value = {0,};
+	union power_supply_propval value = {0, };
 	bool aicl_mode = false;
 	u8 aicl_state = 0, reg_data;
 	int aicl_current = 0;
+	int hv_pdo = 0;
 
-	if (!charger->irq_aicl_enabled || is_nocharge_type(charger->cable_type)) {
+	psy_do_property("battery", get,
+				POWER_SUPPLY_EXT_PROP_HV_PDO, value);
+	hv_pdo = value.intval;
+	pr_info("%s : hv_pdo(%d)\n", __func__, hv_pdo);
+
+	if (!charger->irq_aicl_enabled || is_nocharge_type(charger->cable_type) ||
+		hv_pdo) {
 		pr_info("%s: skip\n", __func__);
 		charger->aicl_curr = 0;
+		sec_votef("ICL", VOTER_AICL, false, 0);
 		__pm_relax(charger->aicl_ws);
 		return;
 	}
 
-	mutex_lock(&charger->icl_mutex);
-	cancel_delayed_work(&charger->wc_current_work);
-	__pm_relax(charger->wc_current_ws);
-	mutex_unlock(&charger->icl_mutex);
-
-	mutex_lock(&charger->charger_mutex);
 	/* check and unlock */
 	check_charger_unlock_state(charger);
 	max77705_read_reg(charger->i2c, MAX77705_CHG_REG_INT_OK, &aicl_state);
@@ -2090,7 +2090,12 @@ __visible_for_testing void max77705_aicl_isr_work(struct work_struct *work)
 		pr_info("%s : AICL Mode : CHG_INT_OK(0x%02x)\n",
 			__func__, aicl_state);
 
-		reduce_input_current(charger, REDUCE_CURRENT_STEP);
+		mutex_lock(&charger->icl_mutex);
+		cancel_delayed_work(&charger->wc_current_work);
+		__pm_relax(charger->wc_current_ws);
+		mutex_unlock(&charger->icl_mutex);
+
+		reduce_input_current(charger);
 
 		if (is_not_wireless_type(charger->cable_type))
 			max77705_check_slow_charging(charger, charger->input_current);
@@ -2120,8 +2125,6 @@ __visible_for_testing void max77705_aicl_isr_work(struct work_struct *work)
 			aicl_current = charger->aicl_curr;
 		}
 	}
-
-	mutex_unlock(&charger->charger_mutex);
 
 	if (aicl_current) {
 		value.intval = aicl_current;
@@ -2164,7 +2167,7 @@ static void max77705_enable_aicl_irq(struct max77705_charger_data *charger)
 	pr_info("%s: enabled(%d)\n", __func__, charger->irq_aicl_enabled);
 }
 
-__visible_for_testing void max77705_wc_current_work(struct work_struct *work)
+static void max77705_wc_current_work(struct work_struct *work)
 {
 	struct max77705_charger_data *charger =
 		container_of(work, struct max77705_charger_data, wc_current_work.work);
@@ -2173,7 +2176,7 @@ __visible_for_testing void max77705_wc_current_work(struct work_struct *work)
 
 	if (is_not_wireless_type(charger->cable_type)) {
 		charger->wc_pre_current = WC_CURRENT_START;
-		max77705_write_reg(charger->i2c, MAX77705_CHG_REG_CNFG_10, 0x10);
+		max77705_write_reg(charger->i2c, MAX77705_CHG_REG_CNFG_10, WC_DEFAULT_CURRENT);
 		__pm_relax(charger->wc_current_ws);
 		return;
 	}
@@ -2204,13 +2207,14 @@ __visible_for_testing void max77705_wc_current_work(struct work_struct *work)
 		max77705_set_input_current(charger, charger->wc_pre_current);
 		__pm_stay_awake(charger->wc_current_ws);
 		queue_delayed_work(charger->wqueue, &charger->wc_current_work,
-				   msecs_to_jiffies(WC_CURRENT_WORK_STEP));
+				   msecs_to_jiffies(charger->otg_on ?
+				   WC_CURRENT_WORK_STEP_OTG : WC_CURRENT_WORK_STEP));
 	}
 	pr_info("%s: wc_current(%d), wc_pre_current(%d), diff(%d)\n", __func__,
 		charger->wc_current, charger->wc_pre_current, diff_current);
 }
 
-__visible_for_testing void max77705_wc_chg_current_work(struct work_struct *work)
+static void max77705_wc_chg_current_work(struct work_struct *work)
 {
 	struct max77705_charger_data *charger =
 		container_of(work, struct max77705_charger_data, wc_chg_current_work.work);
@@ -2226,10 +2230,66 @@ __visible_for_testing void max77705_wc_chg_current_work(struct work_struct *work
 	__pm_relax(charger->wc_chg_current_ws);
 }
 
+#if defined(CONFIG_USE_POGO)
+static void max77705_wcin_det_work(struct work_struct *work)
+{
+	struct max77705_charger_data *charger =	container_of(work,
+				struct max77705_charger_data, wcin_det_work.work);
+	u8 reg_data, wcin_state, wcin_dtls = 0;
+	union power_supply_propval value = {0, }, val_vbyp = {0, };
+
+	max77705_update_reg(charger->i2c,
+				MAX77705_CHG_REG_INT_MASK, 0, MAX77705_WCIN_IM);
+
+	max77705_read_reg(charger->i2c, MAX77705_CHG_REG_INT_OK, &reg_data);
+	wcin_state = (reg_data & MAX77705_WCIN_OK) >> MAX77705_WCIN_OK_SHIFT;
+
+	max77705_read_reg(charger->i2c, MAX77705_CHG_REG_DETAILS_00, &reg_data);
+	wcin_dtls = (reg_data & MAX77705_WCIN_DTLS) >> MAX77705_WCIN_DTLS_SHIFT;
+
+	pr_info("%s wcin_state(%d) wcin_dtls(%d)\n", __func__, wcin_state, wcin_dtls);
+
+	val_vbyp.intval = SEC_BATTERY_VBYP;
+	psy_do_property("max77705-fuelgauge", get,
+		POWER_SUPPLY_EXT_PROP_MEASURE_INPUT, val_vbyp);
+
+	if (wcin_state && wcin_dtls) {
+		if (val_vbyp.intval > 8000)
+			value.intval = 2;
+		else
+			value.intval = 1;
+	} else
+		value.intval = 0;
+
+	psy_do_property("pogo", set, POWER_SUPPLY_PROP_ONLINE, value);
+
+	/* Do unmask again. (for frequent wcin irq problem) */
+	max77705_update_reg(charger->i2c,
+				MAX77705_CHG_REG_INT_MASK, 0, MAX77705_WCIN_IM);
+
+	__pm_relax(charger->wcin_det_ws);
+}
+
+static irqreturn_t max77705_wcin_irq(int irq, void *data)
+{
+	struct max77705_charger_data *charger = data;
+
+	pr_info("%s: irq(%d)\n", __func__, irq);
+
+	max77705_update_reg(charger->i2c, MAX77705_CHG_REG_INT_MASK,
+			    MAX77705_WCIN_IM, MAX77705_WCIN_IM);
+	__pm_stay_awake(charger->wcin_det_ws);
+	queue_delayed_work(charger->wqueue, &charger->wcin_det_work,
+			   msecs_to_jiffies(500));
+
+	return IRQ_HANDLED;
+}
+#endif
+
 static irqreturn_t max77705_sysovlo_irq(int irq, void *data)
 {
 	struct max77705_charger_data *charger = data;
-	union power_supply_propval value = {0,};
+	union power_supply_propval value = {0, };
 
 	pr_info("%s\n", __func__);
 	__pm_wakeup_event(charger->sysovlo_ws, jiffies_to_msecs(HZ * 5));
@@ -2316,17 +2376,12 @@ static int max77705_charger_parse_dt(struct max77705_charger_data *charger)
 			pr_info("%s : fac_vsys is Empty\n", __func__);
 			pdata->fac_vsys = 3800; /* mV */
 		}
-
+#if defined(CONFIG_SEC_FACTORY)
+		pdata->factory_wcin_irq =
+		    of_property_read_bool(np, "charger,factory_wcin_irq");
+#endif
 		pdata->enable_sysovlo_irq =
 		    of_property_read_bool(np, "charger,enable_sysovlo_irq");
-
-#if defined(CONFIG_SUPPORT_SHIP_MODE)
-		/* there is ship_mode config, but no use ship mode */
-		if (of_property_read_u32(np, "charger,disable_ship_mode", &pdata->disable_ship_mode)) {
-			pr_info("%s : disable_ship_mode is Empty\n", __func__);
-			pdata->disable_ship_mode = 0;
-		}
-#endif
 
 		pdata->enable_noise_wa =
 		    of_property_read_bool(np, "charger,enable_noise_wa");
@@ -2426,6 +2481,7 @@ static int max77705_charger_probe(struct platform_device *pdev)
 	charger->max77705_pdata = pdata;
 	charger->wc_pre_current = WC_CURRENT_START;
 	charger->cable_type = SEC_BATTERY_CABLE_NONE;
+	charger->hp_otg = false;
 
 #if defined(CONFIG_OF)
 	ret = max77705_charger_parse_dt(charger);
@@ -2438,7 +2494,11 @@ static int max77705_charger_probe(struct platform_device *pdev)
 
 	max77705_read_reg(charger->i2c, MAX77705_CHG_REG_INT_OK, &reg_data);
 	if (reg_data & MAX77705_WCIN_OK)
+#if defined(CONFIG_USE_POGO)
+		charger->cable_type = SEC_BATTERY_CABLE_POGO;
+#else
 		charger->cable_type = SEC_BATTERY_CABLE_WIRELESS;
+#endif
 	charger->input_current = max77705_get_input_current(charger);
 	charger->charging_current = max77705_get_charge_current(charger);
 
@@ -2460,11 +2520,17 @@ static int max77705_charger_probe(struct platform_device *pdev)
 		pr_err("%s: Fail to Create Workqueue\n", __func__);
 		goto err_pdata_free;
 	}
+#if defined(CONFIG_USE_POGO)
+	charger->wcin_det_ws = wakeup_source_register(&pdev->dev, "charger-wcin-det");
+#endif
 	charger->aicl_ws = wakeup_source_register(&pdev->dev, "charger-aicl");
 	charger->wc_current_ws = wakeup_source_register(&pdev->dev, "charger->wc-current");
 	charger->otg_ws = wakeup_source_register(&pdev->dev, "charger->otg");
 	charger->wc_chg_current_ws = wakeup_source_register(&pdev->dev, "charger->wc-chg-current");
 
+#if defined(CONFIG_USE_POGO)
+	INIT_DELAYED_WORK(&charger->wcin_det_work, max77705_wcin_det_work);
+#endif
 	INIT_DELAYED_WORK(&charger->aicl_work, max77705_aicl_isr_work);
 	INIT_DELAYED_WORK(&charger->wc_current_work, max77705_wc_current_work);
 	INIT_DELAYED_WORK(&charger->wc_chg_current_work, max77705_wc_chg_current_work);
@@ -2537,6 +2603,18 @@ static int max77705_charger_probe(struct platform_device *pdev)
 	}
 #endif
 
+#if defined(CONFIG_USE_POGO)
+	if (charger->pdata->factory_wcin_irq) {
+		charger->irq_wcin = pdata->irq_base + MAX77705_CHG_IRQ_WCIN_I;
+		ret = request_threaded_irq(charger->irq_wcin,
+					   NULL, max77705_wcin_irq,
+					   IRQF_TRIGGER_FALLING, "wcin-irq", charger);
+		if (ret < 0)
+			pr_err("%s: fail to request wcin det IRQ: %d: %d\n",
+				   __func__, charger->irq_wcin, ret);
+	}
+#endif
+
 	if (charger->pdata->enable_sysovlo_irq) {
 		charger->sysovlo_ws = wakeup_source_register(&pdev->dev, "max77705-sysovlo");
 		/* Enable BIAS */
@@ -2562,6 +2640,9 @@ static int max77705_charger_probe(struct platform_device *pdev)
 
 	/* watchdog kick */
 	max77705_chg_set_wdtmr_kick(charger);
+
+	sec_chg_set_dev_init(SC_DEV_MAIN_CHG);
+
 	pr_info("%s: MAX77705 Charger Driver Loaded\n", __func__);
 
 	return 0;
@@ -2579,6 +2660,9 @@ err_power_supply_register:
 	wakeup_source_unregister(charger->wc_current_ws);
 	wakeup_source_unregister(charger->aicl_ws);
 	wakeup_source_unregister(charger->wc_chg_current_ws);
+#if defined(CONFIG_USE_POGO)
+	wakeup_source_unregister(charger->wcin_det_ws);
+#endif
 err_pdata_free:
 	kfree(charger_data);
 err_free:
@@ -2612,6 +2696,10 @@ static int max77705_charger_remove(struct platform_device *pdev)
 
 	if (charger->irq_sysovlo)
 		free_irq(charger->irq_sysovlo, charger);
+#if defined(CONFIG_USE_POGO)
+	if (charger->irq_wcin)
+		free_irq(charger->irq_wcin, charger);
+#endif
 	if (charger->pdata->chg_irq)
 		free_irq(charger->pdata->chg_irq, charger);
 	if (charger->psy_chg)
@@ -2624,6 +2712,9 @@ static int max77705_charger_remove(struct platform_device *pdev)
 	wakeup_source_unregister(charger->wc_current_ws);
 	wakeup_source_unregister(charger->aicl_ws);
 	wakeup_source_unregister(charger->wc_chg_current_ws);
+#if defined(CONFIG_USE_POGO)
+	wakeup_source_unregister(charger->wcin_det_ws);
+#endif
 
 	kfree(charger);
 

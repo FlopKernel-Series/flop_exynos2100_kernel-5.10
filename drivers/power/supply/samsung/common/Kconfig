@@ -1,4 +1,3 @@
-# SPDX-License-Identifier: GPL-2.0
 config DIRECT_CHARGING
 	tristate "support for direct charging"
 	help
@@ -125,6 +124,28 @@ config BATTERY_AGE_FORECAST
 	  it include some charging scenario for aged batteries.
 	  it need age forecast charging tables.
 
+config BATTERY_AGE_FORECAST_B2B
+	tristate "battery age forecast for B2B"
+	default n
+	depends on BATTERY_AGE_FORECAST
+	help
+	  Say Y here to enable
+	  support AGE FORECAST functions for B2B.
+	  it include some charging scenario for aged batteries.
+	  it need age forecast charging tables.
+
+config BATTERY_LOGGING
+	bool "battery logging"
+	default n
+	depends on BATTERY_SAMSUNG
+	help
+	  Say Y to enable
+	  support for the battery logging feature which
+	  allows of logging battery related information
+	  during power on and power-off charging. As well
+	  as battery dump mechanism for periodically logging
+	  in an external file.
+
 config ENG_BATTERY_CONCEPT
 	bool "enable temp block"
 	default n
@@ -151,6 +172,15 @@ config TABLET_MODEL_CONCEPT
 	  do not enable for cellphone models.
 	  tablet models support this for charging,
 	  then it make Y.
+
+config DUAL_BATTERY
+    bool "DUAL BATTERY support"
+    depends on I2C
+    help
+	  Say Y here to enable
+	  support for dual battery.
+	  This integrated all dual-battery related functions.
+	  it needs dual battery tables.
 
 config PREVENT_USB_CONN_OVERHEAT
     bool "enable prevent usb conn overheat"
@@ -195,5 +225,140 @@ config SUPPORT_HV_CTRL
 	  support for controlling voltage
 	  If this is N in models,
 	  not support to control voltage.
+
+config NO_BATTERY
+	bool "support for no battery"
+	default n
+	help
+	  Say Y here to enable
+	  support for no battery models to turn off charging
+	  If this is N in models,
+	  not support to no battery.
+
+config SEC_BATTERY_TEST
+	bool "KUnit test for sec_battery_test"
+	depends on SEC_KUNIT
+	help
+	  Say Y here to enable
+	  support to kunit test.
+	  for kunitest
+          for sec_battery_test
+
+config SEC_BATTERY_WC_TEST
+	bool "KUnit test for sec_battery_wc_test"
+	depends on SEC_KUNIT
+	help
+	  Say Y here to enable
+	  support to kunit test.
+	  for kunitest
+          for sec_battery_wc_test
+
+config SEC_BATTERY_THERMAL_TEST
+	bool "KUnit test for sec_battery_thermal_test"
+	depends on SEC_KUNIT
+	help
+	  Say Y here to enable
+	  support to kunit test.
+	  for kunitest
+          for sec_battery_thermal_test
+
+config SEC_BATTERY_VOTE_TEST
+    bool "KUnit test for sec_battery_vote_test"
+    depends on SEC_KUNIT
+    help
+	  Say Y here to enable
+	  support to kunit test.
+	  for kunitest
+          for sec_battery_vote_test
+
+config SEC_CISD_TEST
+	bool "KUnit test for sec_cisd_test"
+	depends on SEC_KUNIT
+	help
+	  Say Y here to enable
+	  support to kunit test.
+	  for kunitest
+          for sec_cisd_test
+
+config SEC_ADC_TEST
+	bool "KUnit test for sec_adc_test"
+	depends on SEC_KUNIT
+	help
+	  Say Y here to enable
+	  support to kunit test.
+	  for kunitest
+          for sec_adc_test
+
+config SEC_BATTERY_SYSFS_TEST
+	bool "KUnit test for sec_battery_sysfs_test"
+	depends on SEC_KUNIT
+	help
+	  Say Y here to enable
+	  support to kunit test.
+	  for kunitest
+          for sec_battery_sysfs_test
+
+config SEC_BATTERY_TTF_TEST
+	bool "KUnit test for sec_battery_ttf_test"
+	depends on SEC_KUNIT
+	help
+	  Say Y here to enable
+	  support to kunit test.
+	  for kunitest
+          for sec_battery_ttf_test
+
+config SEC_STEP_CHARGING_TEST
+	tristate "KUnit test for sec_step_charging_test"
+	depends on SEC_KUNIT
+	help
+	  Say Y here to enable
+	  support to kunit test.
+	  for kunitest
+          for sec_step_charging_test
+
+config SEC_PD_TEST
+	bool "KUnit test for sec_pd_test"
+	depends on SEC_KUNIT
+	help
+	  Say Y here to enable
+	  support to kunit test.
+	  for kunitest
+          for sec_pd_test
+
+config SEC_BATTERY_DT_TEST
+	bool "KUnit test for sec_battery_dt_test"
+	depends on SEC_KUNIT
+	help
+	  Say Y here to enable
+	  support to kunit test.
+	  for kunitest
+          for sec_pd_test
+
+config SEC_BATTERY_MISC_TEST
+	bool "KUnit test for sec_battery_misc_test"
+	depends on SEC_KUNIT
+	help
+	  Say Y here to enable
+	  support to kunit test.
+	  for kunitest
+          for sec_pd_test
+
+config USB_FACTORY_MODE
+	bool "enable USB factory mode"
+	default n
+	help
+	  Say Y to enable CONFIG_USB_FACTORY_MODE
+	  This feature is used for models that support
+	  factory mode using USB cable instead of Anyway JIG.
+	  Code for this is added in charger and battery driver.
+
+config BATTERY_SAMSUNG_REBOOT
+	bool "support for check sec_reboot"
+	default n
+	help
+	 Say Y here,
+	 to support for check sec_reboot.
+	 This options for only ARCH_EXYNOS.
+	 If this is Y, checking reboot when power off.
 
 endmenu

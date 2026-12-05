@@ -48,16 +48,18 @@
 #if IS_ENABLED(CONFIG_DIRECT_CHARGING)
 #include "sec_direct_charger.h"
 #endif
-
 #if defined(CONFIG_WIRELESS_AUTH)
 #include "sec_battery_misc.h"
 #endif
-
-#include "sec_battery_vote.h"
 #include "sec_adc.h"
 #include "sb_full_soc.h"
 
-extern char *sec_cable_type[];
+extern const char *sb_get_ct_str(int cable_type);
+extern const char *sb_get_cm_str(int chg_mode);
+extern const char *sb_get_bst_str(int st);
+extern const char *sb_get_hl_str(int health);
+extern const char *sb_get_tz_str(int tz);
+extern const char *sb_charge_mode_str(int charge_mode);
 
 /* current event */
 #define SEC_BAT_CURRENT_EVENT_NONE					0x000000
@@ -81,8 +83,12 @@ extern char *sec_cable_type[];
 #define SEC_BAT_CURRENT_EVENT_SELECT_PDO		0x020000
 #define SEC_BAT_CURRENT_EVENT_FG_RESET			0x040000
 #define SEC_BAT_CURRENT_EVENT_WDT_EXPIRED		0x080000
-#define SEC_BAT_CURRENT_EVENT_SAFETY_TMR		0x100000
+#define SEC_BAT_CURRENT_EVENT_NOPD_HV_DISABLE		0x100000
+#if defined(CONFIG_ISDB_CHARGING_CONTROL)
 #define SEC_BAT_CURRENT_EVENT_ISDB			0x200000
+#else
+#define SEC_BAT_CURRENT_EVENT_ISDB			0x000000
+#endif
 #define SEC_BAT_CURRENT_EVENT_DC_ERR			0x400000
 #define SEC_BAT_CURRENT_EVENT_SIOP_LIMIT		0x800000
 #define SEC_BAT_CURRENT_EVENT_TEMP_CTRL_TEST		0x1000000
@@ -114,8 +120,9 @@ extern char *sec_cable_type[];
 #define BATT_MISC_EVENT_BATTERY_HEALTH			0x000F0000
 #define BATT_MISC_EVENT_HEALTH_OVERHEATLIMIT		0x00100000
 #define BATT_MISC_EVENT_ABNORMAL_PAD		0x00200000
-#define BATT_MISC_EVENT_WIRELESS_MISALIGN		0x00400000
+#define BATT_MISC_EVENT_WIRELESS_MISALIGN	0x00400000
 #define BATT_MISC_EVENT_FULL_CAPACITY		0x01000000
+#define BATT_MISC_EVENT_PASS_THROUGH		0x02000000
 
 #define BATTERY_HEALTH_SHIFT	16
 enum misc_battery_health {
@@ -150,54 +157,6 @@ enum misc_battery_health {
 #define SIOP_APDO_INPUT_LIMIT_CURRENT				1000
 #define SIOP_APDO_CHARGING_LIMIT_CURRENT			2000
 
-#define FOREACH_VOTER(GENERATE) \
-	GENERATE(VOTER_VBUS_CHANGE)   \
-	GENERATE(VOTER_USB_100MA)	\
-	GENERATE(VOTER_CHG_LIMIT)	\
-	GENERATE(VOTER_AICL)	\
-	GENERATE(VOTER_SELECT_PDO)	\
-	GENERATE(VOTER_CABLE)	\
-	GENERATE(VOTER_MIX_LIMIT)	\
-	GENERATE(VOTER_CHG_TEMP)	\
-	GENERATE(VOTER_LRP_TEMP)	\
-	GENERATE(VOTER_STORE_MODE)	\
-	GENERATE(VOTER_SIOP)	\
-	GENERATE(VOTER_WPC_CUR)	\
-	GENERATE(VOTER_SWELLING)	\
-	GENERATE(VOTER_OTG)		\
-	GENERATE(VOTER_SLEEP_MODE)	\
-	GENERATE(VOTER_USER)	\
-	GENERATE(VOTER_STEP)	\
-	GENERATE(VOTER_AGING_STEP)	\
-	GENERATE(VOTER_VBUS_OVP)	\
-	GENERATE(VOTER_FULL_CHARGE)	\
-	GENERATE(VOTER_TEST_MODE)	\
-	GENERATE(VOTER_TIME_EXPIRED)	\
-	GENERATE(VOTER_MUIC_ABNORMAL)	\
-	GENERATE(VOTER_WC_TX)	\
-	GENERATE(VOTER_SLATE)	\
-	GENERATE(VOTER_SMART_SLATE)	\
-	GENERATE(VOTER_SUSPEND)	\
-	GENERATE(VOTER_SYSOVLO)	\
-	GENERATE(VOTER_VBAT_OVP)	\
-	GENERATE(VOTER_STEP_CHARGE)	\
-	GENERATE(VOTER_TOPOFF_CHANGE)	\
-	GENERATE(VOTER_HMT)	\
-	GENERATE(VOTER_DC_ERR)	\
-	GENERATE(VOTER_DC_MODE)	\
-	GENERATE(VOTER_FULL_CAPACITY)	\
-	GENERATE(VOTER_WDT_EXPIRE)	\
-	GENERATE(VOTER_BATTERY)	\
-	GENERATE(VOTER_CHANGE_CHGMODE)	\
-	GENERATE(VOTER_FW)	\
-	GENERATE(VOTER_MAX)
-
-#define GENERATE_ENUM(ENUM) ENUM,
-#define GENERATE_STRING(STRING) #STRING,
-
-enum VOTER_ENUM {
-		FOREACH_VOTER(GENERATE_ENUM)
-};
 #define WIRELESS_OTG_INPUT_CURRENT 900
 
 enum {
@@ -237,7 +196,7 @@ enum {
 
 struct sec_bat_pdic_info {
 	unsigned int pdo_index;
-	bool apdo;
+	int pdo_type;
 	unsigned int max_voltage;
 	unsigned int min_voltage;
 	unsigned int max_current;
@@ -246,7 +205,6 @@ struct sec_bat_pdic_info {
 };
 
 struct sec_bat_pdic_list {
-	struct sec_bat_pdic_info pd_info[MAX_PDO_NUM + 1]; /* 5V ~ 12V */
 	unsigned int max_pd_count;
 	bool now_isApdo;
 	unsigned int num_fpdo;
@@ -256,7 +214,8 @@ struct sec_bat_pdic_list {
 enum {
 	USB_THM_NORMAL = 0,
 	USB_THM_OVERHEATLIMIT,
-	USB_THM_GAP_OVER,
+	USB_THM_GAP_OVER1,
+	USB_THM_GAP_OVER2,
 };
 
 struct adc_sample_info {
@@ -292,7 +251,7 @@ typedef struct sec_bat_adc_region {
 	int max;
 } sec_bat_adc_region_t;
 
-/* nv, hv, dc, wpc, wpc_hv */
+/* nv, hv, fpdo, apdo, wpc, wpc_hv */
 enum sec_siop_curr_type {
 	SIOP_CURR_TYPE_NV = 0,
 	SIOP_CURR_TYPE_HV,
@@ -324,6 +283,18 @@ struct sec_wireless_rx_power_info {
 	unsigned int ttf_charge_current;
 	unsigned int wireless_power_class;
 	unsigned int rx_power;
+};
+
+struct sec_bat_thm_info {
+	int source;
+	sec_bat_adc_table_data_t *adc_table;
+	unsigned int adc_table_size;
+	int offset;
+	int check_type;
+	unsigned int check_count;
+	int test;
+	int adc;
+	int channel;
 };
 
 #define sec_wireless_rx_power_info_t \
@@ -403,7 +374,7 @@ typedef struct sec_battery_platform_data {
 	 */
 	sec_bat_adc_region_t *cable_adc_value;
 	/* charging current for type (0: not use) */
-	sec_charging_current_t *charging_current;
+	sec_charging_current_t charging_current[SEC_BATTERY_CABLE_MAX];
 	sec_wireless_rx_power_info_t *wireless_power_info;
 	unsigned int *polling_time;
 	char *chip_vendor;
@@ -433,8 +404,9 @@ typedef struct sec_battery_platform_data {
 
 	unsigned int swelling_high_rechg_voltage;
 	unsigned int swelling_low_rechg_voltage;
+	unsigned int swelling_low_cool3_rechg_voltage;
 
-#if defined(CONFIG_STEP_CHARGING)
+#if IS_ENABLED(CONFIG_STEP_CHARGING)
 	/* step charging */
 	unsigned int **step_chg_cond;
 #if IS_ENABLED(CONFIG_DUAL_BATTERY)
@@ -473,65 +445,23 @@ typedef struct sec_battery_platform_data {
 	/* OVP/UVLO check */
 	int ovp_uvlo_check_type;
 
-	int thermal_source;
-	int usb_thermal_source; /* To confirm the usb temperature */
-	int chg_thermal_source; /* To confirm the charger temperature */
-	int wpc_thermal_source; /* To confirm the wpc temperature */
-	int sub_chg_thermal_source; /* To confirm the sub chg charger temperature */
-	int sub_bat_thermal_source; /* To confirm the sub battery temperature */
-#if IS_ENABLED(CONFIG_DIRECT_CHARGING)
-	int dchg_thermal_source; /* To confirm the charger temperature */
+	struct sec_bat_thm_info bat_thm_info;
+	struct sec_bat_thm_info usb_thm_info;
+	struct sec_bat_thm_info chg_thm_info;
+	struct sec_bat_thm_info wpc_thm_info;
+	struct sec_bat_thm_info sub_bat_thm_info;
+	struct sec_bat_thm_info blk_thm_info;
+	struct sec_bat_thm_info dchg_thm_info;
 	bool dctp_by_cgtp;
-#endif
-	int blkt_thermal_source; /* To confirm the blanket temperature */
-
-	/*
-	 * inbat_adc_table
-	 * in-battery voltage check for table models:
-	 * To read real battery voltage with Jig cable attached,
-	 * dedicated hw pin & conversion table of adc-voltage are required
-	 */
-	sec_bat_adc_table_data_t *temp_adc_table;
-	sec_bat_adc_table_data_t *temp_amb_adc_table;
-	sec_bat_adc_table_data_t *usb_temp_adc_table;
-	sec_bat_adc_table_data_t *chg_temp_adc_table;
-	sec_bat_adc_table_data_t *wpc_temp_adc_table;
-	sec_bat_adc_table_data_t *sub_chg_temp_adc_table;
-	sec_bat_adc_table_data_t *inbat_adc_table;
-	sec_bat_adc_table_data_t *sub_bat_temp_adc_table;
-#if IS_ENABLED(CONFIG_DIRECT_CHARGING)
-	sec_bat_adc_table_data_t *dchg_temp_adc_table;
-#endif
-	sec_bat_adc_table_data_t *blkt_temp_adc_table;
-
-	unsigned int temp_adc_table_size;
-	unsigned int temp_amb_adc_table_size;
-	unsigned int usb_temp_adc_table_size;
-	unsigned int chg_temp_adc_table_size;
-	unsigned int wpc_temp_adc_table_size;
-	unsigned int sub_chg_temp_adc_table_size;
-	unsigned int inbat_adc_table_size;
-	unsigned int sub_bat_temp_adc_table_size;
-#if IS_ENABLED(CONFIG_DIRECT_CHARGING)
-	unsigned int dchg_temp_adc_table_size;
-#endif
-	unsigned int blkt_temp_adc_table_size;
-
-	int temp_check_type;
+	bool dctp_bootmode_en;
+	int usb_temp_check_type_backup; /* sec_bat_set_temp_control_test() */
 	int lrp_temp_check_type;
 	unsigned int temp_check_count;
-	int usb_temp_check_type;
-	int usb_temp_check_type_backup; /* sec_bat_set_temp_control_test() */
-	int chg_temp_check_type;
-	int wpc_temp_check_type;
-	int sub_chg_temp_check_type;
-	unsigned int sub_bat_temp_check_type;
-#if IS_ENABLED(CONFIG_DIRECT_CHARGING)
-	int dchg_temp_check_type;
-#endif
-	int blkt_temp_check_type;
 
+	sec_bat_adc_table_data_t *inbat_adc_table;
+	unsigned int inbat_adc_table_size;
 	unsigned int inbat_voltage;
+	unsigned int inbat_ocv_type;
 
 	/*
 	 * limit can be ADC value or Temperature
@@ -562,6 +492,7 @@ typedef struct sec_battery_platform_data {
 	int wireless_cool3_current;
 	int high_temp_float;
 	int low_temp_float;
+	int low_temp_cool3_float;
 
 #if IS_ENABLED(CONFIG_DUAL_BATTERY)
 	unsigned int limiter_main_warm_current;
@@ -599,6 +530,10 @@ typedef struct sec_battery_platform_data {
 	unsigned int wpc_temp_lcd_on_control_source;
 	int wpc_high_temp;
 	int wpc_high_temp_recovery;
+	int wpc_high_temp_12w;
+	int wpc_high_temp_recovery_12w;
+	int wpc_high_temp_15w;
+	int wpc_high_temp_recovery_15w;
 	unsigned int wpc_input_limit_current;
 	unsigned int wpc_charging_limit_current;
 
@@ -610,7 +545,12 @@ typedef struct sec_battery_platform_data {
 
 	int wpc_lcd_on_high_temp;
 	int wpc_lcd_on_high_temp_rec;
+	int wpc_lcd_on_high_temp_12w;
+	int wpc_lcd_on_high_temp_rec_12w;
+	int wpc_lcd_on_high_temp_15w;
+	int wpc_lcd_on_high_temp_rec_15w;
 	unsigned int wpc_lcd_on_input_limit_current;
+	unsigned int wpc_flicker_wa_input_limit_current;
 	unsigned int sleep_mode_limit_current;
 	unsigned int wc_full_input_limit_current;
 	unsigned int max_charging_current;
@@ -619,13 +559,11 @@ typedef struct sec_battery_platform_data {
 	int mix_high_temp;
 	int mix_high_chg_temp;
 	int mix_high_temp_recovery;
-	unsigned int charging_limit_by_tx_check; /* check limited charging current during wireless power sharing with cable charging */
-	unsigned int charging_limit_current_by_tx;
-	unsigned int charging_limit_current_by_tx_gear;
+	unsigned int icl_by_tx_gear; /* check limited charging current during wireless power sharing with cable charging */
+	unsigned int fcc_by_tx;
+	unsigned int fcc_by_tx_gear;
 	unsigned int wpc_input_limit_by_tx_check; /* check limited wpc input current with tx device */
 	unsigned int wpc_input_limit_current_by_tx;
-	int non_wc20_wpc_high_temp;
-	int non_wc20_wpc_high_temp_recovery;
 
 	/* If these is NOT full check type or NONE full check type,
 	 * it is skipped
@@ -638,7 +576,6 @@ typedef struct sec_battery_platform_data {
 	int chg_gpio_full_check;
 	/* 1 : active high, 0 : active low */
 	int chg_polarity_full_check;
-	bool chg_vbus_control_after_fullcharged;
 	sec_battery_full_condition_t full_condition_type;
 	unsigned int full_condition_soc;
 	unsigned int full_condition_vcell;
@@ -651,15 +588,7 @@ typedef struct sec_battery_platform_data {
 	unsigned int recharge_condition_avgvcell;
 	unsigned int recharge_condition_vcell;
 
-	/* for absolute timer (second) */
-	unsigned long charging_total_time;
-	/* for recharging timer (second) */
-	unsigned long recharging_total_time;
-	/* reset charging for abnormal malfunction (0: not use) */
 	unsigned long charging_reset_time;
-	unsigned int hv_charging_total_time;
-	unsigned int normal_charging_total_time;
-	unsigned int usb_charging_total_time;
 
 	/* fuel gauge */
 	char *fuelgauge_name;
@@ -667,12 +596,12 @@ typedef struct sec_battery_platform_data {
 	unsigned int store_mode_charging_max;
 	unsigned int store_mode_charging_min;
 	unsigned int store_mode_buckoff;
+
 	/* charger */
 	char *charger_name;
 	char *otg_name;
 	char *fgsrc_switch_name;
 	bool support_fgsrc_change;
-	bool slowcharging_usb_bootcomplete;
 
 	/* wireless charger */
 	char *wireless_charger_name;
@@ -689,7 +618,6 @@ typedef struct sec_battery_platform_data {
 	char *sub_limiter_name;
 	bool support_dual_battery;
 	int main_bat_enb_gpio;
-	int main_bat_enb2_gpio;
 	int sub_bat_enb_gpio;
 #endif
 
@@ -805,9 +733,13 @@ typedef struct sec_battery_platform_data {
 	unsigned int tx_minduty_5V;
 	unsigned int tx_minduty_default;
 
+	unsigned int tx_ping_duty_no_ta;
+	unsigned int tx_ping_duty_default;
+
 	unsigned int tx_uno_vout;
 	unsigned int tx_uno_iout;
 	unsigned int tx_gear_vout;
+	unsigned int tx_ping_vout;
 	unsigned int tx_mfc_iout_gear;
 	unsigned int tx_mfc_iout_phone;
 	unsigned int tx_mfc_iout_phone_5v;
@@ -829,6 +761,13 @@ typedef struct sec_battery_platform_data {
 	unsigned int lr_round_off;
 
 	bool cs100_jpn;
+
+	bool wpc_vout_ctrl_lcd_on;
+
+	unsigned int d2d_check_type;
+
+	bool wpc_warm_fod;
+	unsigned int wpc_warm_fod_icc;
 
 	/* ADC type for each channel */
 	unsigned int adc_type[];
@@ -858,6 +797,7 @@ struct sec_battery_info {
 	struct notifier_block batt_nb;
 #endif
 #endif
+	struct notifier_block sb_nb;
 
 	bool pdic_attach;
 	bool pdic_ps_rdy;
@@ -868,8 +808,11 @@ struct sec_battery_info {
 
 	bool hv_pdo;
 	bool update_pd_list;
-	unsigned int now_pd_index;
-	unsigned int target_pd_index;
+	int d2d_auth;
+	bool vpdo_src_boost;
+	bool vpdo_ocp;
+	int vpdo_auth_stat;
+	int hp_d2d;
 
 	bool is_sysovlo;
 	bool is_vbatovlo;
@@ -897,17 +840,13 @@ struct sec_battery_info {
 	int charge_counter;		/* remaining capacity (uAh) */
 	int current_adc;
 
-#if IS_ENABLED(CONFIG_DUAL_BATTERY)
 	int voltage_pack_main;		/* pack voltage main battery (mV) */
 	int voltage_pack_sub;		/* pack voltage sub battery (mV) */
 	int current_now_main;		/* current from main battery (mA) */
 	int current_now_sub;		/* current from sub battery (mA) */
-
-	unsigned int limiter_check;
 #if defined(CONFIG_DUAL_BATTERY_CELL_SENSING)
 	int voltage_cell_main;		/* cell voltage main battery (mV) */
 	int voltage_cell_sub;		/* cell voltage sub battery (mV) */
-#endif
 #endif
 
 	unsigned int capacity;			/* SOC (%) */
@@ -915,8 +854,8 @@ struct sec_battery_info {
 	unsigned int charge_power;		/* charge power (mW) */
 	unsigned int max_charge_power;		/* max charge power (mW) */
 	unsigned int pd_max_charge_power;		/* max charge power for pd (mW) */
+	unsigned int pd_rated_power;		/* rated power for pd (W) */
 
-	struct mutex adclock;
 	struct adc_sample_info	adc_sample[ADC_CH_COUNT];
 
 	/* keep awake until monitor is done */
@@ -936,6 +875,8 @@ struct sec_battery_info {
 	struct cisd cisd;
 	bool skip_cisd;
 	bool usb_overheat_check;
+	bool otg_check;
+	bool d2d_check;
 	int prev_volt;
 	int prev_temp;
 	int prev_jig_on;
@@ -982,48 +923,24 @@ struct sec_battery_info {
 #if defined(CONFIG_ENG_BATTERY_CONCEPT)
 	bool test_max_current;
 	bool test_charge_current;
-#if defined(CONFIG_STEP_CHARGING)
+#if IS_ENABLED(CONFIG_STEP_CHARGING)
 	int test_step_condition;
 #endif
 #endif
-	int temperature_test_battery;
-	int temperature_test_usb;
-	int temperature_test_wpc;
-	int temperature_test_chg;
-	int temperature_test_dchg;
-	int temperature_test_blkt;
-	int temperature_test_sub;
-
 	int temper_amb;		/* target temperature */
 	int usb_temp;
 	int chg_temp;		/* charger temperature */
 	int wpc_temp;
 	int coil_temp;
-	int sub_chg_temp;
 	int sub_bat_temp;
 	int usb_thm_status;
-#if defined(CONFIG_PREVENT_USB_CONN_OVERHEAT)
 	int usb_protection_temp;
 	int temp_gap_bat_usb;
-#endif
 	int dchg_temp;
 	int blkt_temp;		/* blanket temperature(instead of batt temp in mix_temp func for tablet model) */
 
 	int lrp;
 	int lrp_test;
-
-	int temp_adc;
-	int temp_ambient_adc;
-	int usb_temp_adc;
-	int chg_temp_adc;
-	int wpc_temp_adc;
-	int coil_temp_adc;
-	int sub_chg_temp_adc;
-	int sub_bat_temp_adc;
-#if IS_ENABLED(CONFIG_DIRECT_CHARGING)
-	int dchg_temp_adc;
-#endif
-	int blkt_temp_adc;
 
 	int overheatlimit_threshold_backup; /* sec_bat_set_temp_control_test() */
 	int overheatlimit_recovery_backup; /* sec_bat_set_temp_control_test() */
@@ -1076,7 +993,9 @@ struct sec_battery_info {
 	struct delayed_work parse_mode_dt_work;
 	struct wakeup_source *parse_mode_dt_ws;
 #endif
-	struct delayed_work otg_work;
+	struct delayed_work dev_init_work;
+	struct wakeup_source *dev_init_ws;
+	struct delayed_work afc_init_work;
 
 	char batt_type[48];
 	unsigned int full_check_cnt;
@@ -1114,6 +1033,9 @@ struct sec_battery_info {
 	bool wc_need_ldo_on;
 
 	int wire_status;
+#if defined(CONFIG_BC12_DEVICE)
+	int bc12_cable;
+#endif
 
 	/* wireless tx */
 	bool wc_tx_enable;
@@ -1127,6 +1049,7 @@ struct sec_battery_info {
 	bool uno_en;
 	unsigned int wc_rx_type;
 	unsigned int tx_minduty;
+	unsigned int tx_ping_duty;
 	unsigned int tx_switch_mode;
 	unsigned int tx_switch_start_soc;
 
@@ -1134,6 +1057,7 @@ struct sec_battery_info {
 	unsigned int tx_uno_iout;
 
 	int pogo_status;
+	bool pogo_9v;
 
 	/* test mode */
 	int test_mode;
@@ -1155,7 +1079,7 @@ struct sec_battery_info {
 	bool skip_chg_temp_check;
 	bool skip_wpc_temp_check;
 	bool wpc_temp_mode;
-	bool wpc_vout_ctrl_lcd_on;
+	bool wpc_vout_ctrl_mode;
 	char *hv_chg_name;
 #if IS_ENABLED(CONFIG_WIRELESS_CHARGING)
 	int tx_avg_curr;
@@ -1166,18 +1090,21 @@ struct sec_battery_info {
 	bool tx_clear_cisd;
 	struct delayed_work wpc_txpower_calc_work;
 
+	bool wc_ept_timeout;
 	unsigned int wc20_vout;
 	unsigned int wc20_power_class;
 	unsigned int wc20_rx_power;
+	unsigned int wc20_info_len;
+	unsigned int wc20_info_idx;
 	struct delayed_work wc20_current_work;
+	struct delayed_work wc_ept_timeout_work;
 	struct wakeup_source *wc20_current_ws;
+	struct wakeup_source *wc_ept_timeout_ws;
 #endif
 	struct delayed_work slowcharging_work;
-#if defined(CONFIG_BATTERY_AGE_FORECAST)
 	int batt_cycle;
-#endif
 	int batt_asoc;
-#if defined(CONFIG_STEP_CHARGING)
+#if IS_ENABLED(CONFIG_STEP_CHARGING)
 	bool step_charging_skip_lcd_on;
 	bool step_chg_en_in_factory;
 	unsigned int step_chg_type;
@@ -1210,6 +1137,9 @@ struct sec_battery_info {
 	struct mutex batt_handlelock;
 	struct mutex current_eventlock;
 	struct mutex typec_notylock;
+#if defined(CONFIG_BC12_DEVICE)
+	struct mutex bc12_notylock;
+#endif
 	struct mutex voutlock;
 	unsigned long tx_misalign_start_time;
 	unsigned long tx_misalign_passed_time;
@@ -1249,8 +1179,18 @@ struct sec_battery_info {
 	unsigned long lr_time_span;
 	int lrp_sub;
 	int lr_sub_bat_t_1;
+
+#if IS_ENABLED(CONFIG_USB_FACTORY_MODE)
+	bool usb_factory_init;
+	int usb_factory_mode;
+#if defined(CONFIG_SEC_FACTORY)
+	bool usb_factory_slate_mode;
+#endif
+	unsigned int batt_f_mode;
+#endif
 	bool usb_slow_chg;
-	bool usb_bootcomplete;
+	bool is_otg_on;
+	bool smart_sw_src;
 };
 
 /* event check */
@@ -1289,15 +1229,15 @@ extern int adc_read(struct sec_battery_info *battery, int channel);
 extern void adc_init(struct platform_device *pdev, struct sec_battery_info *battery);
 extern void adc_exit(struct sec_battery_info *battery);
 extern void sec_cable_init(struct platform_device *pdev, struct sec_battery_info *battery);
-extern int sec_bat_get_adc_data(struct sec_battery_info *battery, int adc_ch, int count);
+extern int sec_bat_get_adc_data(struct device *dev, int adc_ch, int count);
 extern int sec_bat_get_charger_type_adc(struct sec_battery_info *battery);
-extern bool sec_bat_get_value_by_adc(struct sec_battery_info *battery,
-	enum sec_battery_adc_channel channel, union power_supply_propval *value, int check_type);
+extern bool sec_bat_convert_adc_to_val(int adc, int offset,
+		sec_bat_adc_table_data_t *adc_table, int size, int *value);
 extern int sec_bat_get_adc_value(struct sec_battery_info *battery, int channel);
 extern int sec_bat_get_inbat_vol_by_adc(struct sec_battery_info *battery);
 extern bool sec_bat_check_vf_adc(struct sec_battery_info *battery);
 #if IS_ENABLED(CONFIG_DIRECT_CHARGING)
-extern int sec_bat_get_direct_chg_temp_adc(struct sec_battery_info *battery, int adc_data, int count);
+extern int sec_bat_get_direct_chg_temp_adc(struct sec_battery_info *battery, int adc_data, int count, int check_type);
 #endif
 extern void sec_bat_set_misc_event(struct sec_battery_info *battery, unsigned int misc_event_val, unsigned int misc_event_mask);
 extern void sec_bat_set_tx_event(struct sec_battery_info *battery,
@@ -1314,17 +1254,22 @@ extern void sec_bat_set_charging_status(struct sec_battery_info *battery, int st
 void sec_bat_set_health(struct sec_battery_info *battery, int status);
 extern bool sec_bat_check_full(struct sec_battery_info *battery, int full_check_type);
 extern bool sec_bat_check_fullcharged(struct sec_battery_info *battery);
-extern void sec_bat_check_wpc_temp(struct sec_battery_info *battery);
-extern void sec_bat_check_mix_temp(struct sec_battery_info *battery);
-extern void sec_bat_check_afc_temp(struct sec_battery_info *battery);
-extern void sec_bat_check_pdic_temp(struct sec_battery_info *battery);
-extern void sec_bat_check_direct_chg_temp(struct sec_battery_info *battery);
+extern void sec_bat_check_wpc_temp(struct sec_battery_info *battery, int ct, int siop_level);
+extern void sec_bat_check_mix_temp(struct sec_battery_info *battery, int ct, int siop_level, bool is_apdo);
+extern void sec_bat_check_afc_temp(struct sec_battery_info *battery, int siop_level);
+extern void sec_bat_check_pdic_temp(struct sec_battery_info *battery, int siop_level);
+extern void sec_bat_check_direct_chg_temp(struct sec_battery_info *battery, int siop_level);
+extern int sec_bat_check_power_type(int max_chg_pwr, int pd_max_chg_pwr, int ct, int ws, int is_apdo);
 extern void sec_bat_check_lrp_temp(struct sec_battery_info *battery, int ct, int ws, int siop_level, bool lcd_sts);
 extern void sec_bat_check_tx_temperature(struct sec_battery_info *battery);
 extern void sec_bat_change_default_current(struct sec_battery_info *battery, int cable_type, int input, int output);
 extern int sec_bat_set_charge(void *data, int chg_mode);
-extern int adjust_sub_bat_temp(struct sec_battery_info *battery, int sub_bat_temp);
+extern int adjust_sub_bat_temp(struct sec_battery_info *battery, int sub_bat_temp, int bat_temp);
 extern int get_chg_power_type(int ct, int ws, int pd_max_pw, int max_pw);
+#if !defined(CONFIG_SEC_FACTORY)
+extern void sec_bat_check_temp_ctrl_by_cable(struct sec_battery_info *battery);
+#endif
+
 #if IS_ENABLED(CONFIG_WIRELESS_CHARGING)
 extern void sec_bat_get_wireless_current(struct sec_battery_info *battery);
 extern void sec_bat_mfc_work(struct work_struct *work);
@@ -1333,10 +1278,9 @@ extern bool sec_bat_hv_wc_normal_mode_check(struct sec_battery_info *battery);
 extern void sec_bat_ext_event_work_content(struct sec_battery_info *battery);
 extern void sec_bat_wpc_tx_work_content(struct sec_battery_info *battery);
 extern void sec_bat_wpc_tx_en_work_content(struct sec_battery_info *battery);
-extern void sec_bat_set_wireless20_current(struct sec_battery_info *battery, int rx_power);
+extern void sec_bat_set_wc20_current(struct sec_battery_info *battery, int rx_power);
 extern void sec_wireless_otg_control(struct sec_battery_info *battery, int enable);
 extern void set_wireless_otg_input_current(struct sec_battery_info *battery);
-extern void sec_bat_set_decrease_iout(struct sec_battery_info *battery, bool last_delay);
 extern void sec_bat_set_mfc_off(struct sec_battery_info *battery, bool need_ept);
 extern void sec_bat_set_mfc_on(struct sec_battery_info *battery);
 extern int sec_bat_choose_cable_type(struct sec_battery_info *battery);
@@ -1351,16 +1295,17 @@ extern void sec_bat_wc_cv_mode_check(struct sec_battery_info *battery);
 extern void sec_bat_run_wpc_tx_work(struct sec_battery_info *battery, int work_delay);
 extern void sec_bat_txpower_calc(struct sec_battery_info *battery);
 extern void sec_wireless_set_tx_enable(struct sec_battery_info *battery, bool wc_tx_enable);
-extern void sec_bat_set_forced_tx_switch_mode(struct sec_battery_info *battery, int mode);
 extern void sec_bat_check_wc_re_auth(struct sec_battery_info *battery);
+extern unsigned int get_wc20_info_idx(sec_wireless_rx_power_info_t *wc20_info,
+	unsigned int wc20_info_len, unsigned int vout, unsigned int rx_power);
 #endif
 
 #if defined(CONFIG_WIRELESS_FIRMWARE_UPDATE)
-extern void sec_bat_fw_update(struct sec_battery_info *battery, int mode);
+extern void sec_bat_fw_update_work(struct sec_battery_info *battery, int mode);
 extern bool sec_bat_check_boost_mfc_condition(struct sec_battery_info *battery, int mode);
 #endif
 
-#if defined(CONFIG_STEP_CHARGING)
+#if IS_ENABLED(CONFIG_STEP_CHARGING)
 extern void sec_bat_reset_step_charging(struct sec_battery_info *battery);
 extern void sec_step_charging_init(struct sec_battery_info *battery, struct device *dev);
 extern bool sec_bat_check_step_charging(struct sec_battery_info *battery);
@@ -1373,9 +1318,7 @@ void sec_bat_set_aging_info_step_charging(struct sec_battery_info *battery);
 #endif
 
 #if !defined(CONFIG_SEC_FACTORY)
-#if !defined(CONFIG_ARCH_EXYNOS)
 bool sales_code_is(char *str);
-#endif
 #endif
 
 #if defined(CONFIG_UPDATE_BATTERY_DATA)
@@ -1400,6 +1343,9 @@ void sec_bat_parse_mode_dt_work(struct work_struct *work);
 void sec_bat_check_battery_health(struct sec_battery_info *battery);
 #endif
 bool sec_bat_hv_wc_normal_mode_check(struct sec_battery_info *battery);
-int sec_bat_get_dctp_info(struct sec_battery_info *battery);
+int sec_bat_get_temperature(struct device *dev, struct sec_bat_thm_info *info, int old_val,
+		char *chg_name, char *fg_name);
+int sec_bat_get_inbat_vol_ocv(struct sec_battery_info *battery);
+void sec_bat_smart_sw_src(struct sec_battery_info *battery, bool enable, int curr);
 
 #endif /* __SEC_BATTERY_H */
