@@ -792,6 +792,7 @@
 
 &smd {
 	sec_battery_wireless_power_info: wireless-power-info {
+		count = <4>;
 
 		current_group_0 {
 			wireless_power_class = <1>;
