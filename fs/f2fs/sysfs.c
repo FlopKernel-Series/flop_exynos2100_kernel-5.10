@@ -374,6 +374,32 @@ static ssize_t f2fs_sbi_show(struct f2fs_attr *a,
 		return sysfs_emit(buf, "%s\n",
 				gc_mode_names[sbi->gc_mode]);
 
+#ifdef CONFIG_F2FS_ML_BASED_STREAM_SEPARATION
+	if (!strcmp(a->attr.name, "streamid_attr")) {
+		int len = 0;
+
+		len = snprintf(buf, PAGE_SIZE,
+		"\"%s\":\"%lld\",\"%s\":\"%lld\",\"%s\":\"%lld\",\"%s\":\"%lld\",\"%s\":\"%lld\",\"%s\":\"%lld\",\"%s\":\"%lld\",\"%s\":\"%lld\",\"%s\":\"%lld\",\"%s\":\"%lld\",\"%s\":\"%lld\"\n",
+			" dirty count : ", sbi->logistic_scale[0],
+			" file size : ", sbi->logistic_scale[1],
+			" mtime interval : ", sbi->logistic_scale[2],
+			" mtime count : ", sbi->logistic_scale[3],
+			" cache dir : ", sbi->logistic_scale[4],
+			" fuse : ", sbi->logistic_scale[5],
+			" per write_size : ", sbi->logistic_scale[6],
+			" overwrite cnt : ", sbi->logistic_scale[7],
+			" append cnt : ", sbi->logistic_scale[8],
+			" overwrite ratio : ", sbi->logistic_scale[9],
+			" append ratio : ", sbi->logistic_scale[10]);
+		return len;
+	}
+
+	if (!strcmp(a->attr.name, "streamid_threshold"))
+		return sprintf(buf, "%lld\n", sbi->logistic_threshold);
+
+	if (!strcmp(a->attr.name, "streamid_bias"))
+		return sprintf(buf, "%lld\n", sbi->logistic_bias);
+#endif
 	if (!strcmp(a->attr.name, "gc_segment_mode"))
 		return sysfs_emit(buf, "%s\n",
 				gc_mode_names[sbi->gc_segment_mode]);
@@ -408,6 +434,26 @@ static void __sbi_store_value(struct f2fs_attr *a,
 		f2fs_err(sbi, "store sysfs node value with wrong type");
 	}
 }
+
+#ifdef CONFIG_F2FS_ML_BASED_STREAM_SEPARATION
+static bool check_streamid_params(struct f2fs_sb_info *sbi)
+{
+	int i;
+
+	if (sbi->logistic_threshold)
+		return true;
+
+	if (sbi->logistic_bias)
+		return true;
+
+	for (i = 0; i < STREAMID_PARAMS; i++) {
+		if (sbi->logistic_scale[i])
+			return true;
+	}
+
+	return false;
+}
+#endif
 
 static ssize_t __sbi_store(struct f2fs_attr *a,
 			struct f2fs_sb_info *sbi,
@@ -489,6 +535,74 @@ out:
 		return count;
 	}
 
+#ifdef CONFIG_F2FS_ML_BASED_STREAM_SEPARATION
+	if (!strcmp(a->attr.name, "streamid_attr")) {
+		char *streamid_buf, *streamid_buf_orig;
+		char *ptr;
+		long long streamid_attr[STREAMID_PARAMS];
+		long long lt;
+		int i = 0;
+
+		streamid_buf = kstrdup(buf, GFP_KERNEL);
+		if (!streamid_buf)
+			return -ENOMEM;
+
+		streamid_buf_orig = streamid_buf;
+		while ((ptr = strsep(&streamid_buf, " ")) != NULL) {
+
+			ret = kstrtoll(skip_spaces(ptr), 10, &lt);
+			if (ret < 0 || i >= STREAMID_PARAMS) {
+				kvfree(streamid_buf_orig);
+				return -EINVAL;
+			}
+			streamid_attr[i++] = lt;
+		}
+
+		kvfree(streamid_buf_orig);
+
+		if (i != STREAMID_PARAMS)
+			return -EINVAL;
+
+
+		for (i = 0; i < STREAMID_PARAMS; i++)
+			sbi->logistic_scale[i] = streamid_attr[i];
+
+		return count;
+	}
+	if (!strcmp(a->attr.name, "streamid_threshold")) {
+		long long lt;
+		char *threshold;
+
+		threshold = kstrdup(buf, GFP_KERNEL);
+		if (!threshold)
+			return -ENOMEM;
+
+
+		if (kstrtoll(skip_spaces(threshold), 0, &lt) < 0) {
+			kvfree(threshold);
+			return -EINVAL;
+		}
+		sbi->logistic_threshold = lt;
+		kvfree(threshold);
+		return count;
+	}
+	if (!strcmp(a->attr.name, "streamid_bias")) {
+		long long lt;
+		char *bias;
+
+		bias = kstrdup(buf, GFP_KERNEL);
+		if (!bias)
+			return -ENOMEM;
+
+		if (kstrtoll(skip_spaces(bias), 0, &lt) < 0) {
+			kvfree(bias);
+			return -EINVAL;
+		}
+		sbi->logistic_bias = lt;
+		kvfree(bias);
+		return count;
+	}
+#endif
 	ui = (unsigned int *)(ptr + a->offset);
 
 	ret = kstrtoul(skip_spaces(buf), 0, &t);
@@ -647,6 +761,21 @@ out:
 		sbi->gc_reclaimed_segs[sbi->gc_segment_mode] = 0;
 		return count;
 	}
+
+#ifdef CONFIG_F2FS_ML_BASED_STREAM_SEPARATION
+	if (!strcmp(a->attr.name, "mp_uid")) {
+		sbi->mp_uid = t % 100000;
+		return count;
+	}
+	if (!strcmp(a->attr.name, "streamid_enable")) {
+		if (check_streamid_params(sbi))
+			sbi->streamid_enable = t;
+		else
+			sbi->streamid_enable = 0;
+
+		return count;
+	}
+#endif
 
 	if (!strcmp(a->attr.name, "seq_file_ra_mul")) {
 		if (t >= MIN_RA_MUL && t <= MAX_RA_MUL)
@@ -848,6 +977,13 @@ F2FS_RW_ATTR(F2FS_SBI, f2fs_sb_info, data_io_flag, data_io_flag);
 F2FS_RW_ATTR(F2FS_SBI, f2fs_sb_info, node_io_flag, node_io_flag);
 F2FS_RW_ATTR(F2FS_SBI, f2fs_sb_info, gc_urgent_high_remaining, gc_urgent_high_remaining);
 F2FS_RW_ATTR(CPRC_INFO, ckpt_req_control, ckpt_thread_ioprio, ckpt_thread_ioprio);
+#ifdef CONFIG_F2FS_ML_BASED_STREAM_SEPARATION
+F2FS_RW_ATTR(F2FS_SBI, f2fs_sb_info, mp_uid, mp_uid);
+F2FS_RW_ATTR(F2FS_SBI, f2fs_sb_info, streamid_attr, logistic_scale);
+F2FS_RW_ATTR(F2FS_SBI, f2fs_sb_info, streamid_threshold, logistic_threshold);
+F2FS_RW_ATTR(F2FS_SBI, f2fs_sb_info, streamid_bias, logistic_bias);
+F2FS_RW_ATTR(F2FS_SBI, f2fs_sb_info, streamid_enable, streamid_enable);
+#endif
 F2FS_GENERAL_RO_ATTR(dirty_segments);
 F2FS_GENERAL_RO_ATTR(free_segments);
 F2FS_GENERAL_RO_ATTR(ovp_segments);
@@ -928,6 +1064,13 @@ static struct attribute *f2fs_attrs[] = {
 	ATTR_LIST(gc_no_gc_sleep_time),
 	ATTR_LIST(gc_idle),
 	ATTR_LIST(gc_urgent),
+#ifdef CONFIG_F2FS_ML_BASED_STREAM_SEPARATION
+	ATTR_LIST(mp_uid),
+	ATTR_LIST(streamid_attr),
+	ATTR_LIST(streamid_threshold),
+	ATTR_LIST(streamid_bias),
+	ATTR_LIST(streamid_enable),
+#endif
 	ATTR_LIST(reclaim_segments),
 	ATTR_LIST(main_blkaddr),
 	ATTR_LIST(max_small_discards),

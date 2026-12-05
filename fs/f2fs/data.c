@@ -2965,6 +2965,93 @@ out:
 						wbc, FS_DATA_IO, 0, true);
 }
 
+#ifdef CONFIG_F2FS_ML_BASED_STREAM_SEPARATION
+static void set_ml_file_temp(struct inode *inode, int is_cold)
+{
+	if (is_cold)
+		F2FS_I(inode)->i_advise |= FADVISE_COLD_BIT;
+	else
+		F2FS_I(inode)->i_advise &= ~FADVISE_COLD_BIT;
+}
+
+static bool fill_streamid_data(struct f2fs_sb_info *sbi, long long *arr,
+			       struct inode *inode)
+{
+	struct f2fs_inode_info *fi = F2FS_I(inode);
+	u32 mtime_cnt = READ_ONCE(fi->mtime_cnt);
+	uid_t mp_uid = READ_ONCE(sbi->mp_uid);
+	uid_t inode_uid;
+
+	if (!mp_uid || !mtime_cnt)
+		return false;
+	inode_uid = from_kuid(&init_user_ns, inode->i_uid) % 100000;
+	arr[0] = (s64)get_dirty_pages(inode) * F2FS_BLKSIZE;
+	arr[1] = i_size_read(inode);
+	arr[2] = READ_ONCE(fi->mtime_interval) >> 34;
+	arr[3] = mtime_cnt;
+	arr[4] = READ_ONCE(fi->is_cache) * 1000000;
+	arr[5] = (inode_uid == mp_uid) * 1000000;
+	arr[6] = READ_ONCE(fi->write_chunk);
+	arr[7] = READ_ONCE(fi->overwrite_cnt);
+	arr[8] = READ_ONCE(fi->append_cnt);
+	arr[9] = div_u64(arr[7] * 1000000000, mtime_cnt);
+	arr[10] = div_u64(arr[8] * 1000000000, mtime_cnt);
+	return true;
+}
+
+static long long calculate_cold_score(struct f2fs_sb_info *sbi,
+				      struct inode *inode, long long *arr)
+{
+	long long cold_score = READ_ONCE(sbi->logistic_bias);
+	int i;
+
+	for (i = 0; i < STREAMID_PARAMS; i++)
+		cold_score += arr[i] * READ_ONCE(sbi->logistic_scale[i]);
+
+	if (trace_android_fs_datawrite_start_wb_enabled() &&
+	    trace_android_fs_separation_start_enabled()) {
+		char *path, pathbuf[MAX_TRACE_PATHBUF_LEN];
+
+		path = android_fstrace_get_pathname(pathbuf,
+						sizeof(pathbuf), inode);
+		trace_android_fs_separation_start(inode, 0, arr[0],
+			current->pid, path, current->comm, arr, cold_score);
+		trace_android_fs_datawrite_start_wb(inode, 0, arr[0],
+			current->pid, path, current->comm, 0, arr[4], 0,
+			arr[5], arr[6], arr);
+	}
+
+	return cold_score;
+}
+
+static int is_ml_cold(struct f2fs_sb_info *sbi, struct inode *inode, long long *arr)
+{
+	long long cold_score;
+
+#ifdef CONFIG_F2FS_ML_STREAMID_FORCE_COLD
+	if (F2FS_I(inode)->is_force_cold == 1)
+		return 1;
+#endif
+	cold_score = calculate_cold_score(sbi, inode, arr);
+	return cold_score > READ_ONCE(sbi->logistic_threshold);
+}
+
+static void do_ml_stream(struct f2fs_sb_info *sbi, struct inode *inode)
+{
+	long long arr[STREAMID_PARAMS];
+	int old_cold;
+	int new_cold;
+
+	if (READ_ONCE(sbi->streamid_enable) && fill_streamid_data(sbi, arr, inode)) {
+		old_cold = file_is_cold(inode);
+		new_cold = is_ml_cold(sbi, inode, arr);
+
+		if (old_cold != new_cold)
+			set_ml_file_temp(inode, new_cold);
+	}
+
+}
+#endif
 /*
  * This function was copied from write_cache_pages from mm/page-writeback.c.
  * The major change is making write step of cold data page separately from
@@ -3009,6 +3096,10 @@ static int f2fs_write_cache_pages(struct address_space *mapping,
 
 	pagevec_init(&pvec);
 
+
+#ifdef CONFIG_F2FS_ML_BASED_STREAM_SEPARATION
+	do_ml_stream(sbi, mapping->host);
+#endif
 	if (get_dirty_pages(mapping->host) <=
 				SM_I(F2FS_M_SB(mapping))->min_hot_blocks)
 		set_inode_flag(mapping->host, FI_HOT_DATA);
