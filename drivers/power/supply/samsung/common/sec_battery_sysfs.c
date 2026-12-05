@@ -974,6 +974,9 @@ ssize_t sec_bat_show_attrs(struct device *dev,
 				ret);
 		break;
 	case BATT_TUNE_WIRELESS_VOUT_CURRENT:
+		if (ZERO_OR_NULL_PTR(battery->pdata->wireless_power_info))
+			return -ENODATA;
+
 		ret = battery->pdata->wireless_power_info[i].vout;
 		pr_info("%s vout(%d) input_current(%d)",__func__, ret,
 			battery->pdata->wireless_power_info[i].input_current_limit);
