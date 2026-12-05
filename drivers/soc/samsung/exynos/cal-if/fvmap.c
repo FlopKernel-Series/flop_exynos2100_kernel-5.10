@@ -9,6 +9,7 @@
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 
+#include "acpm_dvfs.h"
 #include "fvmap.h"
 #include "cmucal.h"
 #include "vclk.h"
@@ -591,6 +592,10 @@ int fvmap_init(void __iomem *sram_base)
 
 	if (!sram_base)
 		return -EPROBE_DEFER;
+
+	ret = exynos_acpm_dvfs_request_channel();
+	if (ret)
+		return ret;
 
 	map_base = kzalloc(FVMAP_SIZE, GFP_KERNEL);
 	if (!map_base)
