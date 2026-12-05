@@ -1025,9 +1025,10 @@ int is_heap_mem_alloc_dynamic(struct is_resourcemgr *resourcemgr,
 		minfo->pb_heap_ddk = CALL_PTR_MEMOP(mem, alloc,
 			mem->priv, heap_size, NULL, 0);
 #endif
-			if (IS_ERR_OR_NULL(minfo->pb_heap_ddk)) {
-				err("failed to allocate buffer for DDK HEAP");
-				return -ENOMEM;
+		if (IS_ERR_OR_NULL(minfo->pb_heap_ddk)) {
+			err("failed to allocate buffer for DDK HEAP");
+			minfo->pb_heap_ddk = NULL;
+			return -ENOMEM;
 		}
 
 		minfo->kvaddr_heap_ddk = CALL_BUFOP(minfo->pb_heap_ddk,
@@ -1060,6 +1061,7 @@ int is_heap_mem_alloc_dynamic(struct is_resourcemgr *resourcemgr,
 #endif
 		if (IS_ERR_OR_NULL(minfo->pb_heap_rta)) {
 			err("failed to allocate buffer for RTA HEAP");
+			minfo->pb_heap_rta = NULL;
 			return -ENOMEM;
 		}
 
