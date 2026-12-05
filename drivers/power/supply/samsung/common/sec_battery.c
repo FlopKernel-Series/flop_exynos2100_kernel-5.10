@@ -6037,6 +6037,9 @@ static int sec_wireless_set_property(struct power_supply *psy,
 			break;
 		case POWER_SUPPLY_EXT_PROP_WIRELESS_RX_POWER:
 #if IS_ENABLED(CONFIG_WIRELESS_CHARGING)
+			if (!battery->wc20_info_len)
+				return -ENODATA;
+
 			pr_info("%s : rx power %d\n", __func__, val->intval);
 			battery->wc20_rx_power = val->intval;
 			battery->wc20_info_idx = get_wc20_info_idx(battery->pdata->wireless_power_info,
@@ -7729,10 +7732,12 @@ static int sec_battery_probe(struct platform_device *pdev)
 
 		battery->pdata = pdata;
 
-		if (sec_bat_parse_dt(&pdev->dev, battery)) {
+		ret = sec_bat_parse_dt(&pdev->dev, battery);
+		if (ret) {
 			dev_err(&pdev->dev,
 				"%s: Failed to get battery dt\n", __func__);
-			ret = -EINVAL;
+			if (ret > 0)
+				ret = -EINVAL;
 			goto err_bat_free;
 		}
 	} else {
