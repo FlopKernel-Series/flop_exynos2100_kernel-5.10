@@ -76,6 +76,14 @@ config F2FS_FS_SECURITY
 
 	  If you are not using a security module, say N.
 
+config F2FS_ML_BASED_STREAM_SEPARATION
+	bool "F2FS STREAMID"
+	depends on F2FS_FS
+
+config F2FS_ML_STREAMID_FORCE_COLD
+	bool "F2FS STREAMID force cold feature"
+	depends on F2FS_ML_BASED_STREAM_SEPARATION
+
 config F2FS_CHECK_FS
 	bool "F2FS consistency checking feature"
 	depends on F2FS_FS
