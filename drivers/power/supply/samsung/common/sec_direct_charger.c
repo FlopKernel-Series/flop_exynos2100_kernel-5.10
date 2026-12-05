@@ -489,6 +489,12 @@ static int sec_direct_chg_get_property(struct power_supply *psy,
 		case POWER_SUPPLY_EXT_PROP_CHANGE_CHARGING_SOURCE:
 			val->intval = charger->test_mode_source;
 			break;
+		case POWER_SUPPLY_EXT_PROP_DC_OP_MODE:
+		case POWER_SUPPLY_EXT_PROP_D2D_REVERSE_VBUS:
+			ret = psy_do_property(charger->pdata->direct_charger_name, get,
+				ext_psp, value);
+			val->intval = value.intval;
+			break;
 		case POWER_SUPPLY_EXT_PROP_DIRECT_CONSTANT_CHARGE_VOLTAGE:
 			psy_do_property(charger->pdata->direct_charger_name, get,
 				POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE, value);
@@ -688,6 +694,8 @@ static int sec_direct_chg_set_property(struct power_supply *psy,
 		case POWER_SUPPLY_EXT_PROP_DC_INITIALIZE:
 			sec_direct_chg_set_initial_status(charger);
 			break;
+		case POWER_SUPPLY_EXT_PROP_DC_OP_MODE:
+		case POWER_SUPPLY_EXT_PROP_ADC_MODE:
 		case POWER_SUPPLY_EXT_PROP_PASS_THROUGH_MODE:
 		case POWER_SUPPLY_EXT_PROP_PASS_THROUGH_MODE_TA_VOL:
 			ret = psy_do_property(charger->pdata->direct_charger_name, set, ext_psp, value);
