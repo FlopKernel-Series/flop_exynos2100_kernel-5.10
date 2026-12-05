@@ -116,6 +116,10 @@ struct scan_control {
 	/* Can pages be swapped as part of reclaim? */
 	unsigned int may_swap:1;
 
+#ifdef CONFIG_MEMCG_HEIMDALL
+	unsigned int memcg_force_shrink:1;
+#endif
+
 	/*
 	 * Cgroup memory below memory.low is protected as long as we
 	 * don't threaten to OOM. If any cgroup is reclaimed at
@@ -2476,6 +2480,20 @@ static void get_scan_count(struct lruvec *lruvec, struct scan_control *sc,
 	enum lru_list lru;
 	bool balance_anon_file_reclaim = false;
 
+#ifdef CONFIG_MEMCG_HEIMDALL
+	if (sc->memcg_force_shrink) {
+		memset(nr, 0, NR_LRU_LISTS * sizeof(*nr));
+		if (sc->may_swap && mem_cgroup_get_nr_swap_pages(memcg) <= 0)
+			return;
+
+		lru = sc->may_swap ? LRU_INACTIVE_ANON : LRU_INACTIVE_FILE;
+		nr[lru] = lruvec_lru_size(lruvec, lru, sc->reclaim_idx) +
+			  lruvec_lru_size(lruvec, lru + LRU_ACTIVE, sc->reclaim_idx);
+		nr[lru + LRU_ACTIVE] = nr[lru];
+		return;
+	}
+#endif
+
 	/* If we have no swap space, do not bother scanning anon pages. */
 	if (!sc->may_swap || mem_cgroup_get_nr_swap_pages(memcg) <= 0) {
 		scan_balance = SCAN_FILE;
@@ -2723,6 +2741,11 @@ static int get_swappiness(struct lruvec *lruvec, struct scan_control *sc)
 
 	if (mem_cgroup_get_nr_swap_pages(memcg) <= 0)
 		return 0;
+
+#ifdef CONFIG_MEMCG_HEIMDALL
+	if (sc->memcg_force_shrink)
+		return sc->may_swap ? 200 : 0;
+#endif
 
 	return mem_cgroup_swappiness(memcg);
 }
@@ -4492,6 +4515,15 @@ static int isolate_pages(struct lruvec *lruvec, struct scan_control *sc, int swa
 	int tier = -1;
 	DEFINE_MIN_SEQ(lruvec);
 
+#ifdef CONFIG_MEMCG_HEIMDALL
+	if (sc->memcg_force_shrink) {
+		/* A Heimdall request cannot fall back to the other LRU type. */
+		type = sc->may_swap ? LRU_GEN_ANON : LRU_GEN_FILE;
+		*type_scanned = type;
+		return scan_pages(lruvec, sc, type, get_tier_idx(lruvec, type), list);
+	}
+#endif
+
 	/*
 	 * Try to make the obvious choice first. When anon and file are both
 	 * available from the same generation, interpret swappiness 1 as file
@@ -4736,6 +4768,11 @@ static void lru_gen_shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc
 		else
 			swappiness = 0;
 
+#ifdef CONFIG_MEMCG_HEIMDALL
+		if (sc->memcg_force_shrink && sc->may_swap && !swappiness)
+			goto done;
+#endif
+
 		nr_to_scan = get_nr_to_scan(lruvec, sc, swappiness, &need_aging);
 		if (!nr_to_scan)
 			goto done;
@@ -4743,6 +4780,11 @@ static void lru_gen_shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc
 		delta = evict_pages(lruvec, sc, swappiness, &need_swapping);
 		if (!delta)
 			goto done;
+
+#ifdef CONFIG_MEMCG_HEIMDALL
+		if (sc->memcg_force_shrink && sc->nr_reclaimed >= sc->nr_to_reclaim)
+			break;
+#endif
 
 		scanned += delta;
 		if (scanned >= nr_to_scan)
@@ -5441,6 +5483,11 @@ static void shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc)
 		return;
 	}
 
+#ifdef CONFIG_MEMCG_HEIMDALL
+	if (sc->memcg_force_shrink)
+		nr_to_reclaim -= sc->nr_reclaimed;
+#endif
+
 	get_scan_count(lruvec, sc, nr);
 
 	/* Record the original scan target for proportional adjustments later */
@@ -5482,6 +5529,11 @@ static void shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc)
 
 		if (nr_reclaimed < nr_to_reclaim || proportional_reclaim)
 			continue;
+
+#ifdef CONFIG_MEMCG_HEIMDALL
+		if (sc->memcg_force_shrink)
+			break;
+#endif
 
 		/*
 		 * For kswapd and memcg, reclaim at least the number of pages
@@ -5535,6 +5587,11 @@ static void shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc)
 	if (do_plug)
 		blk_finish_plug(&plug);
 	sc->nr_reclaimed += nr_reclaimed;
+
+#ifdef CONFIG_MEMCG_HEIMDALL
+	if (sc->memcg_force_shrink)
+		return;
+#endif
 
 	/*
 	 * Even if we did not try to evict anon pages at all, we want to
@@ -6281,6 +6338,39 @@ unsigned long try_to_free_mem_cgroup_pages(struct mem_cgroup *memcg,
 	return nr_reclaimed;
 }
 EXPORT_SYMBOL_GPL(try_to_free_mem_cgroup_pages);
+#endif
+
+#ifdef CONFIG_MEMCG_HEIMDALL
+void memcg_heimdall_shrink(struct mem_cgroup *memcg,
+			   enum memcg_heimdall_shrink_type type,
+			   unsigned long nr_pages)
+{
+	bool anon = type == MEMCG_HEIMDALL_SHRINK_ANON;
+	struct scan_control sc = {
+		.nr_to_reclaim = nr_pages,
+		.target_mem_cgroup = memcg,
+		.gfp_mask = current_gfp_context(GFP_KERNEL),
+		.reclaim_idx = MAX_NR_ZONES - 1,
+		.may_deactivate = anon ? DEACTIVATE_ANON : DEACTIVATE_FILE,
+		.may_writepage = !laptop_mode,
+		.may_unmap = 1,
+		.may_swap = anon,
+		.memcg_force_shrink = 1,
+	};
+	unsigned int flags;
+	int nid;
+
+	lru_add_drain();
+	set_task_reclaim_state(current, &sc.reclaim_state);
+	flags = memalloc_noreclaim_save();
+	for_each_node_state(nid, N_MEMORY) {
+		if (sc.nr_reclaimed >= nr_pages || fatal_signal_pending(current))
+			break;
+		shrink_lruvec(mem_cgroup_lruvec(memcg, NODE_DATA(nid)), &sc);
+	}
+	memalloc_noreclaim_restore(flags);
+	set_task_reclaim_state(current, NULL);
+}
 #endif
 
 static void kswapd_age_node(struct pglist_data *pgdat, struct scan_control *sc)
