@@ -321,18 +321,14 @@ static struct platform_driver samsung_acpm_dvfs_driver = {
 	},
 };
 
+int exynos_acpm_dvfs_request_channel(void)
+{
+	return acpm_ipc_request_channel(acpm_dvfs.dev, NULL,
+					&acpm_dvfs.ch_num, &acpm_dvfs.size);
+}
+
 int exynos_acpm_dvfs_init(void)
 {
-	int ret;
-
-	ret = acpm_ipc_request_channel(acpm_dvfs.dev,
-				 NULL,
-				 &acpm_dvfs.ch_num,
-				 &acpm_dvfs.size);
-
-	if (ret < 0)
-		pr_err("acpm_dvfs_init fail ret = %d\n", ret);
-
 	secdbg_freq_init();
 
 	return platform_driver_register(&samsung_acpm_dvfs_driver);

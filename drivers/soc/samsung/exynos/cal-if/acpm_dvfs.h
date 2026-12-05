@@ -26,6 +26,7 @@ struct acpm_dvfs {
 
 #if defined(CONFIG_ACPM_DVFS) || defined(CONFIG_ACPM_DVFS_MODULE)
 int exynos_acpm_dvfs_init(void);
+int exynos_acpm_dvfs_request_channel(void);
 
 extern int exynos_acpm_set_rate(unsigned int id, unsigned long rate);
 extern int exynos_acpm_set_init_freq(unsigned int dfs_id, unsigned long freq);
