@@ -3577,6 +3577,34 @@ static int mem_cgroup_hierarchy_write(struct cgroup_subsys_state *css,
 	return retval;
 }
 
+#ifdef CONFIG_MEMCG_HEIMDALL
+bool memcg_heimdall_enabled;
+
+static ssize_t mem_cgroup_force_shrink_write(struct kernfs_open_file *of,
+					    char *buf, size_t nbytes, loff_t off)
+{
+	struct mem_cgroup *memcg = mem_cgroup_from_css(of_css(of));
+	unsigned long size;
+	char *type_arg;
+	int type;
+
+	if (mem_cgroup_is_root(memcg))
+		return -EINVAL;
+
+	buf = strstrip(buf);
+	type_arg = strsep(&buf, ",");
+	if (!buf || kstrtoint(type_arg, 10, &type) || kstrtoul(buf, 10, &size))
+		return -EINVAL;
+
+	if (type != MEMCG_HEIMDALL_SHRINK_ANON && type != MEMCG_HEIMDALL_SHRINK_FILE)
+		return -EINVAL;
+
+	if (size >= PAGE_SIZE)
+		memcg_heimdall_shrink(memcg, type, size >> PAGE_SHIFT);
+	return nbytes;
+}
+#endif
+
 static unsigned long mem_cgroup_usage(struct mem_cgroup *memcg, bool swap)
 {
 	unsigned long val;
@@ -3586,6 +3614,12 @@ static unsigned long mem_cgroup_usage(struct mem_cgroup *memcg, bool swap)
 			memcg_page_state(memcg, NR_ANON_MAPPED);
 		if (swap)
 			val += memcg_page_state(memcg, MEMCG_SWAP);
+#ifdef CONFIG_MEMCG_HEIMDALL
+	} else if (READ_ONCE(memcg_heimdall_enabled)) {
+		val = memcg_page_state(memcg, NR_ANON_MAPPED);
+		if (swap)
+			val += memcg_page_state(memcg, MEMCG_SWAP);
+#endif
 	} else {
 		if (!swap)
 			val = page_counter_read(&memcg->memory);
@@ -5053,6 +5087,12 @@ static struct cftype mem_cgroup_legacy_files[] = {
 		.name = "force_empty",
 		.write = mem_cgroup_force_empty_write,
 	},
+#ifdef CONFIG_MEMCG_HEIMDALL
+	{
+		.name = "force_shrink",
+		.write = mem_cgroup_force_shrink_write,
+	},
+#endif
 	{
 		.name = "use_hierarchy",
 		.write_u64 = mem_cgroup_hierarchy_write,

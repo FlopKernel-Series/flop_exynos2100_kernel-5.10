@@ -13,6 +13,7 @@
 #include <linux/init.h>
 #include <linux/connector.h>
 #include <linux/gfp.h>
+#include <linux/memcontrol.h>
 #include <linux/ptrace.h>
 #include <linux/atomic.h>
 #include <linux/pid_namespace.h>
@@ -37,6 +38,21 @@ static inline struct cn_msg *buffer_to_cn_msg(__u8 *buffer)
 }
 
 static atomic_t proc_event_num_listeners = ATOMIC_INIT(0);
+#ifdef CONFIG_PROC_CONNECTOR_SELECT_EVENTS
+#define MAX_PROC_EVENTS 32
+static atomic_t proc_event_selected[MAX_PROC_EVENTS];
+static atomic_t proc_event_legacy_listeners = ATOMIC_INIT(0);
+
+static void proc_update_event_counts(unsigned long events, bool has_mask, int delta)
+{
+	unsigned int bit;
+
+	for_each_set_bit(bit, &events, MAX_PROC_EVENTS)
+		atomic_add(delta, &proc_event_selected[bit]);
+	if (!has_mask)
+		atomic_add(delta, &proc_event_legacy_listeners);
+}
+#endif
 static struct cb_id cn_proc_event_id = { CN_IDX_PROC, CN_VAL_PROC };
 
 /* local_event.count is used as the sequence number of the netlink message */
@@ -50,10 +66,17 @@ static DEFINE_PER_CPU(struct local_event, local_event) = {
 
 static inline void send_msg(struct cn_msg *msg)
 {
+	struct proc_event *event = (struct proc_event *)msg->data;
+
+#ifdef CONFIG_PROC_CONNECTOR_SELECT_EVENTS
+	if (event->what && atomic_read(&proc_event_selected[__ffs(event->what)]) < 1)
+		return;
+#endif
+
 	local_lock(&local_event.lock);
 
 	msg->seq = __this_cpu_inc_return(local_event.count) - 1;
-	((struct proc_event *)msg->data)->cpu = smp_processor_id();
+	event->cpu = smp_processor_id();
 
 	/*
 	 * local_lock() disables preemption during send to ensure the messages
@@ -222,6 +245,10 @@ void proc_comm_connector(struct task_struct *task)
 
 	if (atomic_read(&proc_event_num_listeners) < 1)
 		return;
+#ifdef CONFIG_PROC_CONNECTOR_SELECT_EVENTS
+	if (task->pid != task->tgid && atomic_read(&proc_event_legacy_listeners) < 1)
+		return;
+#endif
 
 	msg = buffer_to_cn_msg(buffer);
 	ev = (struct proc_event *)msg->data;
@@ -348,8 +375,14 @@ static void cn_proc_mcast_ctl(struct cn_msg *msg,
 {
 	enum proc_cn_mcast_op *mc_op = NULL;
 	int err = 0;
+#ifdef CONFIG_PROC_CONNECTOR_SELECT_EVENTS
+	u32 events = U32_MAX;
+	bool has_mask = msg->len == sizeof(*mc_op) + sizeof(events);
 
+	if (msg->len != sizeof(*mc_op) && !has_mask)
+#else
 	if (msg->len != sizeof(*mc_op))
+#endif
 		return;
 
 	/* 
@@ -368,12 +401,26 @@ static void cn_proc_mcast_ctl(struct cn_msg *msg,
 	}
 
 	mc_op = (enum proc_cn_mcast_op *)msg->data;
+#ifdef CONFIG_PROC_CONNECTOR_SELECT_EVENTS
+	if (has_mask)
+		memcpy(&events, mc_op + 1, sizeof(events));
+#endif
 	switch (*mc_op) {
 	case PROC_CN_MCAST_LISTEN:
+#ifdef CONFIG_PROC_CONNECTOR_SELECT_EVENTS
+		proc_update_event_counts(events, has_mask, 1);
+#endif
+#ifdef CONFIG_MEMCG_HEIMDALL
+		if (has_mask)
+			WRITE_ONCE(memcg_heimdall_enabled, true);
+#endif
 		atomic_inc(&proc_event_num_listeners);
 		break;
 	case PROC_CN_MCAST_IGNORE:
 		atomic_dec(&proc_event_num_listeners);
+#ifdef CONFIG_PROC_CONNECTOR_SELECT_EVENTS
+		proc_update_event_counts(events, has_mask, -1);
+#endif
 		break;
 	default:
 		err = EINVAL;

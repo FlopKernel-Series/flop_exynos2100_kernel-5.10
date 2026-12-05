@@ -55,6 +55,18 @@ struct mem_cgroup_reclaim_cookie {
 
 #ifdef CONFIG_MEMCG
 
+#ifdef CONFIG_MEMCG_HEIMDALL
+enum memcg_heimdall_shrink_type {
+	MEMCG_HEIMDALL_SHRINK_ANON = 1,
+	MEMCG_HEIMDALL_SHRINK_FILE,
+};
+
+extern bool memcg_heimdall_enabled;
+void memcg_heimdall_shrink(struct mem_cgroup *memcg,
+			   enum memcg_heimdall_shrink_type type,
+			   unsigned long nr_pages);
+#endif
+
 #define MEM_CGROUP_ID_SHIFT	16
 #define MEM_CGROUP_ID_MAX	USHRT_MAX
 

@@ -943,6 +943,15 @@ config KZEROD
 	  can coexist with memory compaction.
 	  The pool can be disabled through the kzerod enabled parameter.
 
+config MEMCG_HEIMDALL
+	bool "Support Heimdall memory cgroup reclaim"
+	depends on MEMCG && PROC_EVENTS
+	select PROC_CONNECTOR_SELECT_EVENTS
+	help
+	  Give Samsung Heimdall a cgroup v1 control for reclaiming anonymous
+	  or file-backed pages individually. A masked process connector
+	  subscription also activates Heimdall's usage counters.
+
 # multi-gen LRU {
 config LRU_GEN
 	bool "Multi-Gen LRU"
