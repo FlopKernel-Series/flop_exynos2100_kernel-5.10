@@ -934,6 +934,15 @@ config KSWAPD_CPU
 	  Set the CPUs available to kswapd at boot. A mask of zero leaves the
 	  default scheduler affinity in place.
 
+config KZEROD
+	bool "Support kzerod"
+	depends on ARM64 && MIGRATION && !NEED_MULTIPLE_NODES && SYSFS
+	help
+	  Run an idle-priority kernel thread that keeps a small pool of
+	  prezeroed pages for anonymous faults. The pool is movable so it
+	  can coexist with memory compaction.
+	  The pool can be disabled through the kzerod enabled parameter.
+
 # multi-gen LRU {
 config LRU_GEN
 	bool "Multi-Gen LRU"

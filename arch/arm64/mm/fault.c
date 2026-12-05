@@ -1005,6 +1005,14 @@ struct page *alloc_zeroed_user_highpage_movable(struct vm_area_struct *vma,
 	 */
 	if (vma->vm_flags & VM_MTE)
 		flags |= __GFP_ZEROTAGS;
+#ifdef CONFIG_KZEROD
+	else {
+		struct page *page = alloc_zeroed_page();
+
+		if (page)
+			return page;
+	}
+#endif
 
 	return alloc_page_vma(flags, vma, vaddr);
 }
