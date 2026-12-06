@@ -228,7 +228,19 @@ endif
 
 
 # Calculate version if git version is available
-ifdef KSU_GIT_VERSION_VALID
+KSU_VERSION_OVERRIDE :=
+KSU_TAG_NAME_OVERRIDE :=
+KSU_COMMIT_SHA_OVERRIDE :=
+KSU_BRANCH_NAME_OVERRIDE :=
+ifneq ($(strip $(KSU_VERSION_OVERRIDE)),)
+KSU_VERSION := $(KSU_VERSION_OVERRIDE)
+$(info -- KernelSU version: $(KSU_VERSION))
+ccflags-y += -DKSU_VERSION=$(KSU_VERSION)
+KSU_VERSION_TAG := $(patsubst v%,%,$(KSU_TAG_NAME_OVERRIDE))
+KSU_VERSION_SHA := $(shell printf '%s' "$(KSU_COMMIT_SHA_OVERRIDE)" | cut -c1-8)
+KSU_VERSION_BRANCH := $(if $(strip $(KSU_BRANCH_NAME_OVERRIDE)),$(KSU_BRANCH_NAME_OVERRIDE),unknown)
+KSU_VERSION_FULL := v$(if $(KSU_VERSION_TAG),$(KSU_VERSION_TAG),unknown)-$(if $(KSU_VERSION_SHA),$(KSU_VERSION_SHA),00000000)@$(KSU_VERSION_BRANCH)
+else ifdef KSU_GIT_VERSION_VALID
 # ksu_version: major * 10000 + git version + 200 for historical reasons
 $(eval KSU_VERSION=$(shell expr 30000 + $(KSU_GIT_VERSION)))
 $(info -- KernelSU version: $(KSU_VERSION))
