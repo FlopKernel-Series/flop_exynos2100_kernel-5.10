@@ -197,6 +197,9 @@ static int selinux_mode = FK_SELINUX_MODE_DEFAULT;
 static char selinux_mode_default_arg[] = "selinux_mode=0";
 static int default_sbwc_mode = FK_SBWC_MODE_FULL;
 static char default_sbwc_mode_default_arg[] = "default_sbwc_mode=0";
+char mali_selected_version[8] = "r38p1";
+EXPORT_SYMBOL(mali_selected_version);
+static char mali_selected_version_arg[] = "mali.version=r38p1";
 
 static int __init set_selinux_mode(char *val)
 {
@@ -266,6 +269,16 @@ static void __init apply_default_sbwc_mode_default(void)
 int get_default_sbwc_mode(void)
 {
 	return default_sbwc_mode;
+}
+
+static void __init apply_mali_version_default(void)
+{
+	char *val;
+
+	val = strchr(mali_selected_version_arg, '=');
+	if (val)
+		strscpy(mali_selected_version, val + 1,
+			sizeof(mali_selected_version));
 }
 EXPORT_SYMBOL(get_default_sbwc_mode);
 
@@ -957,6 +970,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 
 	apply_selinux_mode_default();
 	apply_default_sbwc_mode_default();
+	apply_mali_version_default();
 
 	switch (get_selinux_mode()) {
 	case FK_SELINUX_MODE_ENFORCING:
