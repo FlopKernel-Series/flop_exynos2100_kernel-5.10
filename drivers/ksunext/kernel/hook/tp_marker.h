@@ -5,6 +5,25 @@
 #include <linux/sched.h>
 #include <linux/thread_info.h>
 
+#ifdef CONFIG_KSU_SUSFS
+static inline void ksu_mark_all_process(void)
+{
+}
+static inline void ksu_unmark_all_process(void)
+{
+}
+static inline void ksu_mark_running_process(void)
+{
+}
+static inline int ksu_get_task_mark(pid_t pid)
+{
+    return 0;
+}
+static inline int ksu_set_task_mark(pid_t pid, bool mark)
+{
+    return 0;
+}
+#else
 // Process marking for tracepoint
 void ksu_mark_all_process(void);
 void ksu_unmark_all_process(void);
@@ -13,26 +32,37 @@ void ksu_mark_running_process(void);
 // Per-task mark operations
 int ksu_get_task_mark(pid_t pid);
 int ksu_set_task_mark(pid_t pid, bool mark);
+#endif
 
 static inline void ksu_set_task_tracepoint_flag(struct task_struct *t)
 {
+#ifndef CONFIG_KSU_SUSFS
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
     set_task_syscall_work(t, SYSCALL_TRACEPOINT);
 #else
     set_tsk_thread_flag(t, TIF_SYSCALL_TRACEPOINT);
 #endif
+#endif
 }
 
 static inline void ksu_clear_task_tracepoint_flag(struct task_struct *t)
 {
+#ifndef CONFIG_KSU_SUSFS
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0)
     clear_task_syscall_work(t, SYSCALL_TRACEPOINT);
 #else
     clear_tsk_thread_flag(t, TIF_SYSCALL_TRACEPOINT);
 #endif
+#endif
 }
 
+#ifdef CONFIG_KSU_SUSFS
+static inline void ksu_clear_task_tracepoint_flag_if_needed(struct task_struct *t)
+{
+}
+#else
 void ksu_clear_task_tracepoint_flag_if_needed(struct task_struct *t);
+#endif
 
 // Used by syscall_hook_manager kretprobe handlers
 void ksu_mark_running_process_locked(void);
