@@ -14,6 +14,7 @@
 #include <linux/sync_file.h>
 #include <linux/uaccess.h>
 #include <linux/videodev2_exynos_media.h>
+#include <uapi/linux/sched/types.h>
 
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
@@ -56,6 +57,7 @@
 #include "exynos_drm_fb_hwc.h"
 
 #define HWC_FENCE_WAIT_TIMEOUT_MS	3000
+#define HWC_MAX_PENDING_COMMITS		4
 
 struct exynos_fb_hwc_dev;
 
@@ -2523,6 +2525,51 @@ static void hwc_async_commit_fn(struct kthread_work *work)
 	atomic_dec(&hdev->pending_commits);
 }
 
+static bool hwc_queue_async_commit(struct exynos_fb_hwc_dev *hdev,
+				   struct hwc_prepared_win *wins,
+				   unsigned long used_dpp_mask,
+				   const struct drm_clip_rect *partial_clip,
+				   bool has_partial, bool fp_mask,
+				   bool modeset_only, bool has_active_win,
+				   struct dma_fence *out_fence,
+				   struct dpu30_win_config_data *data)
+{
+	struct hwc_async_commit *ac;
+	int i, pending;
+
+	ac = kzalloc(sizeof(*ac), GFP_KERNEL);
+	if (!ac)
+		return false;
+
+	kthread_init_work(&ac->work, hwc_async_commit_fn);
+	ac->hdev = hdev;
+	memcpy(ac->wins, wins, sizeof(ac->wins));
+	memset(wins, 0, sizeof(ac->wins));
+	ac->out_fence = out_fence;
+	ac->used_dpp_mask = used_dpp_mask;
+	ac->partial_clip = *partial_clip;
+	ac->has_partial = has_partial;
+	ac->fp_mask = fp_mask;
+	ac->modeset_only = modeset_only;
+
+	if (has_active_win) {
+		hdev->presented_once = true;
+		hdev->has_pending_mode = false;
+	}
+	data->retire_fence = hwc_install_sync_fd(out_fence);
+	for (i = 0; i < DPU30_MAX_DECON_WIN; i++) {
+		if (hwc_is_buffer_state(data->config[i].state) ||
+		    data->config[i].state == DPU30_WIN_STATE_COLOR)
+			data->config[i].rel_fence = hwc_install_sync_fd(out_fence);
+	}
+	hdev->vsync_applied_time = ktime_get();
+
+	pending = atomic_inc_return(&hdev->pending_commits);
+	data->extra.remained_frames = pending;
+	kthread_queue_work(hdev->commit_worker, &ac->work);
+	return true;
+}
+
 static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 				 struct dpu30_win_config_data *data)
 {
@@ -2534,8 +2581,10 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 	struct dma_fence *out_fence = NULL, *wb_fence = NULL;
 	unsigned long used_dpp_mask = 0;
 	u32 req_w = 0, req_h = 0, req_fps = data->fps;
+	u32 cur_fps;
 	bool fp_mask = false;
 	bool need_modeset = false;
+	bool fps_changed;
 	bool prefer_phs = false;
 	bool modeset_only = false;
 	bool has_active_win = false;
@@ -2544,9 +2593,6 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 	bool has_hdr_fd = false;
 	bool can_defer;
 	int i, ret;
-
-	if (hdev->commit_worker && atomic_read(&hdev->pending_commits))
-		kthread_flush_worker(hdev->commit_worker);
 
 	for (i = 0; i <= DPU30_WIN_UPDATE_IDX; i++) {
 		const struct dpu30_win_config *cfg = &data->config[i];
@@ -2698,13 +2744,30 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 		goto out_release_wins;
 	}
 
-	modeset_only = !has_active_win &&
-		(need_modeset ||
-		 (req_fps && crtc->state &&
-		  req_fps != drm_mode_vrefresh(&crtc->state->mode)));
+	cur_fps = crtc->state ? drm_mode_vrefresh(&crtc->state->mode) : 0;
+	fps_changed = req_fps && req_fps != cur_fps;
 
-	can_defer = hdev->commit_worker && !need_modeset && !req_fps &&
+	modeset_only = !has_active_win && (need_modeset || fps_changed);
+
+	can_defer = hdev->commit_worker && !need_modeset && !fps_changed &&
 		    !has_wb && !has_hdr_fd;
+
+	if (hdev->commit_worker) {
+		int pending = atomic_read(&hdev->pending_commits);
+
+		if ((!can_defer && pending > 0) ||
+		    pending >= HWC_MAX_PENDING_COMMITS)
+			kthread_flush_worker(hdev->commit_worker);
+	}
+
+	if (can_defer && atomic_read(&hdev->pending_commits) > 0) {
+		if (hwc_queue_async_commit(hdev, wins, used_dpp_mask,
+					   &partial_clip, has_partial,
+					   fp_mask, modeset_only,
+					   has_active_win, out_fence, data))
+			return 0;
+		kthread_flush_worker(hdev->commit_worker);
+	}
 
 	ret = hwc_submit_prepared_commit(hdev, wins, used_dpp_mask,
 					 &partial_clip, has_partial,
@@ -2719,37 +2782,11 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 	}
 
 	if (ret == -EBUSY && can_defer) {
-		struct hwc_async_commit *ac = kzalloc(sizeof(*ac), GFP_KERNEL);
-
-		if (ac) {
-			kthread_init_work(&ac->work, hwc_async_commit_fn);
-			ac->hdev = hdev;
-			memcpy(ac->wins, wins, sizeof(wins));
-			memset(wins, 0, sizeof(wins));
-			ac->out_fence = out_fence;
-			ac->used_dpp_mask = used_dpp_mask;
-			ac->partial_clip = partial_clip;
-			ac->has_partial = has_partial;
-			ac->fp_mask = fp_mask;
-			ac->modeset_only = modeset_only;
-
-			if (has_active_win) {
-				hdev->presented_once = true;
-				hdev->has_pending_mode = false;
-			}
-			data->retire_fence = hwc_install_sync_fd(out_fence);
-			for (i = 0; i < DPU30_MAX_DECON_WIN; i++) {
-				if (hwc_is_buffer_state(data->config[i].state) ||
-				    data->config[i].state == DPU30_WIN_STATE_COLOR)
-					data->config[i].rel_fence = hwc_install_sync_fd(out_fence);
-			}
-			hdev->vsync_applied_time = ktime_get();
-
-			out_fence = NULL;
-			atomic_inc(&hdev->pending_commits);
-			kthread_queue_work(hdev->commit_worker, &ac->work);
+		if (hwc_queue_async_commit(hdev, wins, used_dpp_mask,
+					   &partial_clip, has_partial,
+					   fp_mask, modeset_only,
+					   has_active_win, out_fence, data))
 			return 0;
-		}
 
 		ret = hwc_submit_prepared_commit(hdev, wins, used_dpp_mask,
 						 &partial_clip, has_partial,
@@ -2781,6 +2818,7 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 		data->config[DPU30_MAX_DECON_WIN + 1].rel_fence =
 			hwc_install_sync_fd(wb_fence);
 
+	data->extra.remained_frames = atomic_read(&hdev->pending_commits);
 	hdev->vsync_applied_time = ktime_get();
 
 out_put_fence:
@@ -3101,6 +3139,14 @@ static struct fb_info *hwc_register_aux_fb(struct decon_device *decon,
 	return fbi;
 }
 
+static void hwc_set_rt_prio(struct task_struct *task)
+{
+	struct sched_param param = { .sched_priority = 20 };
+
+	if (task)
+		sched_setscheduler_nocheck(task, SCHED_FIFO, &param);
+}
+
 int exynos_drm_fb_hwc_init(struct drm_device *drm_dev, struct fb_info *fb0)
 {
 	struct exynos_fb_hwc_ctx *ctx;
@@ -3142,6 +3188,8 @@ int exynos_drm_fb_hwc_init(struct drm_device *drm_dev, struct fb_info *fb0)
 		hdev->commit_worker = kthread_create_worker(0, "decon%d-hwc", i);
 		if (IS_ERR(hdev->commit_worker))
 			hdev->commit_worker = NULL;
+		else
+			hwc_set_rt_prio(hdev->commit_worker->task);
 
 		if (!device_create_file(decon->dev, &dev_attr_vsync))
 			hdev->sysfs_on_decon = true;
@@ -3161,6 +3209,8 @@ int exynos_drm_fb_hwc_init(struct drm_device *drm_dev, struct fb_info *fb0)
 							 hdev, "decon0-vsync");
 			if (IS_ERR(hdev->vsync_thread))
 				hdev->vsync_thread = NULL;
+			else
+				hwc_set_rt_prio(hdev->vsync_thread);
 
 			pr_info("exynos-fb-hwc: attached decon0 -> %s (sysfs decon=%d drm=%d)\n",
 				fb0 ? dev_name(fb0->dev) : "none",
@@ -3173,6 +3223,8 @@ int exynos_drm_fb_hwc_init(struct drm_device *drm_dev, struct fb_info *fb0)
 								 hdev, "decon%d-vsync", i);
 				if (IS_ERR(hdev->vsync_thread))
 					hdev->vsync_thread = NULL;
+				else
+					hwc_set_rt_prio(hdev->vsync_thread);
 			}
 			pr_info("exynos-fb-hwc: registered aux decon%d -> %s\n",
 				i, hdev->fbi ? dev_name(hdev->fbi->dev) : "failed");
