@@ -38,9 +38,28 @@ static const u32 pelt8_runnable_avg_yN_inv[] __maybe_unused = {
 #define PELT8_LOAD_AVG_PERIOD 8
 #define PELT8_LOAD_AVG_MAX 12326
 
+extern int pelt_load_avg_max;
+
+#if IS_ENABLED(CONFIG_PELT_UTIL_HALFLIFE_8)
+#define LOAD_AVG_PERIOD			PELT8_LOAD_AVG_PERIOD
+#define LOAD_AVG_MAX			PELT8_LOAD_AVG_MAX
+#define pelt_runnable_avg_yN_inv	pelt8_runnable_avg_yN_inv
+#elif IS_ENABLED(CONFIG_PELT_UTIL_HALFLIFE_12)
+#define LOAD_AVG_PERIOD			PELT12_LOAD_AVG_PERIOD
+#define LOAD_AVG_MAX			PELT12_LOAD_AVG_MAX
+#define pelt_runnable_avg_yN_inv	pelt12_runnable_avg_yN_inv
+#elif IS_ENABLED(CONFIG_PELT_UTIL_HALFLIFE_16)
+#define LOAD_AVG_PERIOD			PELT16_LOAD_AVG_PERIOD
+#define LOAD_AVG_MAX			PELT16_LOAD_AVG_MAX
+#define pelt_runnable_avg_yN_inv	pelt16_runnable_avg_yN_inv
+#elif IS_ENABLED(CONFIG_PELT_UTIL_HALFLIFE_32)
+#define LOAD_AVG_PERIOD			PELT32_LOAD_AVG_PERIOD
+#define LOAD_AVG_MAX			PELT32_LOAD_AVG_MAX
+#define pelt_runnable_avg_yN_inv	pelt32_runnable_avg_yN_inv
+#else
 extern const u32 *pelt_runnable_avg_yN_inv;
 extern int pelt_load_avg_period;
-extern int pelt_load_avg_max;
 
 #define LOAD_AVG_PERIOD pelt_load_avg_period
 #define LOAD_AVG_MAX pelt_load_avg_max
+#endif
