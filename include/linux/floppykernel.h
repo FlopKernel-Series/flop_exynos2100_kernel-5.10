@@ -97,5 +97,7 @@ static inline bool is_superfloppy_mode_fast(void)
 }
 
 bool is_superfloppy_overclock_mode(void);
+int is_bpf_spoof_enabled(void);
+const char *get_bpf_spoof_version(void);
 
 #endif /* _FLOPPYKERNEL_H */

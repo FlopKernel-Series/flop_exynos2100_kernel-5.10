@@ -1305,6 +1305,12 @@ static int fk_feature_get_state(u32 feature_id, u64 *value, bool *supported)
 	*supported = true;
 
 	switch (feature_id) {
+	case FK_FEATURE_UNAME_BPF_SPOOF:
+		if (IS_ENABLED(CONFIG_FAKE_UNAME_NONE))
+			*supported = false;
+		else
+			*value = is_bpf_spoof_enabled();
+		break;
 	case FK_FEATURE_MASS_STORAGE_HACK:
 		if (IS_ENABLED(CONFIG_FLOPPY_MASS_STORAGE_HACK))
 			*value = is_mass_storage_hack_enabled();
@@ -1555,6 +1561,23 @@ static int fk_feature_get_info_by_index(u32 index,
 		return 0;
 	}
 
+	index--;
+	if (index == 0) {
+		bool supported;
+		int ret;
+
+		info->feature_id = FK_FEATURE_UNAME_BPF_SPOOF;
+		strscpy(info->name, "uname_bpf_spoof", sizeof(info->name));
+
+		ret = fk_feature_get_state(info->feature_id, &info->value,
+					   &supported);
+		if (ret)
+			return ret;
+		if (supported)
+			info->flags |= PR_FK_FEATURE_SUPPORTED;
+		return 0;
+	}
+
 	return -ENOENT;
 }
 
@@ -1571,6 +1594,9 @@ static int fk_feature_get_info_by_id(u32 feature_id,
 	info->feature_id = feature_id;
 
 	switch (feature_id) {
+	case FK_FEATURE_UNAME_BPF_SPOOF:
+		strscpy(info->name, "uname_bpf_spoof", sizeof(info->name));
+		break;
 	case FK_FEATURE_MASS_STORAGE_HACK:
 		strscpy(info->name, "mass_storage_hack", sizeof(info->name));
 		break;
@@ -1653,6 +1679,21 @@ extern struct static_key_false susfs_is_uname_spoof_buffer_set;
 extern void susfs_spoof_uname(struct new_utsname* tmp);
 #endif
 
+const char *get_bpf_spoof_version(void)
+{
+#if defined(CONFIG_FAKE_UNAME_5_15)
+	return "5.15.200";
+#elif defined(CONFIG_FAKE_UNAME_6_1)
+	return "6.1.200";
+#elif defined(CONFIG_FAKE_UNAME_6_6)
+	return "6.6.200";
+#elif defined(CONFIG_FAKE_UNAME_6_12)
+	return "6.12.200";
+#else
+	return UTS_RELEASE;
+#endif
+}
+
 SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 {
 	struct new_utsname tmp;
@@ -1662,6 +1703,36 @@ SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 #ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME
 	if (static_branch_likely(&susfs_is_uname_spoof_buffer_set))
 		susfs_spoof_uname(&tmp);
+#endif
+#ifndef CONFIG_FAKE_UNAME_NONE
+	{
+		int bpf_spoof = is_bpf_spoof_enabled();
+
+		if (bpf_spoof && current_uid().val == 0) {
+			bool match = false;
+
+			if (bpf_spoof == 1) {
+				/* Partial mode: only spoof for netbpfload */
+				if (!strncmp(current->comm, "netbpfload", 10))
+					match = true;
+			} else {
+				/* Full mode: spoof for the expected BPF loaders */
+				if (!strncmp(current->comm, "bpfloader", 9) ||
+				    !strncmp(current->comm, "netbpfload", 10) ||
+				    !strncmp(current->comm, "netd", 4) ||
+				    !strncmp(current->comm, "uprobestats", 11))
+					match = true;
+			}
+
+			if (match) {
+				strscpy(tmp.release, get_bpf_spoof_version(),
+					sizeof(tmp.release));
+				pr_debug("fake uname: %s/%d release=%s\n",
+					 current->comm, current->pid,
+					 tmp.release);
+			}
+		}
+	}
 #endif
 	up_read(&uts_sem);
 	if (copy_to_user(name, &tmp, sizeof(tmp)))

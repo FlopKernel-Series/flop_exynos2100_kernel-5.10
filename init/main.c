@@ -291,6 +291,35 @@ bool is_superfloppy_overclock_mode(void)
 }
 EXPORT_SYMBOL(is_superfloppy_overclock_mode);
 
+static int uname_bpf_spoof;
+static char uname_bpf_spoof_default_arg[] = "uname_bpf_spoof=0";
+
+static int __init set_uname_bpf_spoof(char *val)
+{
+	int tmp = uname_bpf_spoof;
+
+	if (get_option(&val, &tmp))
+		uname_bpf_spoof = tmp;
+
+	return 0;
+}
+__setup("uname_bpf_spoof=", set_uname_bpf_spoof);
+
+static void __init apply_uname_bpf_spoof_default(void)
+{
+	char *val;
+
+	val = strchr(uname_bpf_spoof_default_arg, '=');
+	if (val)
+		set_uname_bpf_spoof(val + 1);
+}
+
+int is_bpf_spoof_enabled(void)
+{
+	return uname_bpf_spoof;
+}
+EXPORT_SYMBOL(is_bpf_spoof_enabled);
+
 static int __init set_selinux_mode(char *val)
 {
 	int tmp = selinux_mode;
@@ -1274,6 +1303,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	apply_init_protection_default();
 	apply_init_debug_default();
 	apply_superfloppy_default();
+	apply_uname_bpf_spoof_default();
 #if !defined(CONFIG_DEFAULT_SUPPORT_AOSP)
 	apply_aosp_mode_default();
 #endif
@@ -1283,6 +1313,14 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	pr_info("Workaround: superfloppy=%d (overclock=%s)\n",
 		get_superfloppy_mode(),
 		is_superfloppy_overclock_mode() ? "yes" : "no");
+	if (uname_bpf_spoof == 1)
+		pr_info("Workaround: BpfSpoof Partial (from %s to %s)\n",
+			init_utsname()->release, get_bpf_spoof_version());
+	else if (uname_bpf_spoof >= 2)
+		pr_info("Workaround: BpfSpoof Full (from %s to %s)\n",
+			init_utsname()->release, get_bpf_spoof_version());
+	else
+		pr_info("Workaround: BpfSpoof Disabled\n");
 
 	switch (get_selinux_mode()) {
 	case FK_SELINUX_MODE_ENFORCING:
