@@ -124,6 +124,7 @@ DO_ZIP="${DO_ZIP:-1}"
 DO_CLEAN=0
 DO_MENUCONFIG=0
 DO_BAKA=0
+DO_KSUNEXT=0
 DO_TG=0
 DO_BASHUP=0
 IS_RELEASE=0
@@ -140,6 +141,10 @@ for arg in "$@"; do
     if [[ "$arg" == *s* ]]; then
         log_info "BakaSU argument passed, a BakaSU build will be made"
         DO_BAKA=1
+    fi
+    if [[ "$arg" == *k* ]]; then
+        log_info "KernelSU-Next argument passed, a KernelSU-Next build will be made"
+        DO_KSUNEXT=1
     fi
     if [[ "$arg" == *c* ]]; then
         log_info "clean argument passed, output directory will be wiped"
@@ -189,6 +194,7 @@ LINUX_VER=$(make kernelversion 2>/dev/null || echo "unknown")
 # Check for multiple SU variants
 SU_COUNT=0
 [ "$DO_BAKA" == "1" ] && SU_COUNT=$((SU_COUNT + 1))
+[ "$DO_KSUNEXT" == "1" ] && SU_COUNT=$((SU_COUNT + 1))
 
 if [ "$SU_COUNT" -gt 1 ]; then
     log_err "Multiple SU variants are mutually exclusive. Please select only one."
@@ -198,6 +204,9 @@ fi
 if [ "$DO_BAKA" == "1" ]; then
     FK_TYPE="BakaSU-SUSFS"
     FK_TYPE_SHORT="BK"
+elif [ "$DO_KSUNEXT" == "1" ]; then
+    FK_TYPE="KSUNext-SUSFS"
+    FK_TYPE_SHORT="KN"
 else
     FK_TYPE="Vanilla"
     FK_TYPE_SHORT="V"
