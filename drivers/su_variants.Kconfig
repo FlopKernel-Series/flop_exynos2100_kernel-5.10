@@ -18,6 +18,13 @@ config KSU_NEXT
 	  Enable KernelSU-Next.
 	  This is a KernelSU fork.
 
+config KSU_FINASU
+	bool "FinaSU"
+	select OVERLAY_FS
+	help
+	  Enable FinaSU.
+	  LyraVoid's KernelSU fork with SUSFS inline hook support.
+
 endchoice
 
 if KSU_BAKA
@@ -26,6 +33,10 @@ endif
 
 if KSU_NEXT
 source "drivers/ksunext/kernel/Kconfig"
+endif
+
+if KSU_FINASU
+source "drivers/finasu/kernel/Kconfig"
 endif
 
 config KSU_SUSFS
