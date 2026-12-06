@@ -174,8 +174,12 @@ static int exynos_drm_fbdev_create(struct drm_fb_helper *helper,
 	mode_cmd.width = sizes->surface_width;
 	mode_cmd.height = sizes->surface_height * 2;
 	mode_cmd.pitches[0] = sizes->surface_width * (sizes->surface_bpp >> 3);
-	mode_cmd.pixel_format = drm_mode_legacy_fb_format(sizes->surface_bpp,
-							  sizes->surface_depth);
+	if (IS_ENABLED(CONFIG_DRM_SAMSUNG_DPU30_FBDEV) &&
+	    sizes->surface_bpp == 32)
+		mode_cmd.pixel_format = DRM_FORMAT_XBGR8888;
+	else
+		mode_cmd.pixel_format = drm_mode_legacy_fb_format(sizes->surface_bpp,
+								  sizes->surface_depth);
 
 	size = mode_cmd.pitches[0] * mode_cmd.height;
 
