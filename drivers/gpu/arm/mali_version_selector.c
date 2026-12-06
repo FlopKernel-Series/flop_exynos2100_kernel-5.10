@@ -7,14 +7,12 @@
  */
 
 #include <linux/init.h>
-#include <linux/string.h>
 
-extern char mali_selected_version[];
+extern void __init mali_set_selected_version(const char *ver);
 
 static int __init mali_version_setup(char *str)
 {
-	if (str)
-		strscpy(mali_selected_version, str, 8);
+	mali_set_selected_version(str);
 	return 1;
 }
 __setup("mali.version=", mali_version_setup);

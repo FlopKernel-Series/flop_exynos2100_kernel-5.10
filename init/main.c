@@ -271,14 +271,42 @@ int get_default_sbwc_mode(void)
 	return default_sbwc_mode;
 }
 
+static bool __init mali_version_is_valid(const char *ver)
+{
+	if (IS_ENABLED(CONFIG_MALI_MIDGARD_R38P0) && !strcmp(ver, "r38p0"))
+		return true;
+	if (IS_ENABLED(CONFIG_MALI_MIDGARD_R38P1) && !strcmp(ver, "r38p1"))
+		return true;
+	if (IS_ENABLED(CONFIG_MALI_MIDGARD_R49P1) && !strcmp(ver, "r49p1"))
+		return true;
+	if (IS_ENABLED(CONFIG_MALI_MIDGARD_R54P1) && !strcmp(ver, "r54p1"))
+		return true;
+	return false;
+}
+
+void __init mali_set_selected_version(const char *ver)
+{
+	if (!ver || !ver[0])
+		return;
+
+	if (mali_version_is_valid(ver)) {
+		strscpy(mali_selected_version, ver,
+			sizeof(mali_selected_version));
+	} else {
+		pr_warn("mali: invalid version '%s', falling back to r38p1\n",
+			ver);
+		strscpy(mali_selected_version, "r38p1",
+			sizeof(mali_selected_version));
+	}
+}
+
 static void __init apply_mali_version_default(void)
 {
 	char *val;
 
 	val = strchr(mali_selected_version_arg, '=');
 	if (val)
-		strscpy(mali_selected_version, val + 1,
-			sizeof(mali_selected_version));
+		mali_set_selected_version(val + 1);
 }
 EXPORT_SYMBOL(get_default_sbwc_mode);
 
