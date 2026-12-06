@@ -1448,7 +1448,7 @@ static int pca9468_set_ta_voltage_comp(struct pca9468_charger *pca9468)
 	iin = pca9468_read_adc(pca9468, ADCCH_IIN);
 
 	/* Compare IIN ADC with target input current */
-	if (iin > (pca9468->iin_cc + PCA9468_IIN_CC_COMP_OFFSET)) {
+	if (iin > (int)(pca9468->iin_cc + PCA9468_IIN_CC_COMP_OFFSET)) {
 		/* TA current is higher than the target input current */
 		/* Decrease TA voltage (20mV) */
 		pca9468->ta_vol = pca9468->ta_vol - PD_MSG_TA_VOL_STEP;
@@ -1460,7 +1460,7 @@ static int pca9468_set_ta_voltage_comp(struct pca9468_charger *pca9468)
 		pca9468->timer_period = 0;
 		mutex_unlock(&pca9468->lock);
 	} else {
-		if (iin < (pca9468->iin_cc - PCA9468_IIN_CC_COMP_OFFSET)) {
+		if (iin < (int)pca9468->iin_cc - PCA9468_IIN_CC_COMP_OFFSET) {
 			/* TA current is lower than the target input current */
 			/* Compare TA max voltage */
 			if (pca9468->ta_vol == pca9468->ta_max_vol) {
@@ -1702,7 +1702,7 @@ static int pca9468_adjust_ta_voltage(struct pca9468_charger *pca9468)
 	iin = pca9468_read_adc(pca9468, ADCCH_IIN);
 
 	/* Compare IIN ADC with target input current */
-	if (iin > (pca9468->iin_cc + PD_MSG_TA_CUR_STEP)) {
+	if (iin > (int)(pca9468->iin_cc + PD_MSG_TA_CUR_STEP)) {
 		/* TA current is higher than the target input current */
 		/* Decrease TA voltage (20mV) */
 		pca9468->ta_vol = pca9468->ta_vol - PD_MSG_TA_VOL_STEP;
@@ -1713,7 +1713,7 @@ static int pca9468_adjust_ta_voltage(struct pca9468_charger *pca9468)
 		pca9468->timer_period = 0;
 		mutex_unlock(&pca9468->lock);
 	} else {
-		if (iin < (pca9468->iin_cc - PD_MSG_TA_CUR_STEP)) {
+		if (iin < (int)pca9468->iin_cc - PD_MSG_TA_CUR_STEP) {
 			/* TA current is lower than the target input current */
 			/* Compare TA max voltage */
 			if (pca9468->ta_vol == pca9468->ta_max_vol) {
