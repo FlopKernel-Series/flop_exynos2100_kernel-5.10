@@ -94,6 +94,8 @@ struct exynos_fb_hwc_dev {
 	u32 pending_req_fps;
 	u32 vsync_config_id;
 	ktime_t vsync_applied_time;
+	struct drm_display_mode saved_normal_mode;
+	bool has_saved_normal_mode;
 
 	struct kthread_worker *commit_worker;
 	atomic_t pending_commits;
@@ -1477,26 +1479,67 @@ static struct drm_display_mode *hwc_match_mode(struct drm_connector *conn,
 					       u32 req_w, u32 req_h, u32 req_fps,
 					       bool prefer_phs);
 
-static int hwc_set_power_mode_val(struct exynos_fb_hwc_dev *hdev, u32 pwr_mode)
+static bool hwc_panel_mode_is_lp(struct exynos_panel *panel,
+				 const struct drm_display_mode *mode)
+{
+	int i;
+
+	if (!panel || !panel->desc || !panel->desc->lp_modes ||
+	    !mode || !mode->hdisplay)
+		return false;
+
+	for (i = 0; i < (int)panel->desc->num_lp_modes; i++) {
+		if (drm_mode_equal(&panel->desc->lp_modes[i].mode, mode))
+			return true;
+	}
+
+	return false;
+}
+
+static const struct drm_display_mode *
+hwc_find_panel_lp_mode(struct exynos_panel *panel,
+		       const struct drm_display_mode *ref)
+{
+	int i;
+
+	if (!panel || !panel->desc || !panel->desc->lp_modes ||
+	    !panel->desc->num_lp_modes)
+		return NULL;
+
+	if (ref && ref->hdisplay && ref->vdisplay) {
+		for (i = 0; i < (int)panel->desc->num_lp_modes; i++) {
+			const struct drm_display_mode *m =
+				&panel->desc->lp_modes[i].mode;
+
+			if (m->hdisplay == ref->hdisplay &&
+			    m->vdisplay == ref->vdisplay)
+				return m;
+		}
+	}
+
+	return &panel->desc->lp_modes[0].mode;
+}
+
+static int hwc_commit_power_mode(struct exynos_fb_hwc_dev *hdev, u32 pwr_mode)
 {
 	struct drm_device *drm_dev = hdev->ctx->drm_dev;
 	struct drm_crtc *crtc = &hdev->decon->crtc->base;
 	struct drm_connector *conn = hwc_find_connector(hdev->decon, -1);
+	struct exynos_panel *panel = (conn && conn->connector_type == DRM_MODE_CONNECTOR_DSI) ?
+				     connector_to_exynos_panel(conn) : NULL;
+	bool has_lp_modes = panel && panel->desc &&
+			    panel->desc->lp_modes && panel->desc->num_lp_modes > 0;
 	struct drm_modeset_acquire_ctx ctx;
 	struct drm_atomic_state *state;
 	struct drm_crtc_state *crtc_state;
 	struct drm_connector_state *conn_state;
 	struct exynos_drm_connector_state *exynos_conn_state;
-	bool active;
+	bool want_lp = (pwr_mode == DPU30_PWR_DOZE ||
+			pwr_mode == DPU30_PWR_DOZE_SUSPEND);
+	bool active = has_lp_modes ?
+		      (pwr_mode == DPU30_PWR_NORMAL || pwr_mode == DPU30_PWR_DOZE) :
+		      (pwr_mode != DPU30_PWR_OFF);
 	int ret;
-
-	if (pwr_mode >= DPU30_PWR_MAX)
-		return -EINVAL;
-
-	if (hdev->commit_worker && atomic_read(&hdev->pending_commits))
-		kthread_flush_worker(hdev->commit_worker);
-
-	active = (pwr_mode != DPU30_PWR_OFF);
 
 	drm_modeset_acquire_init(&ctx, 0);
 retry:
@@ -1513,7 +1556,9 @@ retry:
 		goto out_put;
 	}
 
-	if (crtc_state->enable && crtc_state->active == active) {
+	if (crtc_state->enable && crtc_state->active == active &&
+	    (!has_lp_modes ||
+	     hwc_panel_mode_is_lp(panel, &crtc_state->mode) == want_lp)) {
 		mutex_lock(&hdev->lock);
 		if (hdev->pwr_mode == pwr_mode) {
 			mutex_unlock(&hdev->lock);
@@ -1551,7 +1596,40 @@ retry:
 			ret = PTR_ERR(conn_state);
 			goto out_put;
 		}
-		if (active && !crtc_state->enable) {
+		if (has_lp_modes) {
+			bool cur_is_lp = hwc_panel_mode_is_lp(panel, &crtc_state->mode);
+
+			if (want_lp) {
+				const struct drm_display_mode *lp_mode;
+
+				if (!cur_is_lp && crtc_state->mode.hdisplay) {
+					drm_mode_copy(&hdev->saved_normal_mode,
+						      &crtc_state->mode);
+					hdev->has_saved_normal_mode = true;
+				}
+				lp_mode = hwc_find_panel_lp_mode(panel,
+					hdev->has_saved_normal_mode ?
+					&hdev->saved_normal_mode : &crtc_state->mode);
+				if (lp_mode && !drm_mode_equal(lp_mode, &crtc_state->mode)) {
+					ret = drm_atomic_set_mode_for_crtc(crtc_state, lp_mode);
+					if (ret)
+						goto out_put;
+				}
+			} else if (cur_is_lp || (active && !crtc_state->enable)) {
+				const struct drm_display_mode *target = NULL;
+
+				if (hdev->has_saved_normal_mode)
+					target = &hdev->saved_normal_mode;
+				else
+					target = hwc_match_mode(conn, &crtc_state->mode,
+								0, 0, 0, false);
+				if (target && !drm_mode_equal(target, &crtc_state->mode)) {
+					ret = drm_atomic_set_mode_for_crtc(crtc_state, target);
+					if (ret)
+						goto out_put;
+				}
+			}
+		} else if (active && !crtc_state->enable) {
 			const struct drm_display_mode *pref = &crtc_state->mode;
 			struct drm_display_mode *m;
 
@@ -1585,11 +1663,9 @@ retry:
 				goto out_put;
 		}
 
-		if (conn->connector_type == DRM_MODE_CONNECTOR_DSI) {
+		if (conn->connector_type == DRM_MODE_CONNECTOR_DSI && !has_lp_modes) {
 			exynos_conn_state = to_exynos_connector_state(conn_state);
-			exynos_conn_state->exynos_mode.is_lp_mode =
-				(pwr_mode == DPU30_PWR_DOZE ||
-				 pwr_mode == DPU30_PWR_DOZE_SUSPEND);
+			exynos_conn_state->exynos_mode.is_lp_mode = want_lp;
 		}
 	}
 
@@ -1610,6 +1686,45 @@ out_fini:
 	drm_modeset_drop_locks(&ctx);
 	drm_modeset_acquire_fini(&ctx);
 	return ret;
+}
+
+static int hwc_set_power_mode_val(struct exynos_fb_hwc_dev *hdev, u32 pwr_mode)
+{
+	struct drm_connector *conn = hwc_find_connector(hdev->decon, -1);
+	struct exynos_panel *panel = (conn && conn->connector_type == DRM_MODE_CONNECTOR_DSI) ?
+				     connector_to_exynos_panel(conn) : NULL;
+	bool has_lp_modes = panel && panel->desc &&
+			    panel->desc->lp_modes && panel->desc->num_lp_modes > 0;
+	u32 cur_pwr;
+	int ret;
+
+	if (pwr_mode >= DPU30_PWR_MAX)
+		return -EINVAL;
+
+	if (hdev->commit_worker && atomic_read(&hdev->pending_commits))
+		kthread_flush_worker(hdev->commit_worker);
+
+	if (has_lp_modes) {
+		mutex_lock(&hdev->lock);
+		cur_pwr = hdev->pwr_mode;
+		mutex_unlock(&hdev->lock);
+
+		if (pwr_mode == DPU30_PWR_DOZE_SUSPEND &&
+		    cur_pwr != DPU30_PWR_DOZE &&
+		    cur_pwr != DPU30_PWR_DOZE_SUSPEND) {
+			ret = hwc_commit_power_mode(hdev, DPU30_PWR_DOZE);
+			if (ret)
+				return ret;
+		} else if (cur_pwr == DPU30_PWR_DOZE_SUSPEND &&
+			   (pwr_mode == DPU30_PWR_NORMAL ||
+			    pwr_mode == DPU30_PWR_OFF)) {
+			ret = hwc_commit_power_mode(hdev, DPU30_PWR_DOZE);
+			if (ret)
+				return ret;
+		}
+	}
+
+	return hwc_commit_power_mode(hdev, pwr_mode);
 }
 
 static int hwc_set_power_mode(struct exynos_fb_hwc_dev *hdev, unsigned long arg)
@@ -2222,8 +2337,13 @@ retry:
 	}
 
 	if (conn) {
-		bool need_conn_state = need_modeset ||
-			(req_fps && req_fps != drm_mode_vrefresh(&crtc_state->mode));
+		struct exynos_panel *panel =
+			(conn->connector_type == DRM_MODE_CONNECTOR_DSI) ?
+			connector_to_exynos_panel(conn) : NULL;
+		bool in_lp = hwc_panel_mode_is_lp(panel, &crtc_state->mode);
+		bool do_modeset = !in_lp && (need_modeset ||
+			(req_fps && req_fps != drm_mode_vrefresh(&crtc_state->mode)));
+		bool need_conn_state = do_modeset;
 #if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
 		if (conn->connector_type == DRM_MODE_CONNECTOR_DSI && conn->state &&
 		    to_exynos_connector_state(conn->state)->fingerprint_mask != fp_mask)
@@ -2241,8 +2361,7 @@ retry:
 			if (conn->connector_type == DRM_MODE_CONNECTOR_DSI)
 				to_exynos_connector_state(conn_state)->fingerprint_mask = fp_mask;
 #endif
-			if (need_modeset ||
-			    (req_fps && req_fps != drm_mode_vrefresh(&crtc_state->mode))) {
+			if (do_modeset) {
 				struct drm_display_mode *m =
 					hwc_match_mode(conn, &crtc_state->mode,
 						       req_w, req_h, req_fps, prefer_phs);
