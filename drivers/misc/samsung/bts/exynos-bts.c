@@ -1499,7 +1499,8 @@ static int bts_probe(struct platform_device *pdev)
 		mutex_init(&btsdev->mutex_lock);
 		INIT_LIST_HEAD(&btsdev->scen_node);
 
-		btsdev->qos_update_wq = create_singlethread_workqueue("bts_qos_wq");
+		btsdev->qos_update_wq = alloc_ordered_workqueue("bts_qos_wq",
+								WQ_HIGHPRI | WQ_MEM_RECLAIM);
 		if (!btsdev->qos_update_wq) {
 			dev_err(btsdev->dev, "failed to create bts_qos_wq\n");
 			devm_kfree(btsdev->dev, btsdev);
