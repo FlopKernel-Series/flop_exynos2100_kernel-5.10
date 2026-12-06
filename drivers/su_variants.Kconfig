@@ -11,8 +11,26 @@ config KSU_BAKA
 	  Enable BakaSU.
 	  This is a KernelSU fork with additional features.
 
+config KSU_NEXT
+	bool "KernelSU-Next"
+	select OVERLAY_FS
+	help
+	  Enable KernelSU-Next.
+	  This is a KernelSU fork.
+
 endchoice
 
 if KSU_BAKA
 source "drivers/bakasu/kernel/Kconfig"
 endif
+
+if KSU_NEXT
+source "drivers/ksunext/kernel/Kconfig"
+endif
+
+config KSU_SUSFS
+	bool "KernelSU addon - SUSFS"
+	depends on KSU && THREAD_INFO_IN_TASK && 64BIT
+	default n
+	help
+	  Patch and enable SUSFS to the kernel with KernelSU.

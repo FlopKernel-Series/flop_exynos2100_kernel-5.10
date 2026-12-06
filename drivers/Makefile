@@ -193,3 +193,4 @@ obj-$(CONFIG_COUNTER)		+= counter/
 obj-$(CONFIG_MOST)		+= most/
 
 obj-$(CONFIG_KSU_BAKA)		+= bakasu/kernel/
+obj-$(CONFIG_KSU_NEXT)		+= ksunext/kernel/

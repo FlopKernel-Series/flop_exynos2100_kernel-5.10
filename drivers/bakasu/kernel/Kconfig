@@ -102,9 +102,10 @@ config KSU_MANUAL_HOOK
 	  with a manually-patched function.
 	  Support for kernel 3.4+
 
-config KSU_SUSFS
+config KSU_BAKA_SUSFS
 	bool "SUSFS Inline Hook"
 	depends on THREAD_INFO_IN_TASK && 64BIT
+	select KSU_SUSFS
 	help
 	  Patch and Enable SUSFS to kernel with KernelSU.
 	  SuSFS Officially support kernel 5.10+
