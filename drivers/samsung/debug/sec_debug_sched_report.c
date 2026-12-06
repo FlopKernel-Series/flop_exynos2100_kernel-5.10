@@ -505,7 +505,13 @@ static void __show_busy_info(unsigned int cpu, struct sched_report *sr)
 				" %s:%d[%u%%,%d,%s,%llu]", data->task_comm, data->pid,
 				bi->duration > 0 ? (unsigned int)((data->residency * 100) / bi->duration) : 0,
 				data->tsk->prio,
+#ifdef CONFIG_FAIR_GROUP_SCHED
 				data->tsk->se.cfs_rq->tg->css.cgroup->kn->name,
+#elif defined(CONFIG_CGROUP_SCHED)
+				task_group(data->tsk)->css.cgroup->kn->name,
+#else
+				"root",
+#endif
 				data->tsk->prio < MAX_RT_PRIO ? 0 : data->tsk->se.vruntime);
 		} else {
 			offset += scnprintf(buf + offset, PRINT_LINE_MAX - offset,
