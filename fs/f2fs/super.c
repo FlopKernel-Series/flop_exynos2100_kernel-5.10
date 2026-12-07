@@ -654,6 +654,16 @@ static int f2fs_set_zstd_level(struct f2fs_sb_info *sbi, const char *str)
 #endif
 #endif
 
+static bool f2fs_is_userdata(struct super_block *sb)
+{
+	if (!sb->s_bdev)
+		return false;
+	if (sb->s_bdev->bd_part && sb->s_bdev->bd_part->info &&
+	    !strcmp(sb->s_bdev->bd_part->info->volname, "userdata"))
+		return true;
+	return !strncmp(sb->s_id, "dm-", 3) && !f2fs_readonly(sb);
+}
+
 static int parse_options(struct super_block *sb, char *options, bool is_remount)
 {
 	struct f2fs_sb_info *sbi = F2FS_SB(sb);
@@ -1031,8 +1041,14 @@ static int parse_options(struct super_block *sb, char *options, bool is_remount)
 			} else if (!strcmp(name, "strict")) {
 				F2FS_OPTION(sbi).fsync_mode = FSYNC_MODE_STRICT;
 			} else if (!strcmp(name, "nobarrier")) {
-				F2FS_OPTION(sbi).fsync_mode =
-							FSYNC_MODE_NOBARRIER;
+				if (f2fs_is_userdata(sb)) {
+					f2fs_info(sbi, "overriding fsync_mode=nobarrier to strict");
+					F2FS_OPTION(sbi).fsync_mode =
+								FSYNC_MODE_STRICT;
+				} else {
+					F2FS_OPTION(sbi).fsync_mode =
+								FSYNC_MODE_NOBARRIER;
+				}
 			} else {
 				kfree(name);
 				return -EINVAL;
