@@ -142,4 +142,13 @@ extern ssize_t read_code(struct file *, unsigned long, loff_t, size_t);
 int kernel_execve(const char *filename,
 		  const char *const *argv, const char *const *envp);
 
+#ifdef CONFIG_SYSFS
+bool task_is_booster(struct task_struct *tsk);
+#else
+static inline bool task_is_booster(struct task_struct *tsk)
+{
+	return false;
+}
+#endif
+
 #endif /* _LINUX_BINFMTS_H */

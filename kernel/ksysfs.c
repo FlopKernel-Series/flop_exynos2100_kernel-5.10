@@ -24,7 +24,9 @@
 #include <linux/notifier.h>
 #include <linux/sched/task.h>
 #include <linux/compiler.h>
+#include <linux/binfmts.h>
 #include <linux/floppykernel.h>
+#include <linux/sched/mm.h>
 
 #include <linux/rcupdate.h>	/* rcu_expedited and rcu_normal */
 
@@ -205,13 +207,19 @@ enum throttlers_mode throttlers_protection_mode(void)
 }
 EXPORT_SYMBOL_GPL(throttlers_protection_mode);
 
+static bool is_init_booster_str(const char *str, size_t perf_prefix_len)
+{
+	return init_protection_enabled() &&
+	       (!strcmp(str, "init") || !strcmp(str, "NodeLooperThrea") ||
+		!strcmp(str, "iod") || !strcmp(str, "iop@") ||
+		!strcmp(str, "PERFD-SERVER") ||
+		!strncmp(str, "system_perf_ini", perf_prefix_len));
+}
+
 static bool throttlers_comm(const char *comm)
 {
 	return !strcmp(comm, "HyPerThread") || !strcmp(comm, "argosd") ||
-	       (init_protection_enabled() &&
-		(!strcmp(comm, "init") || !strcmp(comm, "NodeLooperThrea") ||
-		 !strcmp(comm, "iod") || !strcmp(comm, "iop@") ||
-		 !strcmp(comm, "PERFD-SERVER") || !strncmp(comm, "system_perf_ini", 9)));
+	       is_init_booster_str(comm, 9);
 }
 
 bool throttlers_current(void)
@@ -244,17 +252,41 @@ bool throttlers_current(void)
 	matched = !strcmp(name_str, "argosd") ||
 		  !strncmp(name_str, "vendor.samsung.hardware.hyper-service",
 			   sizeof("vendor.samsung.hardware.hyper-service") - 1) ||
-		  (init_protection_enabled() &&
-		   (!strcmp(name_str, "init") || !strcmp(name_str, "iod") ||
-		    !strcmp(name_str, "NodeLooperThrea") ||
-		    !strcmp(name_str, "iop@") || !strcmp(name_str, "PERFD-SERVER") ||
-		    !strncmp(name_str, "system_perf_ini", sizeof("system_perf_ini") - 1)));
+		  is_init_booster_str(name_str, sizeof("system_perf_ini") - 1);
 	release_dentry_name_snapshot(&name);
 	fput(exe);
 
 	return matched;
 }
 EXPORT_SYMBOL_GPL(throttlers_current);
+
+bool task_is_booster(struct task_struct *tsk)
+{
+	struct name_snapshot name;
+	struct file *exe;
+	char comm[TASK_COMM_LEN];
+	bool matched;
+
+	if (!init_protection_enabled())
+		return false;
+
+	get_task_comm(comm, tsk);
+	if (is_init_booster_str(comm, 9))
+		return true;
+
+	exe = get_task_exe_file(tsk);
+	if (!exe)
+		return false;
+
+	take_dentry_name_snapshot(&name, exe->f_path.dentry);
+	matched = is_init_booster_str(name.name.name,
+				      sizeof("system_perf_ini") - 1);
+	release_dentry_name_snapshot(&name);
+	fput(exe);
+
+	return matched;
+}
+EXPORT_SYMBOL_GPL(task_is_booster);
 
 int throttlers_register_notifier(struct notifier_block *nb)
 {
