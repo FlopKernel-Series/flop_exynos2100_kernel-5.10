@@ -454,6 +454,8 @@ struct sched_statistics {
 	u64				nr_wakeups_affine_attempts;
 	u64				nr_wakeups_passive;
 	u64				nr_wakeups_idle;
+#elif defined(CONFIG_CFI_STUBS)
+	u8				__gki_schedstats_pad[0xc8];
 #endif
 };
 
@@ -852,10 +854,6 @@ struct task_struct {
 #ifdef CONFIG_PSI
 	/* Stalled due to lack of memory */
 	unsigned			in_memstall:1;
-#endif
-
-#ifdef CONFIG_CFI_STUBS
-	u8				__gki_task_pad[0xc8];
 #endif
 
 	unsigned long			atomic_flags; /* Flags requiring atomic access. */
