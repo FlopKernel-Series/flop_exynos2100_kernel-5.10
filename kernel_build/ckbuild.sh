@@ -88,6 +88,7 @@ if [ ! -d drivers ]; then
 fi
 
 export KBUILD_BUILD_TIMESTAMP="$(LC_ALL=C date)"
+export PATH="$(pwd)/kernel_build/bin:$PATH"
 
 # Directories
 KDIR="$(readlink -f .)"
@@ -104,7 +105,8 @@ PREBUILT_RAMDISK="$KDIR/kernel_build/boot/ramdisk"
 MODULES_DIR="$RAMDISK_DIR/lib/modules"
 OUT_KERNEL="$OUTDIR/arch/arm64/boot/Image"
 IMAGES_DIR="$KDIR/kernel_build/images"
-OUT_BOOTIMG="$IMAGES_DIR/boot.img"
+OUT_BOOTIMG_ONEUI="$IMAGES_DIR/boot_oneui.img"
+OUT_BOOTIMG_AOSP="$IMAGES_DIR/boot_aosp.img"
 OUT_VENDORBOOTIMG="$IMAGES_DIR/vendor_boot.img"
 OUT_DTBIMAGE="$TMPDIR/dtb.img"
 
@@ -229,7 +231,8 @@ else
     FK_TYPE_SHORT="V"
 fi
 
-TAR_PATH="$KDIR/kernel_build/Floppy_${FK_VER}-${FK_TYPE}-${CODENAME}-${DATE}.tar"
+TAR_PATH_ONEUI="$KDIR/kernel_build/FloppyOneUI_${FK_VER}-${FK_TYPE}-${CODENAME}-${DATE}.tar"
+TAR_PATH_AOSP="$KDIR/kernel_build/FloppyAOSP_${FK_VER}-${FK_TYPE}-${CODENAME}-${DATE}.tar"
 ZIP_PATH="$KDIR/kernel_build/Floppy_${FK_VER}-${FK_TYPE}-${CODENAME}-${DATE}.zip"
 
 echo -e "\n$(log_info "Build info:")
@@ -241,6 +244,7 @@ echo -e "\n$(log_info "Build info:")
 - Build date: $DATE
 - Build type: $BUILD_TYPE
 - Package ZIP: $([ "$DO_ZIP" -eq 1 ] && echo "Yes" || echo "No")
+- Package TAR: $([ "$DO_TAR" -eq 1 ] && echo "Yes" || echo "No")
 - Clean build: $([ "$DO_CLEAN" -eq 1 ] && echo "Yes" || echo "No")
 "
 

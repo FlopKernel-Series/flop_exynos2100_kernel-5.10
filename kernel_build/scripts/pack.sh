@@ -79,12 +79,21 @@ packing() {
         echo -e "\n$(log_info "Building TAR packages...")"
         cd "$TMPDIR"
 
-        rm -f "$TAR_PATH"
-        lz4 -c -12 -B6 --content-size "$OUT_BOOTIMG" > boot.img.lz4 2>/dev/null
+        echo -e "\n$(log_info "Creating OneUI TAR...")"
+        rm -f "$TAR_PATH_ONEUI"
+        lz4 -c -12 -B6 --content-size "$OUT_BOOTIMG_ONEUI" > boot.img.lz4 2>/dev/null
         lz4 -c -12 -B6 --content-size "$OUT_VENDORBOOTIMG" > vendor_boot.img.lz4 2>/dev/null
-        tar -cf "$TAR_PATH" boot.img.lz4 vendor_boot.img.lz4
+        tar -cf "$TAR_PATH_ONEUI" boot.img.lz4 vendor_boot.img.lz4
         rm -f boot.img.lz4 vendor_boot.img.lz4
-        echo -e "$(log_info "Output: $TAR_PATH")"
+        echo -e "$(log_info "Output: $TAR_PATH_ONEUI")"
+
+        echo -e "\n$(log_info "Creating AOSP TAR...")"
+        rm -f "$TAR_PATH_AOSP"
+        lz4 -c -12 -B6 --content-size "$OUT_BOOTIMG_AOSP" > boot.img.lz4 2>/dev/null
+        lz4 -c -12 -B6 --content-size "$OUT_VENDORBOOTIMG" > vendor_boot.img.lz4 2>/dev/null
+        tar -cf "$TAR_PATH_AOSP" boot.img.lz4 vendor_boot.img.lz4
+        rm -f boot.img.lz4 vendor_boot.img.lz4
+        echo -e "$(log_info "Output: $TAR_PATH_AOSP")"
 
         local c
         for c in "${DTBO_CODENAMES[@]}"; do
