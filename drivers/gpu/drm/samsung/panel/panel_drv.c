@@ -2697,9 +2697,11 @@ __visible_for_testing int panel_power_on(struct panel_device *panel)
 		panel_dbg("conn-det unsupported\n");
 	} else if (panel->state.connected == PANEL_STATE_NOK) {
 		panel_warn("panel disconnected\n");
+#if defined(CONFIG_SUPPORT_PANEL_SWAP)
 		panel_dsi_set_bypass(panel, true);
 		if (!panel_bypass_is_on(panel))
 			panel_set_bypass(panel, PANEL_BYPASS_ON);
+#endif
 	} else {
 		panel_dbg("panel connected\n");
 		panel_dsi_set_bypass(panel, false);
@@ -2852,9 +2854,9 @@ __visible_for_testing int panel_sleep_out(struct panel_device *panel)
 		panel_dbg("conn-det unsupported\n");
 	} else if (panel->state.connected == PANEL_STATE_NOK) {
 		panel_warn("panel disconnected\n");
+#if defined(CONFIG_SUPPORT_PANEL_SWAP)
 		panel_set_bypass(panel, PANEL_BYPASS_ON);
 		panel_print_bypass_reason(panel);
-#if defined(CONFIG_SUPPORT_PANEL_SWAP)
 		return -ENODEV;
 #endif
 	} else {
