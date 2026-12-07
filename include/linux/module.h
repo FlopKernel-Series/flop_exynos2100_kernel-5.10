@@ -388,6 +388,8 @@ struct module {
 
 #ifdef CONFIG_CFI_CLANG
 	cfi_check_fn cfi_check;
+#elif defined(CONFIG_CFI_STUBS)
+	void *__gki_cfi_check_pad;
 #endif
 
 	/* Kernel parameters. */
