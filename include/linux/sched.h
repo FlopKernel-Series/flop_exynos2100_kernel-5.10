@@ -498,6 +498,9 @@ struct sched_entity {
 	ANDROID_KABI_RESERVE(2);
 	ANDROID_KABI_RESERVE(3);
 	ANDROID_KABI_RESERVE(4);
+#if defined(CONFIG_CFI_STUBS) && !defined(CONFIG_FAIR_GROUP_SCHED)
+	u64				__gki_se_pad[8];
+#endif
 };
 
 struct sched_rt_entity {
@@ -982,6 +985,8 @@ struct task_struct {
 #ifdef CONFIG_DETECT_HUNG_TASK
 	unsigned long			last_switch_count;
 	unsigned long			last_switch_time;
+#elif defined(CONFIG_CFI_STUBS)
+	u8				__gki_hung_pad[0x10];
 #endif
 	/* Filesystem information: */
 	struct fs_struct		*fs;
