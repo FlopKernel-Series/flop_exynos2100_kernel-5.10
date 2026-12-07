@@ -59,7 +59,7 @@ static int panel_gpio_set_value(struct panel_gpio *gpio, int value)
 	if (!panel_gpio_helper_is_valid(gpio))
 		return -EINVAL;
 
-	gpio_set_value(gpio->num, value);
+	gpio_direction_output(gpio->num, value);
 
 	return 0;
 }
