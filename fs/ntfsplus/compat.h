@@ -315,7 +315,7 @@ static inline struct folio *filemap_lock_folio(struct address_space *mapping, pg
 #define IOMAP_F_STALE 0
 #endif
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0)
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 5, 0)
 static inline void *iomap_inline_data(const struct iomap *iomap, loff_t pos)
 {
 	return (void *)((char *)iomap->inline_data + pos - iomap->offset);
