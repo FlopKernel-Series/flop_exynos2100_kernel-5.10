@@ -1044,7 +1044,7 @@ static int mcd_drm_panel_enable(struct drm_panel *panel)
 	struct exynos_panel *ctx;
 	const struct exynos_panel_mode *pmode;
 	const struct exynos_panel_funcs *funcs;
-	int ret;
+	int ret, retry = 3;
 
 	if (!panel) {
 		pr_err("%s: invalid drm_panel\n", __func__);
@@ -1072,7 +1072,9 @@ static int mcd_drm_panel_enable(struct drm_panel *panel)
 					pmode->mode.name);
 	}
 
-	ret = call_mcd_panel_func(ctx->mcd_panel_dev, sleep_out);
+	do {
+		ret = call_mcd_panel_func(ctx->mcd_panel_dev, sleep_out);
+	} while (ret == -EAGAIN && retry-- > 0);
 	if (ret < 0) {
 		panel_err(ctx, "failed to sleep out(ret:%d)\n", ret);
 		return ret;
