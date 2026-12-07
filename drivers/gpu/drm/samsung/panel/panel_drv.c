@@ -2913,7 +2913,8 @@ __visible_for_testing int panel_sleep_out(struct panel_device *panel)
 				panel_enable_pcd_irq(panel);
 			} else {
 				panel_err("failed to panel init seq\n");
-				BUG();
+				retry = 3;
+				goto do_exit;
 			}
 		}
 		retry = 3;
