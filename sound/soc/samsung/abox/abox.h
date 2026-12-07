@@ -396,7 +396,6 @@ struct abox_extra_firmware {
 	unsigned int iova;
 	bool kcontrol;
 	bool changeable;
-	bool controls_added;
 };
 
 struct abox_event_notifier {
