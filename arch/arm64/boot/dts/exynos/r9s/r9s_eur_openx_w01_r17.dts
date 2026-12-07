@@ -4916,17 +4916,17 @@
 							type = <0x04>;
 							reg = <&ddi_vdd3>;
 						};
-						delay_1ms: delay-1ms {
-							type = <0x01>;
-							value = <1>;
-						};
-						delay_5ms: delay-5ms {
-							type = <0x01>;
-							value = <5>;
-						};
 						delay_10ms: delay-10ms {
 							type = <0x01>;
 							value = <10>;
+						};
+						delay_11ms: delay-11ms {
+							type = <0x01>;
+							value = <11>;
+						};
+						delay_15ms: delay-15ms {
+							type = <0x01>;
+							value = <15>;
 						};
 						reset_high: reset-high {
 							type = <0x07>;
@@ -4939,8 +4939,11 @@
 					};
 					sequences {
 						panel_boot_on = <&vci_set &vdd3_set &vci_on &vdd3_on &vddr_on>;
-						panel_power_on = <&vci_on &vdd3_on &vddr_on &delay_10ms &reset_high &delay_5ms>;
-						panel_power_off = <&reset_low &delay_1ms &vddr_off &delay_1ms &vdd3_off &vci_off>;
+						panel_power_on = <&vci_on &vdd3_on &vddr_on &delay_15ms &reset_high &delay_10ms>;
+						panel_power_off = <&reset_low &delay_11ms &vddr_off &vdd3_off &vci_off>;
+						panel_power_init = <&vci_set &vdd3_set>;
+						panel_power_enter_alpm = <&vci_set &vdd3_set>;
+						panel_power_exit_alpm = <&vci_set &vdd3_set>;
 					};
 				};
 

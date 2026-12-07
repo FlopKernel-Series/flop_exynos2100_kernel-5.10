@@ -5069,8 +5069,9 @@
 						lpm-voltage = <1600000>;
 					};
 
-					short-detect {
+					short_detect: short-detect {
 						regulator = <&s2dos05_elvss>;
+						type = <2>;
 						from-off = <4000>;
 						from-lpm = <0>;
 					};
@@ -5087,6 +5088,21 @@
 							type = <0x05>;
 							reg = <&ddi_vdd3>;
 							value = <1800000>;
+						};
+						vddr_set: vddr-set {
+							type = <0x05>;
+							reg = <&ddr_vddr>;
+							value = <1600000>;
+						};
+						ssd_from_off: ssd-from-off {
+							type = <0x06>;
+							reg = <&short_detect>;
+							value = <4000>;
+						};
+						ssd_from_lpm: ssd-from-lpm {
+							type = <0x06>;
+							reg = <&short_detect>;
+							value = <0>;
 						};
 						vci_on: vci-on {
 							type = <0x03>;
@@ -5112,17 +5128,17 @@
 							type = <0x04>;
 							reg = <&ddi_vdd3>;
 						};
-						delay_1ms: delay-1ms {
-							type = <0x01>;
-							value = <1>;
-						};
-						delay_5ms: delay-5ms {
-							type = <0x01>;
-							value = <5>;
-						};
 						delay_10ms: delay-10ms {
 							type = <0x01>;
 							value = <10>;
+						};
+						delay_11ms: delay-11ms {
+							type = <0x01>;
+							value = <11>;
+						};
+						delay_15ms: delay-15ms {
+							type = <0x01>;
+							value = <15>;
 						};
 						reset_high: reset-high {
 							type = <0x07>;
@@ -5134,9 +5150,13 @@
 						};
 					};
 					sequences {
-						panel_boot_on = <&vci_set &vdd3_set &vci_on &vdd3_on &vddr_on>;
-						panel_power_on = <&vci_on &vdd3_on &vddr_on &delay_10ms &reset_high &delay_5ms>;
-						panel_power_off = <&reset_low &delay_1ms &vddr_off &delay_1ms &vdd3_off &vci_off>;
+						panel_boot_on = <&ssd_from_off &vci_set &vdd3_set &vddr_set &vci_on &vdd3_on &vddr_on>;
+						panel_power_on = <&ssd_from_off &vci_on &vdd3_on &vddr_on &delay_15ms &reset_high &delay_10ms>;
+						panel_power_off = <&reset_low &delay_11ms &vddr_off &vdd3_off &vci_off>;
+						panel_power_init = <&vci_set &vdd3_set &vddr_set>;
+						panel_power_enter_alpm = <&vci_set &vdd3_set &vddr_set>;
+						panel_power_exit_alpm_pre = <&ssd_from_lpm>;
+						panel_power_exit_alpm = <&vci_set &vdd3_set &vddr_set>;
 					};
 				};
 
