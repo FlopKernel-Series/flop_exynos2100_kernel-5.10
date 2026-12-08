@@ -3587,6 +3587,7 @@ int __weak module_frob_arch_sections(Elf_Ehdr *hdr,
 static char *module_blacklist;
 static char *custom_module_blacklist[] = {
 	"sec_debug_sched_info",
+	"exynos_msn",
 };
 
 static bool blacklisted(const char *module_name)
