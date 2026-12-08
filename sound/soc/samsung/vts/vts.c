@@ -547,7 +547,7 @@ int vts_imgloader_mem_setup(
 		return -EINVAL;
 	}
 
-	if (!data->firmware) {
+	if (!data->firmware || !data->firmware->size) {
 		vts_dev_err(desc->dev, "firmware is not loaded\n");
 		return -EINVAL;
 	}
@@ -889,7 +889,8 @@ static void vts_complete_firmware_request(
 	}
 
 	if (data->firmware) {
-		release_firmware(fw);
+		if (data->firmware != fw)
+			release_firmware(fw);
 		return;
 	}
 
@@ -3456,13 +3457,13 @@ static int vts_component_probe(struct snd_soc_component *component)
 
 #if (IS_ENABLED(CONFIG_SOC_EXYNOS9830) || IS_ENABLED(CONFIG_SOC_EXYNOS2100))
 	if (!data->firmware) {
+		const struct firmware *fw = NULL;
+
 		vts_dev_info(dev, "%s : request_firmware_direct\n", __func__);
-		result = request_firmware_direct(
-			(const struct firmware **)&data->firmware,
-			"vts.bin", dev);
-		if (result >= 0 && data->firmware && data->firmware->size < SZ_1K) {
-			release_firmware(data->firmware);
-			data->firmware = NULL;
+		result = request_firmware_direct(&fw, "vts.bin", dev);
+		if (result >= 0 && fw && fw->size < SZ_1K) {
+			release_firmware(fw);
+			fw = NULL;
 			result = -ENOENT;
 		}
 
@@ -3477,8 +3478,8 @@ static int vts_component_probe(struct snd_soc_component *component)
 						result);
 		} else {
 			vts_dev_info(dev, "%s: complete_firmware_request : OK - Size: %zu\n",
-					__func__, data->firmware->size);
-			vts_complete_firmware_request(data->firmware, pdev);
+					__func__, fw->size);
+			vts_complete_firmware_request(fw, pdev);
 		}
 	}
 #endif
