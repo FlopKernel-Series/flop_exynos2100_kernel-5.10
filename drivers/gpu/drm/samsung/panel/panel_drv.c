@@ -3829,7 +3829,6 @@ static int panel_powerdown_cb(struct panel_device *panel)
 #ifdef CONFIG_SUPPORT_MASK_LAYER
 static int panel_set_mask_layer(struct panel_device *panel, void *arg)
 {
-	int ret = 0;
 	struct panel_bl_device *panel_bl = &panel->panel_bl;
 	struct mask_layer_data *req_data = (struct mask_layer_data *)arg;
 
@@ -3840,9 +3839,6 @@ static int panel_set_mask_layer(struct panel_device *panel, void *arg)
 
 	if (req_data->req_mask_layer == MASK_LAYER_ON) {
 		if (req_data->trigger_time  == MASK_LAYER_TRIGGER_BEFORE) {
-			ret = panel_wake_lock(panel, WAKE_TIMEOUT_MSEC);
-			if (ret < 0)
-				panel_warn("failed to wake lock for mask layer (%d)\n", ret);
 			/*
 			 * W/A - During smooth dimming transition,
 			 * Smooth dimming transition should stop here.
@@ -3915,12 +3911,9 @@ static int panel_set_mask_layer(struct panel_device *panel, void *arg)
 			panel_bl->props.smooth_transition = SMOOTH_TRANS_ON;
 			panel_bl->props.mask_layer_br_actual = 0;
 			sysfs_notify(&panel->lcd_dev->kobj, NULL, "actual_mask_brightness");
-			ret = panel_wake_unlock(panel);
-			if (ret < 0)
-				panel_warn("failed to wake unlock for mask layer (%d)\n", ret);
 		}
 	}
-	return ret;
+	return 0;
 }
 #endif
 
