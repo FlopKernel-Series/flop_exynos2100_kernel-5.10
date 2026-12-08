@@ -2306,14 +2306,12 @@ static int hwc_submit_prepared_commit(struct exynos_fb_hwc_dev *hdev,
 	struct drm_atomic_state *state;
 	struct drm_crtc_state *crtc_state;
 	struct exynos_drm_crtc_state *exynos_crtc_state;
-	struct drm_pending_vblank_event *vbl_ev;
 	struct dma_fence *wb_fence = NULL;
 	int busy_retries = 0;
 	int i, ret;
 
 	drm_modeset_acquire_init(&ctx, 0);
 retry:
-	vbl_ev = NULL;
 	if (wb_fence) {
 		dma_fence_put(wb_fence);
 		wb_fence = NULL;
@@ -2440,27 +2438,13 @@ retry:
 		}
 	}
 
-	vbl_ev = kzalloc(sizeof(*vbl_ev), GFP_KERNEL);
-	if (!vbl_ev) {
-		ret = -ENOMEM;
-		goto out_put_state;
-	}
-	vbl_ev->event.base.type = DRM_EVENT_FLIP_COMPLETE;
-	vbl_ev->event.base.length = sizeof(vbl_ev->event);
-	vbl_ev->event.vbl.crtc_id = crtc->base.id;
-	vbl_ev->base.event = &vbl_ev->event.base;
-	vbl_ev->base.fence = out_fence;
-	dma_fence_get(out_fence);
-	crtc_state->event = vbl_ev;
+	exynos_crtc_state->hwc_retire_fence = dma_fence_get(out_fence);
 
 	ret = drm_atomic_nonblocking_commit(state);
 	if (ret) {
 		if (ret != -EBUSY || (allow_busy_wait && busy_retries >= 15))
 			pr_err_ratelimited("exynos-fb-hwc: atomic commit failed (%d) modeset=%d\n",
 					   ret, drm_atomic_crtc_needs_modeset(crtc_state));
-		crtc_state->event = NULL;
-		dma_fence_put(out_fence);
-		kfree(vbl_ev);
 		goto out_put_state;
 	}
 

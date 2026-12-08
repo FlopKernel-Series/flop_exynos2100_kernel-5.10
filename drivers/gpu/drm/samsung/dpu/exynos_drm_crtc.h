@@ -200,6 +200,7 @@ struct exynos_drm_crtc_state {
 	bool skip_frameupdate : 1;
 	struct drm_rect partial_region;
 	struct drm_property_blob *partial;
+	struct dma_fence *hwc_retire_fence;
 	bool needs_reconfigure;
 	enum exynos_drm_writeback_type wb_type;
 	unsigned int seamless_modeset;

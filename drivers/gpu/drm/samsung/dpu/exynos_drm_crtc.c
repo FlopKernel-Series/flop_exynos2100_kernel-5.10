@@ -312,6 +312,7 @@ static void exynos_drm_crtc_destroy_state(struct drm_crtc *crtc,
 	struct exynos_drm_crtc_state *exynos_crtc_state;
 
 	exynos_crtc_state = to_exynos_crtc_state(state);
+	dma_fence_put(exynos_crtc_state->hwc_retire_fence);
 	drm_property_blob_put(exynos_crtc_state->partial);
 	__drm_atomic_helper_crtc_destroy_state(state);
 	kfree(exynos_crtc_state);
@@ -347,6 +348,7 @@ exynos_drm_crtc_duplicate_state(struct drm_crtc *crtc)
 		return NULL;
 
 	memcpy(copy, exynos_crtc_state, sizeof(*copy));
+	copy->hwc_retire_fence = NULL;
 	copy->wb_type = EXYNOS_WB_NONE;
 	copy->seamless_modeset = 0;
 	copy->freed_win_mask = 0;

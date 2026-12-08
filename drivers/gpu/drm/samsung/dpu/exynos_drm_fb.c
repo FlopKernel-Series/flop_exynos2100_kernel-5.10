@@ -24,6 +24,7 @@
 #include <drm/drm_bridge.h>
 #include <drm/drm_mipi_dsi.h>
 #include <linux/dma-buf.h>
+#include <linux/dma-fence.h>
 #include <linux/pm_runtime.h>
 #include <linux/sec_detect.h>
 
@@ -682,6 +683,7 @@ void exynos_atomic_commit_tail(struct drm_atomic_state *old_state)
 {
 	int i;
 	struct drm_device *dev = old_state->dev;
+	struct dma_fence *hwc_retire_fence = NULL;
 	struct exynos_drm_crtc *exynos_crtc;
 	struct drm_crtc *crtc;
 	struct drm_crtc_state *old_crtc_state, *new_crtc_state;
@@ -858,6 +860,13 @@ void exynos_atomic_commit_tail(struct drm_atomic_state *old_state)
 	}
 
 	for_each_new_crtc_in_state(old_state, crtc, new_crtc_state, i) {
+		struct exynos_drm_crtc_state *exynos_state =
+			to_exynos_crtc_state(new_crtc_state);
+
+		/* An fbdev update supplies a retire fence for one CRTC. */
+		if (exynos_state->hwc_retire_fence)
+			hwc_retire_fence = dma_fence_get(exynos_state->hwc_retire_fence);
+
 		exynos_crtc = to_exynos_crtc(crtc);
 		if (hibernation_crtc_mask & drm_crtc_mask(crtc))
 			hibernation_unblock(exynos_crtc->hibernation);
@@ -868,6 +877,11 @@ void exynos_atomic_commit_tail(struct drm_atomic_state *old_state)
 	drm_atomic_helper_commit_hw_done(old_state);
 
 	drm_atomic_helper_cleanup_planes(dev, old_state);
+
+	if (hwc_retire_fence) {
+		dma_fence_signal(hwc_retire_fence);
+		dma_fence_put(hwc_retire_fence);
+	}
 
 #if IS_ENABLED(CONFIG_EXYNOS_DRM_BUFFER_SANITY_CHECK)
 	exynos_atomic_commit_check_buf_sanity(old_state);
