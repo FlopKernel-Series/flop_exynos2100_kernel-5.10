@@ -109,10 +109,10 @@
 		battery,chg_high_temp_recovery = <490>;
 		battery,chg_input_limit_current = <1000>;
 		battery,chg_charging_limit_current = <1900>;
-		battery,dchg_high_temp = <650>;
-		battery,dchg_high_temp_recovery = <610>;
-		battery,dchg_high_batt_temp = <415>;
-		battery,dchg_high_batt_temp_recovery = <395>;
+		battery,dchg_high_temp = <650 650 650 650>;
+		battery,dchg_high_temp_recovery = <610 610 610 610>;
+		battery,dchg_high_batt_temp = <415 415 415 415>;
+		battery,dchg_high_batt_temp_recovery = <395 395 395 395>;
 		battery,dchg_input_limit_current = <1000>;
 		battery,dchg_charging_limit_current = <2000>;
 		battery,wpc_temp_control_source = <1>;
