@@ -113,22 +113,22 @@ static const uint32_t dpp_vg_formats[] = {
 
 const struct dpp_restriction dpp_drv_data = {
 	/* min, max, align */
-	.src_f_w = {16, 65534, 1},
+	.src_f_w = {32, 65534, 1},
 	.src_f_h = {16, 8190, 1},
-	.src_w = {16, 4096, 1},
+	.src_w = {32, 4096, 1},
 	.src_h = {16, 4320, 1},
 	.src_x_align = 1,
 	.src_y_align = 1,
 
-	.dst_f_w = {16, 8190, 1},
+	.dst_f_w = {32, 8190, 1},
 	.dst_f_h = {16, 8190, 1},
-	.dst_w = {16, 8190, 1},
+	.dst_w = {32, 4096, 1},
 	.dst_h = {16, 4320, 1},
 	.dst_x_align = 1,
 	.dst_y_align = 1,
 
 	.blk_w = {4, 4096, 1},
-	.blk_h = {4, 4320, 1},
+	.blk_h = {1, 4320, 1},
 	.blk_x_align = 1,
 	.blk_y_align = 1,
 
