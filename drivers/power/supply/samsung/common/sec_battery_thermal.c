@@ -786,7 +786,8 @@ void sec_bat_check_pdic_temp(struct sec_battery_info *battery, int siop_level)
 	if (battery->pdata->chg_thm_info.check_type == SEC_BATTERY_TEMP_CHECK_NONE)
 		return;
 
-	if (battery->pdic_ps_rdy && siop_level >= 100) {
+	if (battery->pdic_ps_rdy && siop_level >= 100 && !battery->lcd_status &&
+	    (!IS_ENABLED(CONFIG_DIRECT_CHARGING) || is_pd_fpdo_wire_type(battery->cable_type))) {
 		if ((!battery->chg_limit && (battery->chg_temp >= battery->pdata->chg_high_temp)) ||
 			(battery->chg_limit && (battery->chg_temp >= battery->pdata->chg_high_temp_recovery))) {
 			input_current =
