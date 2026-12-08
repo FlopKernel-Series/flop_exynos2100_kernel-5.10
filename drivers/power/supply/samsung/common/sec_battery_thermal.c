@@ -448,14 +448,16 @@ void sec_bat_check_tx_temperature(struct sec_battery_info *battery)
 int sec_bat_check_power_type(
 	int max_chg_pwr, int pd_max_chg_pwr, int ct, int ws, int is_apdo)
 {
-	if (is_pd_wire_type(ct) && is_apdo) {
-		if (get_chg_power_type(ct, ws, pd_max_chg_pwr, max_chg_pwr) == SFC_45W)
-			return SFC_45W;
-		else
-			return SFC_25W;
-	} else {
+	int power_type;
+
+	if (!is_pd_wire_type(ct) || !is_apdo)
 		return NORMAL_TA;
-	}
+
+	power_type = get_chg_power_type(ct, ws, pd_max_chg_pwr, max_chg_pwr);
+	if (power_type == SFC_25W || power_type == SFC_45W)
+		return power_type;
+
+	return NORMAL_TA;
 }
 EXPORT_SYMBOL_KUNIT(sec_bat_check_power_type);
 
@@ -682,6 +684,9 @@ static int sec_bat_check_lpm_power(int lpm, int pt)
 int sec_bat_set_dchg_current(struct sec_battery_info *battery, int power_type, int pt)
 {
 	int input_current = 0, charging_current = 0;
+
+	if (battery->pdata->lrp_temp_check_type == SEC_BATTERY_TEMP_CHECK_NONE)
+		power_type = NORMAL_TA;
 
 	if (power_type == SFC_45W) {
 		if (pt & 0x01) {
