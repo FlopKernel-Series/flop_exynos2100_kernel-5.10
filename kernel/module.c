@@ -3616,6 +3616,32 @@ custom_blacklist:
 }
 core_param(module_blacklist, module_blacklist, charp, 0400);
 
+static bool vermagic_kernel_mismatch(const struct load_info *info,
+				     const char **modmagic_out)
+{
+	const char *modmagic;
+	const char *p, *q;
+
+	if (!info->index.info)
+		return false;
+
+	modmagic = get_modinfo(info, "vermagic");
+	if (!modmagic)
+		return false;
+
+	p = strchr(vermagic, '.');
+	q = p ? strchr(p + 1, '.') : NULL;
+	if (!q)
+		return false;
+
+	if (strncmp(modmagic, vermagic, q - vermagic + 1) != 0) {
+		*modmagic_out = modmagic;
+		return true;
+	}
+
+	return false;
+}
+
 static struct module *layout_and_allocate(struct load_info *info, int flags)
 {
 	struct module *mod;
@@ -4049,6 +4075,16 @@ static int load_module(struct load_info *info, const char __user *uargs,
 		// err = -EPERM;
 		pr_err("Module %s is blacklisted\n", info->name);
 		goto free_copy;
+	}
+
+	if (!(flags & MODULE_INIT_IGNORE_VERMAGIC)) {
+		const char *modmagic;
+
+		if (vermagic_kernel_mismatch(info, &modmagic)) {
+			pr_warn("Module %s has mismatched kernel version (%s), ignoring\n",
+				info->name, modmagic);
+			goto free_copy;
+		}
 	}
 
 	err = rewrite_section_headers(info, flags);
