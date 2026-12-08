@@ -10,6 +10,7 @@
 #include <linux/kthread.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
+#include <linux/sec_detect.h>
 #include <linux/slab.h>
 #include <linux/sync_file.h>
 #include <linux/uaccess.h>
@@ -58,6 +59,7 @@
 
 #define HWC_FENCE_WAIT_TIMEOUT_MS	3000
 #define HWC_MAX_PENDING_COMMITS		4
+#define HWC_MASK_WAIT_TIMEOUT_MS		100
 
 struct exynos_fb_hwc_dev;
 
@@ -72,6 +74,7 @@ struct exynos_fb_hwc_dev {
 	struct fb_info *fbi;
 	bool own_fbi;
 	struct mutex lock;
+	struct mutex submit_lock;
 
 	wait_queue_head_t vsync_wait;
 	struct task_struct *vsync_thread;
@@ -89,6 +92,7 @@ struct exynos_fb_hwc_dev {
 	u32 cursor_y;
 	bool cursor_pos_set;
 	bool presented_once;
+	bool fp_mask;
 	bool has_pending_mode;
 	bool pending_prefer_phs;
 	u32 pending_req_w;
@@ -1703,6 +1707,7 @@ static int hwc_set_power_mode_val(struct exynos_fb_hwc_dev *hdev, u32 pwr_mode)
 	if (pwr_mode >= DPU30_PWR_MAX)
 		return -EINVAL;
 
+	mutex_lock(&hdev->submit_lock);
 	if (hdev->commit_worker && atomic_read(&hdev->pending_commits))
 		kthread_flush_worker(hdev->commit_worker);
 
@@ -1716,17 +1721,20 @@ static int hwc_set_power_mode_val(struct exynos_fb_hwc_dev *hdev, u32 pwr_mode)
 		    cur_pwr != DPU30_PWR_DOZE_SUSPEND) {
 			ret = hwc_commit_power_mode(hdev, DPU30_PWR_DOZE);
 			if (ret)
-				return ret;
+				goto out_unlock;
 		} else if (cur_pwr == DPU30_PWR_DOZE_SUSPEND &&
 			   (pwr_mode == DPU30_PWR_NORMAL ||
 			    pwr_mode == DPU30_PWR_OFF)) {
 			ret = hwc_commit_power_mode(hdev, DPU30_PWR_DOZE);
 			if (ret)
-				return ret;
+				goto out_unlock;
 		}
 	}
 
-	return hwc_commit_power_mode(hdev, pwr_mode);
+	ret = hwc_commit_power_mode(hdev, pwr_mode);
+out_unlock:
+	mutex_unlock(&hdev->submit_lock);
+	return ret;
 }
 
 static int hwc_set_power_mode(struct exynos_fb_hwc_dev *hdev, unsigned long arg)
@@ -2563,6 +2571,7 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 	struct hwc_prepared_win wins[DPU30_MAX_DECON_WIN] = { };
 	struct drm_clip_rect partial_clip = { };
 	struct dma_fence *out_fence = NULL, *wb_fence = NULL;
+	struct dma_fence *mask_fence = NULL;
 	unsigned long used_dpp_mask = 0;
 	u32 req_w = 0, req_h = 0, req_fps = data->fps;
 	u32 cur_fps;
@@ -2575,6 +2584,7 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 	bool has_partial = false;
 	bool has_wb = false;
 	bool has_hdr_fd = false;
+	bool mask_changed;
 	bool can_defer;
 	int i, ret;
 
@@ -2730,6 +2740,13 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 
 	cur_fps = crtc->state ? drm_mode_vrefresh(&crtc->state->mode) : 0;
 	fps_changed = req_fps && req_fps != cur_fps;
+	mask_changed = (IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) ||
+			IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)) &&
+		       sec_get_feat_support_mask_layer_fast() && decon->id == 0 &&
+		       (decon->config.out_type & DECON_OUT_DSI) &&
+		       hdev->fp_mask != fp_mask;
+	if (mask_changed)
+		mask_fence = dma_fence_get(out_fence);
 
 	modeset_only = !has_active_win && (need_modeset || fps_changed);
 
@@ -2749,7 +2766,7 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 					   &partial_clip, has_partial,
 					   fp_mask, modeset_only,
 					   has_active_win, out_fence, data))
-			return 0;
+			goto queued;
 		kthread_flush_worker(hdev->commit_worker);
 	}
 
@@ -2770,7 +2787,7 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 					   &partial_clip, has_partial,
 					   fp_mask, modeset_only,
 					   has_active_win, out_fence, data))
-			return 0;
+			goto queued;
 
 		ret = hwc_submit_prepared_commit(hdev, wins, used_dpp_mask,
 						 &partial_clip, has_partial,
@@ -2804,8 +2821,20 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 
 	data->extra.remained_frames = atomic_read(&hdev->pending_commits);
 	hdev->vsync_applied_time = ktime_get();
+	goto wait_mask;
 
+queued:
+	out_fence = NULL;
+	ret = 0;
+wait_mask:
+	if (mask_fence) {
+		hdev->fp_mask = fp_mask;
+		if (!dma_fence_wait_timeout(mask_fence, true,
+					    msecs_to_jiffies(HWC_MASK_WAIT_TIMEOUT_MS)))
+			pr_warn_ratelimited("exynos-fb-hwc: fingerprint mask update timed out\n");
+	}
 out_put_fence:
+	dma_fence_put(mask_fence);
 	if (out_fence)
 		dma_fence_put(out_fence);
 	if (wb_fence)
@@ -2836,7 +2865,9 @@ static int hwc_handle_win_config(struct exynos_fb_hwc_dev *hdev, unsigned long a
 	for (i = 0; i < DPU30_MAX_DECON_WIN + 2; i++)
 		data->config[i].rel_fence = -1;
 
+	mutex_lock(&hdev->submit_lock);
 	ret = hwc_commit_win_config(hdev, data);
+	mutex_unlock(&hdev->submit_lock);
 	if (!ret && copy_to_user((void __user *)arg, data, user_sz))
 		ret = -EFAULT;
 
@@ -3167,6 +3198,7 @@ int exynos_drm_fb_hwc_init(struct drm_device *drm_dev, struct fb_info *fb0)
 		hdev->decon = decon;
 		hdev->pwr_mode = DPU30_PWR_OFF;
 		mutex_init(&hdev->lock);
+		mutex_init(&hdev->submit_lock);
 		init_waitqueue_head(&hdev->vsync_wait);
 		atomic_set(&hdev->pending_commits, 0);
 		hdev->commit_worker = kthread_create_worker(0, "decon%d-hwc", i);
