@@ -41,7 +41,7 @@
 #include "../display_profiler/display_profiler.h"
 #endif
 
-#ifdef CONFIG_DYNAMIC_MIPI
+#ifdef CONFIG_PANEL_FREQ_HOP
 #include "unbound_dm_band.h"
 #endif
 
@@ -642,9 +642,11 @@ static struct maptbl unbound1_a3_s0_maptbl[MAX_MAPTBL] = {
 #ifdef CONFIG_SUPPORT_XTALK_MODE
 	[VGH_MAPTBL] = DEFINE_2D_MAPTBL(unbound1_a3_s0_vgh_table, init_common_table, getidx_vgh_table, copy_common_maptbl),
 #endif
-#ifdef CONFIG_DYNAMIC_MIPI
-	[DM_SET_FFC_MAPTBL] = DEFINE_1D_MAPTBL(UNBOUND1_A3_S0_FFC_DEFAULT, ARRAY_SIZE(UNBOUND1_A3_S0_FFC_DEFAULT), init_common_table, NULL, dynamic_mipi_set_ffc),
-	[DM_DDI_OSC_MAPTBL] = DEFINE_0D_MAPTBL(unbound1_a3_s0_ddi_osc, init_common_table, NULL, dynamic_mipi_set_ddi_osc),
+	[DSI_FFC_MAPTBL] = DEFINE_1D_MAPTBL(UNBOUND1_A3_S0_FFC_DEFAULT,
+		init_common_table, NULL, copy_panel_ffc_maptbl),
+#ifdef CONFIG_PANEL_FREQ_HOP
+	[DM_DDI_OSC_MAPTBL] = DEFINE_0D_MAPTBL(unbound1_a3_s0_ddi_osc,
+		init_common_table, NULL, copy_ddi_osc_maptbl),
 #endif
 	[GAMMA_MTP_0_MAPTBL] = DEFINE_3D_MAPTBL(unbound1_a3_s0_gamma_mtp_0_table, init_gamma_mtp_all_table, getidx_gamma_brt_index_table, copy_common_maptbl),
 	[GAMMA_MTP_1_MAPTBL] = DEFINE_3D_MAPTBL(unbound1_a3_s0_gamma_mtp_1_table, init_common_table, getidx_gamma_brt_index_table, copy_common_maptbl),
@@ -1167,11 +1169,10 @@ static DEFINE_PANEL_KEY(unbound1_a3_s0_level2_key_disable, CMD_LEVEL_2, KEY_DISA
 static DEFINE_PANEL_KEY(unbound1_a3_s0_level3_key_disable, CMD_LEVEL_3, KEY_DISABLE, &PKTINFO(unbound1_a3_s0_level3_key_disable));
 
 
-#ifdef CONFIG_DYNAMIC_MIPI
-static DEFINE_PKTUI(unbound1_a3_s0_set_ffc, &unbound1_a3_s0_maptbl[DM_SET_FFC_MAPTBL], 0);
+static DEFINE_PKTUI(unbound1_a3_s0_set_ffc, &unbound1_a3_s0_maptbl[DSI_FFC_MAPTBL], 0);
 static DEFINE_VARIABLE_PACKET(unbound1_a3_s0_set_ffc, DSI_PKT_TYPE_WR, UNBOUND1_A3_S0_FFC_DEFAULT, 0);
 
-
+#ifdef CONFIG_PANEL_FREQ_HOP
 static char UNBOUND1_A3_S0_DDI_OSC[] = {
 	0xF2, 0x00
 };
@@ -1189,10 +1190,6 @@ static char UNBOUND1_A3_S0_FOSC_UPDATE2[] = {
 	0xF2, 0xB0
 };
 static DEFINE_STATIC_PACKET(unbound1_a3_s0_fosc_update2, DSI_PKT_TYPE_WR, UNBOUND1_A3_S0_FOSC_UPDATE2, 0);
-
-
-#else
-static DEFINE_STATIC_PACKET(unbound1_a3_s0_set_ffc, DSI_PKT_TYPE_WR, UNBOUND1_A3_S0_FFC_DEFAULT, 0);
 #endif
 
 static char UNBOUND1_A3_S0_OFF_FFC[] = {
@@ -1567,7 +1564,7 @@ static void *unbound1_a3_s0_init_cmdtbl[] = {
 	&PKTINFO(unbound1_a3_s0_caset),
 	&PKTINFO(unbound1_a3_s0_paset),
 
-#ifdef CONFIG_DYNAMIC_MIPI
+#ifdef CONFIG_PANEL_FREQ_HOP
 	&PKTINFO(unbound1_a3_s0_ddi_osc),
 	&PKTINFO(unbound1_a3_s0_fosc_update1),
 	&PKTINFO(unbound1_a3_s0_fosc_update2),
@@ -2137,9 +2134,9 @@ static struct seqinfo unbound1_a3_s0_seqtbl[MAX_PANEL_SEQ] = {
 #ifdef CONFIG_SUPPORT_DDI_CMDLOG
 	[PANEL_CMDLOG_DUMP_SEQ] = SEQINFO_INIT("cmdlog-dump-seq", unbound1_a3_s0_cmdlog_dump_cmdtbl),
 #endif
-#ifdef CONFIG_DYNAMIC_MIPI
-	[PANEL_DM_SET_FFC_SEQ] = SEQINFO_INIT("dm-set_ffc-seq", unbound1_a3_s0_dm_set_ffc_cmdtbl),
-	[PANEL_DM_OFF_FFC_SEQ] = SEQINFO_INIT("dm-off_ffc-seq", unbound1_a3_s0_dm_off_ffc_cmdtbl),
+#ifdef CONFIG_PANEL_FREQ_HOP
+	[PANEL_FFC_SEQ] = SEQINFO_INIT("dm-set_ffc-seq", unbound1_a3_s0_dm_set_ffc_cmdtbl),
+	[PANEL_FFC_OFF_SEQ] = SEQINFO_INIT("dm-off_ffc-seq", unbound1_a3_s0_dm_off_ffc_cmdtbl),
 #endif
 #if defined(CONFIG_SUPPORT_FAST_DISCHARGE)
 	[PANEL_FD_SEQ] = SEQINFO_INIT("fast-discharge-seq", unbound1_a3_s0_fast_discharge_cmdtbl),
@@ -2218,8 +2215,9 @@ struct common_panel_info s6e3fab_unbound1_a3_s0_panel_info = {
 #ifdef CONFIG_SUPPORT_DISPLAY_PROFILER
 	.profile_tune = &fab_profiler_tune,
 #endif
-#ifdef CONFIG_DYNAMIC_MIPI
-	.dm_total_band = unbound_dynamic_freq_set,
+#ifdef CONFIG_PANEL_FREQ_HOP
+	.freq_hop_elems = unbound_dynamic_freq_set,
+	.nr_freq_hop_elems = ARRAY_SIZE(unbound_dynamic_freq_set),
 #endif
 #ifdef CONFIG_SUPPORT_MAFPC
 	.mafpc_info = &s6e3fab_unbound_mafpc,

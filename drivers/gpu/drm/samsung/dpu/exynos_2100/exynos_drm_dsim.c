@@ -448,6 +448,10 @@ static int dsim_set_clock_mode(struct dsim_device *dsim,
 	const struct dsim_pll_param *p;
 	struct stdphy_pms *dphy_pms;
 	struct dsim_clks *clk_param;
+#if IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+	struct stdphy_pms old_pms = dsim->config.dphy_pms;
+	struct dsim_freq_hop *hop = dsim->freq_hop;
+#endif
 
 	pll_params->curr_idx = dsim_get_clock_mode(dsim, mode);
 
@@ -477,6 +481,17 @@ static int dsim_set_clock_mode(struct dsim_device *dsim,
 	clk_param = &dsim->clk_param;
 	clk_param->hs_clk = p->pll_freq;
 	clk_param->esc_clk = p->esc_freq;
+#if IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+	if (hop && hop->applied_hs_clk) {
+		if (p->p == old_pms.p && p->s == old_pms.s) {
+			clk_param->hs_clk = hop->applied_hs_clk;
+			dphy_pms->m = old_pms.m;
+			dphy_pms->k = old_pms.k;
+		} else {
+			hop->applied_hs_clk = 0;
+		}
+	}
+#endif
 
 	dsim_debug(dsim, "found proper pll parameter\n");
 	dsim_debug(dsim, "\t%s(p:0x%x,m:0x%x,s:0x%x,k:0x%x)\n", p->name,

@@ -166,6 +166,7 @@ struct panel_adapter_funcs {
 	int (*write_table)(void *ctx, const struct cmd_set *cmd, int size, u32 option);
 	int (*sr_write)(void *ctx, u8 cmd_id, const u8 *cmd, u32 ofs, int size, u32 option);
 	int (*get_state)(void *ctx);
+	int (*get_dsi_hs_clock)(void *ctx);
 	int (*parse_dt)(void *ctx, struct device_node *node);
 	int (*wait_for_vsync)(void *ctx, u32 timeout);
 	int (*wait_for_fsync)(void *ctx, u32 timeout);

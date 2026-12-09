@@ -2586,6 +2586,16 @@ void dsim_reg_set_dphy_freq_hopping(u32 id, u32 p, u32 m, u32 k, u32 en)
 	}
 }
 
+#if IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+bool dsim_reg_freq_hop_applied(u32 id, u32 m, u32 k)
+{
+	u32 live_m = DSIM_PHY_PMS_M_GET(dsim_phy_read(id, DSIM_PHY_PLL_CON2));
+	u32 live_k = DSIM_PHY_PMS_K_GET(dsim_phy_read(id, DSIM_PHY_PLL_CON1));
+
+	return live_m == m && live_k == k;
+}
+#endif
+
 #define PREFIX_LEN	40
 #define ROW_LEN		32
 static void dsim_print_hex_dump(void __iomem *regs, const void *buf, size_t len)

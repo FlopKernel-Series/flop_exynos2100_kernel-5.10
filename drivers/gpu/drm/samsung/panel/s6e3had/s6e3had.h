@@ -431,9 +431,7 @@ enum {
 	GRAM_IMG_MAPTBL,
 	GRAM_INV_IMG_MAPTBL,
 #endif
-#ifdef CONFIG_DYNAMIC_MIPI
-	DM_SET_FFC_MAPTBL,
-#endif
+	DSI_FFC_MAPTBL,
 	POC_ONOFF_MAPTBL,
 #ifdef CONFIG_SUPPORT_TDMB_TUNE
 	TDMB_TUNE_MAPTBL,
@@ -1235,9 +1233,6 @@ static u32 S6E3HAD_VRR_MODE[] = {
 #endif
 
 
-#ifdef CONFIG_DYNAMIC_MIPI
-static void dynamic_mipi_set_ffc(struct maptbl *tbl, u8 *dst);
-#endif
 static int init_common_table(struct maptbl *);
 #ifdef CONFIG_EXYNOS_DECON_MDNIE_LITE
 static int getidx_common_maptbl(struct maptbl *);

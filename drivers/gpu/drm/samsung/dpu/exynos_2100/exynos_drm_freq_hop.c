@@ -29,6 +29,10 @@
 #include <exynos_drm_freq_hop.h>
 #include <exynos_drm_dsim.h>
 
+#if IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+#include "../panel/panel-samsung-drv.h"
+#endif
+
 static inline bool is_freq_hop_enabled(const struct dsim_device *dsim)
 {
 	if (!dsim)
@@ -57,6 +61,138 @@ static int dsim_set_freq_hop(struct dsim_device *dsim,
 	return 0;
 }
 
+#if IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+int dpu_request_freq_hop(struct dsim_device *dsim, struct device_node *ddi,
+		       u32 freq_khz)
+{
+	struct dsim_freq_hop *hop = dsim->freq_hop;
+	struct device_node *entry;
+	u32 hs_clk = freq_khz / 1000;
+	u32 rate, pmsk[4], skip_frames = 0;
+	int i, ret;
+
+	if (!hop || !ddi || !freq_khz || freq_khz % 1000)
+		return -EINVAL;
+
+	for (i = 0; (entry = of_parse_phandle(ddi, "dynamic_mipi_tbl", i)); i++) {
+		ret = of_property_read_u32(entry, "hs-clk", &rate);
+		if (!ret && rate == hs_clk) {
+			ret = of_property_read_u32_array(entry, "pmsk", pmsk,
+							  ARRAY_SIZE(pmsk));
+			of_node_put(entry);
+			if (ret)
+				return ret;
+			break;
+		}
+		of_node_put(entry);
+	}
+	if (!entry)
+		return -ENOENT;
+
+	of_property_read_u32(ddi, "dynamic_mipi_skip_frame", &skip_frames);
+	mutex_lock(&hop->lock);
+	hop->request_hs_clk = hs_clk;
+	hop->request_p = pmsk[0];
+	hop->request_m = pmsk[1];
+	hop->request_s = pmsk[2];
+	hop->request_k = pmsk[3];
+	hop->skip_frames = skip_frames;
+	mutex_unlock(&hop->lock);
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(dpu_request_freq_hop);
+
+static int dpu_set_panel_ffc(struct dsim_device *dsim, bool enable)
+{
+	const struct exynos_panel_funcs *funcs;
+	struct exynos_panel *ctx;
+
+	if (!dsim->panel_bridge || !dsim->dsi_device ||
+	    !of_device_is_compatible(dsim->dsi_device->dev.of_node,
+				     "samsung,mcd-panel-samsung-drv"))
+		return -ENODEV;
+
+	ctx = bridge_to_exynos_panel(dsim->panel_bridge);
+	funcs = ctx->desc->exynos_panel_func;
+	if (!funcs || !funcs->set_ffc)
+		return -EOPNOTSUPP;
+
+	return funcs->set_ffc(ctx, enable);
+}
+
+static void dpu_restore_panel_ffc(struct dsim_device *dsim)
+{
+	int ret = dpu_set_panel_ffc(dsim, true);
+
+	dsim->freq_hop->ffc_pending = ret != 0;
+	if (ret && ret != -EAGAIN)
+		dev_warn_ratelimited(dsim->dev, "Dynamic MIPI: FFC restore failed: %d\n", ret);
+}
+
+static void dpu_set_panel_freq_hop(struct decon_device *decon,
+				  struct dsim_device *dsim, bool enable)
+{
+	struct dsim_freq_hop *hop = dsim->freq_hop;
+	struct stdphy_pms *pms = &dsim->config.dphy_pms;
+	int ret;
+
+	if (enable) {
+		if (dsim->state != DSIM_STATE_HSCLKEN)
+			return;
+
+		if (hop->ffc_pending) {
+			dpu_restore_panel_ffc(dsim);
+			return;
+		}
+
+		if (dsim->clk_param.hs_clk == hop->target_hs_clk)
+			return;
+
+		ret = dpu_set_panel_ffc(dsim, false);
+		if (ret) {
+			if (ret != -EAGAIN && ret != -ENODEV && ret != -EOPNOTSUPP)
+				dpu_restore_panel_ffc(dsim);
+			return;
+		}
+
+#if defined(CONFIG_EXYNOS_PLL_SLEEP)
+		decon_reg_set_pll_wakeup(decon->id, true);
+		decon_reg_set_pll_sleep(decon->id, false);
+#endif
+		hop->ffc_pending = true;
+		hop->in_progress = !dsim_set_freq_hop(dsim, hop, true);
+		if (!hop->in_progress) {
+#if defined(CONFIG_EXYNOS_PLL_SLEEP)
+			decon_reg_set_pll_sleep(decon->id, true);
+#endif
+			dpu_restore_panel_ffc(dsim);
+		}
+		return;
+	}
+
+	if (!hop->in_progress)
+		return;
+
+	hop->in_progress = false;
+	if (!dsim_set_freq_hop(dsim, hop, false) &&
+	    dsim_reg_freq_hop_applied(dsim->id, hop->target_m, hop->target_k)) {
+		pms->m = hop->target_m;
+		pms->k = hop->target_k;
+		hop->applied_hs_clk = hop->target_hs_clk;
+		WRITE_ONCE(dsim->clk_param.hs_clk, hop->applied_hs_clk);
+	} else {
+		dev_warn_ratelimited(dsim->dev, "Dynamic MIPI: PLL missed %u MHz request\n",
+				     hop->target_hs_clk);
+	}
+
+	dpu_restore_panel_ffc(dsim);
+#if defined(CONFIG_EXYNOS_PLL_SLEEP)
+	decon_reg_set_pll_sleep(decon->id, true);
+#endif
+}
+#endif
+
 void dpu_update_freq_hop(struct exynos_drm_crtc *exynos_crtc)
 {
 	struct decon_device *decon = exynos_crtc->ctx;
@@ -68,8 +204,30 @@ void dpu_update_freq_hop(struct exynos_drm_crtc *exynos_crtc)
 
 	freq_hop = dsim->freq_hop;
 	mutex_lock(&freq_hop->lock);
+#if IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+	freq_hop->target_hs_clk = 0;
+	freq_hop->target_is_rf = freq_hop->request_hs_clk != 0;
+	if (freq_hop->target_is_rf) {
+		const struct drm_crtc_state *state = exynos_crtc->base.state;
+		const struct exynos_drm_crtc_state *exynos_state = to_exynos_crtc_state(state);
+		const struct stdphy_pms *pms = &dsim->config.dphy_pms;
+
+		if (state->no_vblank || !state->plane_mask || exynos_state->modeset_only ||
+		    exynos_state->skip_frameupdate ||
+		    READ_ONCE(decon->frame_done_count) - freq_hop->start_frame <
+			freq_hop->skip_frames ||
+		    pms->p != freq_hop->request_p || pms->s != freq_hop->request_s)
+			goto unlock;
+
+		freq_hop->target_hs_clk = freq_hop->request_hs_clk;
+	}
+#endif
 	freq_hop->target_m = freq_hop->request_m;
 	freq_hop->target_k = freq_hop->request_k;
+
+#if IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+unlock:
+#endif
 	mutex_unlock(&freq_hop->lock);
 }
 
@@ -85,6 +243,13 @@ void dpu_set_freq_hop(struct exynos_drm_crtc *exynos_crtc, bool en)
 		return;
 
 	freq_hop = dsim->freq_hop;
+#if IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+	if (freq_hop->target_is_rf) {
+		if (freq_hop->target_hs_clk)
+			dpu_set_panel_freq_hop(decon, dsim, en);
+		return;
+	}
+#endif
 	target_m = freq_hop->target_m;
 	target_k = freq_hop->target_k;
 
@@ -115,6 +280,7 @@ struct dpu_freq_hop_ops dpu_freq_hop_control = {
 	.update_freq_hop = dpu_update_freq_hop,
 };
 
+#if defined(CONFIG_DEBUG_FS)
 static int dpu_debug_freq_hop_show(struct seq_file *s, void *unused)
 {
 	struct decon_device *decon = s->private;
@@ -164,6 +330,13 @@ static ssize_t dpu_debug_freq_hop_write(struct file *file,
 
 	freq_hop = dsim->freq_hop;
 	mutex_lock(&freq_hop->lock);
+#if IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+	if (freq_hop->request_hs_clk) {
+		mutex_unlock(&freq_hop->lock);
+		kfree(buf_data);
+		return -EBUSY;
+	}
+#endif
 	ret = sscanf(buf_data, "%u %u", &freq_hop->request_m, &freq_hop->request_k);
 	mutex_unlock(&freq_hop->lock);
 	if (ret < 0)
@@ -181,6 +354,7 @@ static const struct file_operations dpu_freq_hop_fops = {
 	.llseek = seq_lseek,
 	.release = seq_release,
 };
+#endif
 
 void dpu_freq_hop_debugfs(struct exynos_drm_crtc *exynos_crtc)
 {
@@ -189,13 +363,15 @@ void dpu_freq_hop_debugfs(struct exynos_drm_crtc *exynos_crtc)
 	struct decon_device *decon = exynos_crtc->ctx;
 	struct drm_crtc *crtc = &exynos_crtc->base;
 
-	decon->crtc->freq_hop = &dpu_freq_hop_control;
 	debug_request_mk = debugfs_create_file("request_mk", 0444,
 			crtc->debugfs_entry, decon, &dpu_freq_hop_fops);
 
 	if (!debug_request_mk) {
 		pr_err("failed to create debugfs debugfs request_mk directory\n");
 	}
+#endif
+#if IS_ENABLED(CONFIG_DEBUG_FS) || IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+	exynos_crtc->freq_hop = &dpu_freq_hop_control;
 #endif
 }
 
@@ -205,6 +381,9 @@ void dpu_init_freq_hop(struct dsim_device *dsim)
 	struct dsim_freq_hop *freq_hop = dsim->freq_hop;
 	const struct dsim_pll_params *pll_params = dsim->pll_params;
 	const struct dsim_pll_param *p;
+#if IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+	const struct decon_device *decon = dsim_get_decon(dsim);
+#endif
 
 	if (!freq_hop)
 		return;
@@ -218,19 +397,29 @@ void dpu_init_freq_hop(struct dsim_device *dsim)
 		return;
 
 	p = pll_params->params[pll_params->curr_idx];
-	freq_hop->target_m = p->m;
-	freq_hop->target_k = p->k;
-
 	pms = &dsim->config.dphy_pms;
-	if ((pms->m != freq_hop->target_m) || (pms->k != freq_hop->target_k)) {
-		pms->m = freq_hop->target_m;
-		pms->k = freq_hop->target_k;
+#if IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+	if (decon && dsim->state != DSIM_STATE_ULPS)
+		freq_hop->start_frame = READ_ONCE(decon->frame_done_count);
+
+	if (!freq_hop->applied_hs_clk)
+#endif
+	{
+		pms->m = p->m;
+		pms->k = p->k;
 	}
 
-	if (freq_hop->enabled == false) {
+	freq_hop->target_m = pms->m;
+	freq_hop->target_k = pms->k;
+	if (!freq_hop->enabled) {
 		mutex_lock(&freq_hop->lock);
-		freq_hop->request_m = p->m;
-		freq_hop->request_k = p->k;
+#if IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+		if (!freq_hop->request_hs_clk)
+#endif
+		{
+			freq_hop->request_m = pms->m;
+			freq_hop->request_k = pms->k;
+		}
 		mutex_unlock(&freq_hop->lock);
 		freq_hop->enabled = true;
 	}

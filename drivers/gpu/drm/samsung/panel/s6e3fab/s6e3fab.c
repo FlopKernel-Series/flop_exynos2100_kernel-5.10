@@ -22,10 +22,6 @@
 #include "../panel_drv.h"
 #include "../panel_debug.h"
 
-#ifdef CONFIG_DYNAMIC_MIPI
-#include "../dynamic_mipi/band_info.h"
-#endif
-
 #if IS_ENABLED(CONFIG_SEC_ABC)
 #include <linux/sti/abc_common.h>
 #endif
@@ -35,115 +31,21 @@
 #define PANEL_PR_TAG	"ddi"
 #endif
 
-#ifdef CONFIG_DYNAMIC_MIPI
-static void dynamic_mipi_set_ffc(struct maptbl *tbl, u8 *dst)
+#ifdef CONFIG_PANEL_FREQ_HOP
+static void copy_ddi_osc_maptbl(struct maptbl *tbl, u8 *dst)
 {
-	int i;
-	struct panel_device *panel;
-	struct dm_status_info *dm_status;
-	struct dm_hs_info *hs_info;
+	struct panel_device *panel = tbl->pdata;
+	u32 rate = READ_ONCE(panel->freq_hop.requested_osc);
 
-	if (unlikely(tbl == NULL || dst == NULL)) {
-		panel_err("maptbl is null\n");
-		return;
-	}
-
-	if (unlikely(tbl->pdata == NULL)) {
-		panel_err("pdata is null\n");
-		return;
-	}
-	panel = tbl->pdata;
-
-	dm_status = &panel->dynamic_mipi.dm_status;
-	hs_info = &panel->dynamic_mipi.dm_dt.dm_hs_list[dm_status->request_df];
-
-	panel_info("MCD:DM: ffc-> cur: %d, req: %d, osc -> cur: %d, req: %d\n",
-		dm_status->ffc_df, dm_status->request_df, dm_status->current_ddi_osc, dm_status->request_ddi_osc);
-
-	if (hs_info->ffc_cmd_sz != tbl->sz_copy) {
-		panel_err("MCD:DM:Wrong ffc command size, dt: %d, header: %d\n",
-			hs_info->ffc_cmd_sz, tbl->sz_copy);
-		goto exit_copy;
-	}
-
-	if (dst[0] != hs_info->ffc_cmd[dm_status->current_ddi_osc][0]) {
-		panel_err("MCD:DM:Wrong ffc command:dt:%x, header:%x\n",
-			hs_info->ffc_cmd[dm_status->current_ddi_osc][0], dst[0]);
-		goto exit_copy;
-	}
-
-	for (i = 0; i < hs_info->ffc_cmd_sz; i++)
-		dst[i] = hs_info->ffc_cmd[dm_status->current_ddi_osc][i];
-
-	dm_status->ffc_df = dm_status->request_df;
-
-exit_copy:
-	for (i = 0; i < hs_info->ffc_cmd_sz; i++)
-		panel_info("FFC[%d]: %x\n", i, dst[i]);
-}
-
-
-void dynamic_mipi_set_ddi_osc(struct maptbl *tbl, u8 *dst)
-{
-	struct panel_device *panel;
-	struct dm_status_info *dm_status;
-
-	if (unlikely(tbl == NULL || dst == NULL)) {
-		panel_err("maptbl is null\n");
-		return;
-	}
-
-	if (unlikely(tbl->pdata == NULL)) {
-		panel_err("pdata is null\n");
-		return;
-	}
-	panel = tbl->pdata;
-
-	dm_status = &panel->dynamic_mipi.dm_status;
-
-	if (dm_status->current_ddi_osc != dm_status->request_ddi_osc) {
-		panel_info("MCD:DM:%s: osc was changed %d -> %d\n", __func__,
-			dm_status->current_ddi_osc, dm_status->request_ddi_osc);
-
-		switch (dm_status->request_ddi_osc) {
-		case 0: /* default */
-			dst[1] = MCD_DM_DDI_OSC_96_5;
-			break;
-		case 1:
-			dst[1] = MCD_DM_DDI_OSC_94_5;
-			break;
-		default:
-			panel_err("MCD:DM: invalid request ddi osc: %d, set default\n",
-				dm_status->request_ddi_osc);
-			goto exit_copy;
-		}
-		dm_status->current_ddi_osc = dm_status->request_ddi_osc;
-	}
-
-	if (dm_status->current_ddi_osc == 1)
-		dst[1] = MCD_DM_DDI_OSC_94_5;
-	else
-		dst[1] = MCD_DM_DDI_OSC_96_5;
-
-	panel_info("MCD:DM:%s: dst[0]: %x, dst[1]:%x\n", __func__, dst[0], dst[1]);
-
-exit_copy:
-
-	return;
-}
-
-static int get_current_ddi_osc_index(struct panel_device *panel)
-{
-	struct dm_status_info *dm_status = &panel->dynamic_mipi.dm_status;
-
-	return dm_status->current_ddi_osc;
-}
-#else
-static int get_current_ddi_osc_index(struct panel_device *panel)
-{
-	return 0;
+	panel->panel_data.props.osc_freq = rate == 94500 ? 94500 : 96500;
+	dst[1] = rate == 94500 ? MCD_DM_DDI_OSC_94_5 : MCD_DM_DDI_OSC_96_5;
 }
 #endif
+
+static int get_current_ddi_osc_index(struct panel_device *panel)
+{
+	return panel->panel_data.props.osc_freq == 94500;
+}
 
 #ifdef CONFIG_PANEL_AID_DIMMING
 

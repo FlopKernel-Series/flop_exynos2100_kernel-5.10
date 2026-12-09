@@ -55,7 +55,7 @@
 #include "../spi/mx25r4035_panel_spi.h"
 #endif
 
-#ifdef CONFIG_DYNAMIC_MIPI
+#ifdef CONFIG_PANEL_FREQ_HOP
 #include "unbound3_dm_band.h"
 #endif
 
@@ -916,7 +916,7 @@ static u8 unbound3_a3_s0_lfd_frame_sel_table[MAX_S6E3HAD_VRR_MODE][5] = {
 
 static u8 UNBOUND3_A3_S0_FFC_DEFAULT[] = {
 	0xC5,
-	0x11, 0x10, 0x50, 0x05, 0x49, 0x23 /* default 1443 */
+	0x11, 0x10, 0x50, 0x05, 0x48, 0x30 /* 1462 MHz */
 };
 
 #ifdef CONFIG_SUPPORT_MAFPC
@@ -987,9 +987,8 @@ static struct maptbl unbound3_a3_s0_maptbl[MAX_MAPTBL] = {
 	[GRAM_IMG_MAPTBL] = DEFINE_2D_MAPTBL(unbound3_a3_s0_gram_img_pattern_table, init_common_table, s6e3had_getidx_gram_img_pattern_table, copy_common_maptbl),
 	[GRAM_INV_IMG_MAPTBL] = DEFINE_2D_MAPTBL(unbound3_a3_s0_gram_inv_img_pattern_table, init_common_table, s6e3had_getidx_gram_img_pattern_table, copy_common_maptbl),
 #endif
-#ifdef CONFIG_DYNAMIC_MIPI
-	[DM_SET_FFC_MAPTBL] = DEFINE_1D_MAPTBL(UNBOUND3_A3_S0_FFC_DEFAULT, ARRAY_SIZE(UNBOUND3_A3_S0_FFC_DEFAULT), init_common_table, NULL, dynamic_mipi_set_ffc),
-#endif
+	[DSI_FFC_MAPTBL] = DEFINE_1D_MAPTBL(UNBOUND3_A3_S0_FFC_DEFAULT,
+		init_common_table, NULL, copy_panel_ffc_maptbl),
 #ifdef CONFIG_SUPPORT_MAFPC
 	[MAFPC_ENA_MAPTBL] = DEFINE_0D_MAPTBL(unbound3_a3_s0_mafpc_enable, init_common_table, NULL, copy_mafpc_enable_maptbl),
 	[MAFPC_CTRL_MAPTBL] = DEFINE_0D_MAPTBL(unbound3_a3_s0_mafpc_ctrl, init_common_table, NULL, copy_mafpc_ctrl_maptbl),
@@ -1894,12 +1893,8 @@ static DEFINE_STATIC_PACKET(unbound3_a3_s0_hmd_off_aid, DSI_PKT_TYPE_WR, UNBOUND
 #endif
 
 
-#ifdef CONFIG_DYNAMIC_MIPI
-static DEFINE_PKTUI(unbound3_a3_s0_set_ffc, &unbound3_a3_s0_maptbl[DM_SET_FFC_MAPTBL], 0);
+static DEFINE_PKTUI(unbound3_a3_s0_set_ffc, &unbound3_a3_s0_maptbl[DSI_FFC_MAPTBL], 0);
 static DEFINE_VARIABLE_PACKET(unbound3_a3_s0_set_ffc, DSI_PKT_TYPE_WR, UNBOUND3_A3_S0_FFC_DEFAULT, 0x12);
-#else
-static DEFINE_STATIC_PACKET(unbound3_a3_s0_set_ffc, DSI_PKT_TYPE_WR, UNBOUND3_A3_S0_FFC_DEFAULT, 0x12);
-#endif
 
 static char UNBOUND3_A3_S0_OFF_FFC[] = {
 	0xC5,
@@ -2875,9 +2870,9 @@ static struct seqinfo unbound3_a3_s0_seqtbl[MAX_PANEL_SEQ] = {
 #if defined(CONFIG_PANEL_DISPLAY_MODE)
 	[PANEL_DISPLAY_MODE_SEQ] = SEQINFO_INIT("display-mode-seq", unbound3_a3_s0_display_mode_cmdtbl),
 #endif
-#ifdef CONFIG_DYNAMIC_MIPI
-	[PANEL_DM_SET_FFC_SEQ] = SEQINFO_INIT("dm-set_ffc-seq", unbound3_a3_s0_dm_set_ffc_cmdtbl),
-	[PANEL_DM_OFF_FFC_SEQ] = SEQINFO_INIT("dm-off_ffc-seq", unbound3_a3_s0_dm_off_ffc_cmdtbl),
+#ifdef CONFIG_PANEL_FREQ_HOP
+	[PANEL_FFC_SEQ] = SEQINFO_INIT("dm-set_ffc-seq", unbound3_a3_s0_dm_set_ffc_cmdtbl),
+	[PANEL_FFC_OFF_SEQ] = SEQINFO_INIT("dm-off_ffc-seq", unbound3_a3_s0_dm_off_ffc_cmdtbl),
 #endif
 #ifdef CONFIG_SUPPORT_MAFPC
 	[PANEL_MAFPC_IMG_SEQ] = SEQINFO_INIT("mafpc-img-seq", unbound3_a3_s0_mafpc_image_cmdtbl),
@@ -2984,8 +2979,9 @@ struct common_panel_info s6e3had_unbound3_a3_s0_panel_info = {
 	.spi_data_tbl = s6e3had_unbound3_a3_s0_spi_data_list,
 	.nr_spi_data_tbl = ARRAY_SIZE(s6e3had_unbound3_a3_s0_spi_data_list),
 #endif
-#ifdef CONFIG_DYNAMIC_MIPI
-	.dm_total_band = u3_dynamic_freq_set,
+#ifdef CONFIG_PANEL_FREQ_HOP
+	.freq_hop_elems = u3_dynamic_freq_set,
+	.nr_freq_hop_elems = ARRAY_SIZE(u3_dynamic_freq_set),
 #endif
 #ifdef CONFIG_SUPPORT_DISPLAY_PROFILER
 	.profile_tune = &s6e3had_profiler_tune,

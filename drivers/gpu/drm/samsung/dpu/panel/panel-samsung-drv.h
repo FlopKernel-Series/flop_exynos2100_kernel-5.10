@@ -149,6 +149,9 @@ struct exynos_panel_funcs {
 	 *
 	 */
 	void (*req_set_clock)(struct exynos_panel *exynos_panel, void *arg);
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100) && IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+	int (*set_ffc)(struct exynos_panel *panel, bool enable);
+#endif
 
 #if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
 	/**

@@ -222,6 +222,9 @@ u32  dsim_reg_get_cmd_access_mode(u32 id);
 
 /* Frequency Hopping feature for EVT1 */
 void dsim_reg_set_dphy_freq_hopping(u32 id, u32 p, u32 m, u32 k, u32 en);
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100) && IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+bool dsim_reg_freq_hop_applied(u32 id, u32 m, u32 k);
+#endif
 
 /* For reading DSIM STATUS */
 u32 dsim_reg_get_link_status2(u32 id);

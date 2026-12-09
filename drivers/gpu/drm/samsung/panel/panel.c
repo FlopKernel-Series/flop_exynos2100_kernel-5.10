@@ -1304,6 +1304,55 @@ static int panel_dsi_get_state(struct panel_device *panel)
 	return call_panel_adapter_func(panel, get_state);
 }
 
+void copy_panel_ffc_maptbl(struct maptbl *tbl, u8 *dst)
+{
+	struct panel_device *panel = tbl->pdata;
+	struct device_node *ddi, *entry;
+	const char *property;
+	int hs_clock, count, i;
+
+	if (!panel || !dst)
+		return;
+
+	ddi = panel->ap_vendor_setting_node;
+	property = panel->panel_data.props.osc_freq == 94500 ?
+		"dynamic_mipi_ffc1" : "dynamic_mipi_ffc0";
+	count = of_count_phandle_with_args(ddi, property, NULL);
+	if (count <= 0)
+		return;
+
+	hs_clock = call_panel_adapter_func(panel, get_dsi_hs_clock);
+	if (hs_clock <= 0)
+		return;
+
+	for (i = 0; i < count; i++) {
+		u32 rate;
+		const u8 *cmd;
+		int len;
+
+		entry = of_parse_phandle(ddi, property, i);
+		if (!entry)
+			continue;
+
+		if (of_property_read_u32(entry, "hs-clk", &rate) || rate != hs_clock) {
+			of_node_put(entry);
+			continue;
+		}
+
+		cmd = of_get_property(entry, "command", &len);
+		if (cmd && len > 0 && len == maptbl_get_sizeof_copy(tbl) && cmd[0] == dst[0])
+			memcpy(dst, cmd, len);
+		else
+			panel_warn("invalid FFC command for %d MHz\n", hs_clock);
+
+		of_node_put(entry);
+		return;
+	}
+
+	panel_warn("no FFC command for %d MHz\n", hs_clock);
+}
+EXPORT_SYMBOL(copy_panel_ffc_maptbl);
+
 int panel_dsi_wait_for_vsync(struct panel_device *panel, u32 timeout)
 {
 	return call_panel_adapter_func(panel, wait_for_vsync, timeout);
@@ -2040,7 +2089,8 @@ int panel_do_seqtbl(struct panel_device *panel, struct seqinfo *seqtbl)
 	return _panel_do_seqtbl(panel, seqtbl, 0);
 }
 
-int excute_seqtbl_nolock(struct panel_device *panel, struct seqinfo *seqtbl, int index)
+static int execute_seqtbl_nolock(struct panel_device *panel, struct seqinfo *seqtbl,
+			       int index, bool strict)
 {
 	int ret;
 	struct seqinfo *tbl;
@@ -2114,8 +2164,30 @@ do_exit:
 	panel_dbg("seq:%s done (elapsed %2lld.%03lld msec)\n",
 			tbl[index].name, elapsed_usec / 1000, elapsed_usec % 1000);
 
-	return 0;
+	return strict ? ret : 0;
 }
+
+int excute_seqtbl_nolock(struct panel_device *panel, struct seqinfo *seqtbl, int index)
+{
+	return execute_seqtbl_nolock(panel, seqtbl, index, false);
+}
+
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100) && IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+int panel_set_legacy_ffc(struct panel_device *panel, bool enable)
+{
+	int index = enable ? PANEL_FFC_SEQ : PANEL_FFC_OFF_SEQ;
+	int ret = -EAGAIN;
+
+	mutex_lock(&panel->op_lock);
+	if (panel->state.cur_state == PANEL_STATE_NORMAL && !panel_bypass_is_on(panel) &&
+	    panel->panel_data.seqtbl && panel->panel_data.seqtbl[index].cmdtbl)
+		ret = execute_seqtbl_nolock(panel, panel->panel_data.seqtbl, index, true);
+	mutex_unlock(&panel->op_lock);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(panel_set_legacy_ffc);
+#endif
 
 int panel_do_seqtbl_by_index_nolock(struct panel_device *panel, int index)
 {

@@ -32,56 +32,6 @@
 #define PANEL_PR_TAG	"ddi"
 #endif
 
-#ifdef CONFIG_DYNAMIC_MIPI
-static void dynamic_mipi_set_ffc(struct maptbl *tbl, u8 *dst)
-{
-	int i;
-	struct panel_device *panel;
-	struct dm_status_info *dm_status;
-	struct dm_hs_info *hs_info;
-
-	if (unlikely(tbl == NULL || dst == NULL)) {
-		panel_err("maptbl is null\n");
-		return;
-	}
-
-	if (unlikely(tbl->pdata == NULL)) {
-		panel_err("pdata is null\n");
-		return;
-	}
-	panel = tbl->pdata;
-
-	dm_status = &panel->dynamic_mipi.dm_status;
-	hs_info = &panel->dynamic_mipi.dm_dt.dm_hs_list[dm_status->request_df];
-
-	panel_info("MCD:DM: ffc-> cur: %d, req: %d, osc -> cur: %d, req: %d\n",
-		dm_status->ffc_df, dm_status->request_df, dm_status->current_ddi_osc, dm_status->request_ddi_osc);
-
-	if (hs_info->ffc_cmd_sz != tbl->sz_copy) {
-		panel_err("MCD:DM:Wrong ffc command size, dt: %d, header: %d\n",
-			hs_info->ffc_cmd_sz, tbl->sz_copy);
-		goto exit_copy;
-	}
-
-	if (dst[0] != hs_info->ffc_cmd[dm_status->current_ddi_osc][0]) {
-		panel_err("MCD:DM:Wrong ffc command:dt:%x, header:%x\n",
-			hs_info->ffc_cmd[dm_status->current_ddi_osc][0], dst[0]);
-		goto exit_copy;
-	}
-
-	for (i = 0; i < hs_info->ffc_cmd_sz; i++)
-		dst[i] = hs_info->ffc_cmd[dm_status->current_ddi_osc][i];
-
-	dm_status->ffc_df = dm_status->request_df;
-
-exit_copy:
-	for (i = 0; i < hs_info->ffc_cmd_sz; i++)
-		panel_dbg("FFC[%d]: %x\n", i, dst[i]);
-
-}
-
-#endif
-
 static int get_s6e3had_unbound3_id(struct panel_device *panel)
 {
 	u8 id;

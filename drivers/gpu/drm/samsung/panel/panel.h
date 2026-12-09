@@ -754,6 +754,7 @@ enum PANEL_SEQ {
 	PANEL_BRIGHTDOT_TEST_SEQ,
 #endif
 	PANEL_FFC_SEQ, //sequence to set ddi's ffc operation
+	PANEL_FFC_OFF_SEQ,
 	PANEL_OSC_SEQ, //sequence to chagne ddi's oscillator clock
 #ifdef CONFIG_SUPPORT_SSR_TEST
 	PANEL_SSR_TEST_SEQ,
@@ -1509,6 +1510,10 @@ int panel_set_key(struct panel_device *panel, int level, bool on);
 struct pktinfo *alloc_static_packet(char *name, u32 type, u8 *data, u32 dlen);
 int check_panel_active(struct panel_device *panel, const char *caller);
 int panel_dsi_wait_for_vsync(struct panel_device *panel, u32 timeout);
+void copy_panel_ffc_maptbl(struct maptbl *tbl, u8 *dst);
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100) && IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+int panel_set_legacy_ffc(struct panel_device *panel, bool enable);
+#endif
 int panel_dsi_set_bypass(struct panel_device *panel, bool on);
 int panel_dsi_get_bypass(struct panel_device *panel);
 int panel_dsi_set_commit_retry(struct panel_device *panel, bool on);

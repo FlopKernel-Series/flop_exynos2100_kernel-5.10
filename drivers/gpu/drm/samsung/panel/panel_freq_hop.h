@@ -34,6 +34,9 @@ struct freq_hop_elem {
 struct panel_freq_hop {
 	struct notifier_block radio_noti;
 	struct list_head head;
+	struct freq_hop_elem *elems;
+	bool registered;
+	u32 requested_osc;
 };
 
 #define DT_NAME_FREQ_TABLE		"freq-hop"
@@ -51,6 +54,7 @@ struct panel_freq_hop {
 
 int panel_freq_hop_probe(struct panel_device *panel,
 		struct freq_hop_elem *elems, unsigned int size);
+void panel_freq_hop_remove(struct panel_device *panel);
 int snprintf_freq_hop_elem(char *buf, size_t size,
 		struct freq_hop_elem *elem);
 int radio_notifier(struct notifier_block *self,

@@ -31,6 +31,7 @@
 #include "../exynos_drm_crtc.h"
 #include <exynos_drm_connector.h>
 #include <exynos_drm_dsim.h>
+#include <exynos_drm_freq_hop.h>
 #include <exynos_drm_tui.h>
 #include <mcd_drm_decon.h>
 #include <mcd_drm_dsim.h>
@@ -1761,6 +1762,19 @@ int mcd_drm_mipi_get_state(void *_ctx)
 		CTRL_INTERFACE_STATE_INACTIVE : CTRL_INTERFACE_STATE_ACTIVE;
 }
 
+static int mcd_drm_mipi_get_hs_clock(void *_ctx)
+{
+	struct exynos_panel *ctx = _ctx;
+	struct mipi_dsi_device *dsi = to_mipi_dsi_device(ctx->dev);
+	struct dsim_device *dsim;
+
+	if (!dsi->host)
+		return -ENODEV;
+
+	dsim = container_of(dsi->host, struct dsim_device, dsi_host);
+	return READ_ONCE(dsim->clk_param.hs_clk);
+}
+
 static int parse_hdr_info(struct device_node *node, struct panel_hdr_info *hdr)
 {
 	int i;
@@ -2085,6 +2099,7 @@ __visible_for_testing inline int mcd_drm_wait_for_fsync(void *ctx, u32 timeout)
 	return mcd_drm_wait_work(ctx, MCD_DRM_DRV_WQ_FSYNC, timeout);
 }
 
+
 __visible_for_testing int mcd_drm_set_bypass(void *ctx, bool on)
 {
 	pr_info("%s %s\n", __func__, on ? "on" : "off");
@@ -2266,6 +2281,17 @@ __visible_for_testing int mcd_drm_emergency_off(void *_ctx)
 }
 
 #if IS_ENABLED(CONFIG_PANEL_FREQ_HOP) || IS_ENABLED(CONFIG_USDM_PANEL_FREQ_HOP)
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100) && IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+static int mcd_drm_panel_switch_ffc(struct exynos_panel *ctx, bool enable)
+{
+	struct panel_device *panel = ctx->mcd_panel_dev;
+
+	if (!panel || !READ_ONCE(ctx->enabled))
+		return -EAGAIN;
+
+	return panel_set_legacy_ffc(panel, enable);
+}
+#else
 static int mcd_drm_panel_set_osc(struct exynos_panel *ctx, u32 frequency)
 {
 	int ret;
@@ -2312,26 +2338,34 @@ static int mcd_drm_panel_set_ffc(struct exynos_panel *ctx, u32 frequency)
 	return 0;
 }
 
+#endif
+
 __visible_for_testing int mcd_drm_set_freq_hop(void *_ctx,
 		struct freq_hop_param *param)
 {
 	struct mipi_dsi_device *dsi;
 	struct dsim_device *dsim;
 	struct exynos_panel *ctx = _ctx;
+#if !IS_ENABLED(CONFIG_SOC_EXYNOS2100) || !IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
 	int ret;
+#endif
 
-	if (!ctx || !ctx->dev) {
+	if (!ctx || !ctx->dev || !ctx->mcd_panel_dev || !param) {
 		pr_err("%s: invalid ctx\n", __func__);
 		return -EINVAL;
 	}
 
 	dsi = to_mipi_dsi_device(ctx->dev);
-	if (!dsi) {
+	if (!dsi->host) {
 		pr_err("%s: invalid dsi\n", __func__);
 		return -EINVAL;
 	}
 
 	dsim = container_of(dsi->host, struct dsim_device, dsi_host);
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100) && IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+	return dpu_request_freq_hop(dsim, ctx->mcd_panel_dev->ap_vendor_setting_node,
+				    param->dsi_freq);
+#else
 	ret = mcd_dsim_update_dsi_freq(dsim, param->dsi_freq);
 	if (ret < 0) {
 		pr_err("%s: failed to update dsi_freq(%d)\n",
@@ -2354,6 +2388,7 @@ __visible_for_testing int mcd_drm_set_freq_hop(void *_ctx,
 	}
 
 	return 0;
+#endif
 }
 #endif
 
@@ -2367,6 +2402,7 @@ struct panel_adapter_funcs mcd_panel_adapter_funcs = {
 #endif
 	.write_table = mipi_write_table,
 	.get_state = mcd_drm_mipi_get_state,
+	.get_dsi_hs_clock = mcd_drm_mipi_get_hs_clock,
 	.parse_dt = mcd_drm_parse_dt,
 	.wait_for_vsync = mcd_drm_wait_for_vsync,
 	.wait_for_fsync = mcd_drm_wait_for_fsync,
@@ -2394,6 +2430,9 @@ static const struct exynos_panel_funcs mcd_exynos_panel_funcs = {
 	.set_lp_mode = exynos_panel_set_lp_mode,
 	.mode_set = mcd_drm_panel_mode_set,
 	.req_set_clock = mcd_drm_request_set_clock,
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100) && IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+	.set_ffc = mcd_drm_panel_switch_ffc,
+#endif
 #if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
 	.set_fingermask_layer = mcd_drm_panel_set_fingermask_layer,
 #endif

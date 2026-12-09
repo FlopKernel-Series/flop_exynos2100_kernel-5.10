@@ -2572,7 +2572,7 @@ int panel_remove(struct panel_device *panel)
 #endif
 
 #if defined(CONFIG_PANEL_FREQ_HOP)
-	/* TODO: remove dynamic_freq */
+	panel_freq_hop_remove(panel);
 #endif
 
 #ifdef CONFIG_EXTEND_LIVE_CLOCK
@@ -4626,7 +4626,7 @@ static int panel_parse_panel_lookup(struct panel_device *panel)
 
 #if defined(CONFIG_PANEL_FREQ_HOP)
 		node = of_parse_phandle(panel_np, DT_NAME_FREQ_TABLE, 0);
-		if (!node) {
+		if (!node && !IS_ENABLED(CONFIG_SOC_EXYNOS2100)) {
 			panel_err("failed to get phandle of %s\n", DT_NAME_FREQ_TABLE);
 			return -EINVAL;
 		}
@@ -5281,9 +5281,14 @@ EXPORT_SYMBOL(panel_device_create);
 
 void panel_device_destroy(struct panel_device *panel)
 {
+	if (!panel)
+		return;
+
+#ifdef CONFIG_PANEL_FREQ_HOP
+	panel_freq_hop_remove(panel);
+#endif
 #ifdef CONFIG_SUPPORT_POC_SPI
-	if (panel)
-		panel_spi_drv_remove(panel);
+	panel_spi_drv_remove(panel);
 #endif
 	kfree(panel);
 }

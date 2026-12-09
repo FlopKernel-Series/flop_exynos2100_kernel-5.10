@@ -24,11 +24,30 @@ struct dsim_freq_hop {
 	u32 request_m;		/* user requested m value */
 	u32 request_k;		/* user requested m value */
 
-	struct mutex lock;	/* mutex lock to protect request_m,k */
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100) && IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+	u32 request_hs_clk;
+	u32 request_p;
+	u32 request_s;
+	u32 skip_frames;
+	u32 start_frame;
+	u32 target_hs_clk;
+	u32 applied_hs_clk;
+	bool target_is_rf;
+	bool in_progress;
+	bool ffc_pending;
+#endif
+
+	struct mutex lock;	/* protects requested clock parameters */
 };
 
 struct dsim_device;
 struct exynos_drm_crtc;
+struct device_node;
+
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100) && IS_ENABLED(CONFIG_PANEL_FREQ_HOP)
+int dpu_request_freq_hop(struct dsim_device *dsim, struct device_node *ddi,
+		       u32 freq_khz);
+#endif
 void dpu_init_freq_hop(struct dsim_device *dsim);
 void dpu_freq_hop_debugfs(struct exynos_drm_crtc *exynos_crtc);
 struct dsim_freq_hop *dpu_register_freq_hop(struct dsim_device *dsim);

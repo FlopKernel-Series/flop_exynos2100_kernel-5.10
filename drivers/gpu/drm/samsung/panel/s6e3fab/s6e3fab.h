@@ -480,8 +480,8 @@ enum {
 	GRAM_IMG_MAPTBL,
 	GRAM_INV_IMG_MAPTBL,
 #endif
-#ifdef CONFIG_DYNAMIC_MIPI
-	DM_SET_FFC_MAPTBL,
+	DSI_FFC_MAPTBL,
+#ifdef CONFIG_PANEL_FREQ_HOP
 	DM_DDI_OSC_MAPTBL,
 #endif
 	POC_ONOFF_MAPTBL,
@@ -1136,14 +1136,13 @@ enum {
 	MAX_S6E3FAB_FQ_SET,
 };
 
-#ifdef CONFIG_DYNAMIC_MIPI
+#ifdef CONFIG_PANEL_FREQ_HOP
 
 #define MCD_DM_DDI_OSC_96_5 0x00
 #define MCD_DM_DDI_OSC_94_5 0x10
 #define MCD_DM_DDI_OSC_92_0 0x20
 
-static void dynamic_mipi_set_ffc(struct maptbl *tbl, u8 *dst);
-void dynamic_mipi_set_ddi_osc(struct maptbl *tbl, u8 *dst);
+static void copy_ddi_osc_maptbl(struct maptbl *tbl, u8 *dst);
 #endif
 
 static int init_common_table(struct maptbl *);

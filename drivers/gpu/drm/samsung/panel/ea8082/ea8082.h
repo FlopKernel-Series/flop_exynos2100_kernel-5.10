@@ -217,10 +217,7 @@ enum {
 	GRAM_IMG_MAPTBL,
 	GRAM_INV_IMG_MAPTBL,
 #endif
-#ifdef CONFIG_DYNAMIC_MIPI
-	DM_SET_FFC_MAPTBL,
-	DM_DDI_OSC_MAPTBL,
-#endif
+	DSI_FFC_MAPTBL,
 	POC_ONOFF_MAPTBL,
 	GAMMA_INTER_CONTROL_MAPTBL,
 	POC_COMP_MAPTBL,
@@ -483,16 +480,6 @@ static u32 EA8082_VRR_FPS[MAX_EA8082_VRR][MAX_EA8082_VRR_KEY] = {
 	[EA8082_VRR_60HS_120HS_TE_HW_SKIP_1] = { 120, VRR_HS_MODE, 0, 1 },
 	[EA8082_VRR_60HS] = { 60, VRR_HS_MODE, 0, 0 },
 };
-
-#ifdef CONFIG_DYNAMIC_MIPI
-
-#define MCD_DM_DDI_OSC_96_5 0x00
-#define MCD_DM_DDI_OSC_94_5 0x10
-#define MCD_DM_DDI_OSC_92_0 0x20
-
-static void dynamic_mipi_set_ffc(struct maptbl *tbl, u8 *dst);
-void dynamic_mipi_set_ddi_osc(struct maptbl *tbl, u8 *dst);
-#endif
 
 static int init_common_table(struct maptbl *);
 static int getidx_common_maptbl(struct maptbl *);

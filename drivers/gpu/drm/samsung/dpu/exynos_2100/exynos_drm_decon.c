@@ -1021,7 +1021,11 @@ static int decon_late_register(struct exynos_drm_crtc *exynos_crtc)
 #ifdef CONFIG_DEBUG_FS
 	struct drm_crtc *crtc = &exynos_crtc->base;
 	struct dentry *urgent_dent;
+#endif
 
+	dpu_freq_hop_debugfs(exynos_crtc);
+
+#ifdef CONFIG_DEBUG_FS
 	urgent_dent = debugfs_create_dir("urgent", crtc->debugfs_entry);
 	if (!urgent_dent) {
 		DRM_ERROR("failed to create debugfs urgent directory\n");
@@ -1060,8 +1064,6 @@ static int decon_late_register(struct exynos_drm_crtc *exynos_crtc)
 
 	debugfs_create_x32("dta_lo_thres", 0664,
 			urgent_dent, &decon->config.urgent.dta_lo_thres);
-
-	dpu_freq_hop_debugfs(exynos_crtc);
 #endif
 
 	te_np = of_get_child_by_name(decon->dev->of_node, "te_eint");
@@ -1738,6 +1740,7 @@ static irqreturn_t decon_irq_handler(int irq, void *dev_data)
 	if (irq_sts_reg & DPU_FRAME_DONE_INT_PEND) {
 		DPU_EVENT_LOG("DECON_FRAMEDONE", exynos_crtc, 0, NULL);
 		decon->busy = false;
+		WRITE_ONCE(decon->frame_done_count, decon->frame_done_count + 1);
 		wake_up_interruptible_all(&decon->framedone_wait);
 		if (timestamp_s &&
 			(decon->config.out_type & DECON_OUT_DSI) &&

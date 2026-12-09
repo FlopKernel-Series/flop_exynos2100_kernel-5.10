@@ -89,6 +89,7 @@ struct decon_device {
 
 	spinlock_t			slock;
 
+	u32 frame_done_count;
 	bool busy;
 	bool dimming;
 	wait_queue_head_t framedone_wait;

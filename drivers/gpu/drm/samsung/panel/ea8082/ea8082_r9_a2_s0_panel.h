@@ -30,7 +30,7 @@
 
 #include "ea8082_r9_resol.h"
 
-#ifdef CONFIG_DYNAMIC_MIPI
+#ifdef CONFIG_PANEL_FREQ_HOP
 #include "r9_dm_band.h"
 #endif
 
@@ -308,9 +308,8 @@ static struct maptbl r9_a2_s0_maptbl[MAX_MAPTBL] = {
 #ifdef CONFIG_SUPPORT_XTALK_MODE
 	[VGH_MAPTBL] = DEFINE_2D_MAPTBL(r9_a2_s0_vgh_table, init_common_table, getidx_vgh_table, copy_common_maptbl),
 #endif
-#ifdef CONFIG_DYNAMIC_MIPI
-	[DM_SET_FFC_MAPTBL] = DEFINE_1D_MAPTBL(R9_A2_S0_FFC_DEFAULT, ARRAY_SIZE(R9_A2_S0_FFC_DEFAULT), init_common_table, NULL, dynamic_mipi_set_ffc),
-#endif
+	[DSI_FFC_MAPTBL] = DEFINE_1D_MAPTBL(R9_A2_S0_FFC_DEFAULT,
+		init_common_table, NULL, copy_panel_ffc_maptbl),
 #if defined(CONFIG_SUPPORT_FAST_DISCHARGE)
 	[FAST_DISCHARGE_MAPTBL] = DEFINE_2D_MAPTBL(r9_a2_s0_fast_discharge_table, init_common_table, getidx_fast_discharge_table, copy_common_maptbl),
 #endif
@@ -694,12 +693,8 @@ static DEFINE_PANEL_KEY(r9_a2_s0_level2_key_enable, CMD_LEVEL_2, KEY_ENABLE, &PK
 static DEFINE_PANEL_KEY(r9_a2_s0_level1_key_disable, CMD_LEVEL_1, KEY_DISABLE, &PKTINFO(r9_a2_s0_level1_key_disable));
 static DEFINE_PANEL_KEY(r9_a2_s0_level2_key_disable, CMD_LEVEL_2, KEY_DISABLE, &PKTINFO(r9_a2_s0_level2_key_disable));
 
-#ifdef CONFIG_DYNAMIC_MIPI
-static DEFINE_PKTUI(r9_a2_s0_set_ffc, &r9_a2_s0_maptbl[DM_SET_FFC_MAPTBL], 0);
+static DEFINE_PKTUI(r9_a2_s0_set_ffc, &r9_a2_s0_maptbl[DSI_FFC_MAPTBL], 0);
 static DEFINE_VARIABLE_PACKET(r9_a2_s0_set_ffc, DSI_PKT_TYPE_WR, R9_A2_S0_FFC_DEFAULT, 0);
-#else
-static DEFINE_STATIC_PACKET(r9_a2_s0_set_ffc, DSI_PKT_TYPE_WR, R9_A2_S0_FFC_DEFAULT, 0);
-#endif
 
 static char R9_A2_S0_OFF_FFC[] = {
 	0xDE,
@@ -1153,9 +1148,9 @@ static struct seqinfo r9_a2_s0_seqtbl[MAX_PANEL_SEQ] = {
 #ifdef CONFIG_SUPPORT_DDI_CMDLOG
 	[PANEL_CMDLOG_DUMP_SEQ] = SEQINFO_INIT("cmdlog-dump-seq", r9_a2_s0_cmdlog_dump_cmdtbl),
 #endif
-#ifdef CONFIG_DYNAMIC_MIPI
-	[PANEL_DM_SET_FFC_SEQ] = SEQINFO_INIT("dm-set_ffc-seq", r9_a2_s0_dm_set_ffc_cmdtbl),
-	[PANEL_DM_OFF_FFC_SEQ] = SEQINFO_INIT("dm-off_ffc-seq", r9_a2_s0_dm_off_ffc_cmdtbl),
+#ifdef CONFIG_PANEL_FREQ_HOP
+	[PANEL_FFC_SEQ] = SEQINFO_INIT("dm-set_ffc-seq", r9_a2_s0_dm_set_ffc_cmdtbl),
+	[PANEL_FFC_OFF_SEQ] = SEQINFO_INIT("dm-off_ffc-seq", r9_a2_s0_dm_off_ffc_cmdtbl),
 #endif
 #if defined(CONFIG_SUPPORT_FAST_DISCHARGE)
 	[PANEL_FD_SEQ] = SEQINFO_INIT("fast-discharge-seq", r9_a2_s0_fast_discharge_cmdtbl),
@@ -1217,8 +1212,9 @@ struct common_panel_info ea8082_r9_a2_s0_panel_info = {
 		[PANEL_BL_SUBDEV_TYPE_AOD] = &ea8082_r9_a2_s0_panel_aod_dimming_info,
 #endif
 	},
-#ifdef CONFIG_DYNAMIC_MIPI
-	.dm_total_band = r9_dynamic_freq_set,
+#ifdef CONFIG_PANEL_FREQ_HOP
+	.freq_hop_elems = r9_dynamic_freq_set,
+	.nr_freq_hop_elems = ARRAY_SIZE(r9_dynamic_freq_set),
 #endif
 };
 #endif /* __EA8082_R9_A2_S0_PANEL_H__ */
