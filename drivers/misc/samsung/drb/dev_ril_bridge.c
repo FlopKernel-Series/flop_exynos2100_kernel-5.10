@@ -93,14 +93,14 @@ int dev_ril_bridge_send_msg(int id, int size, void *buf)
 }
 EXPORT_SYMBOL_GPL(dev_ril_bridge_send_msg);
 
-static RAW_NOTIFIER_HEAD(dev_ril_bridge_chain);
+static BLOCKING_NOTIFIER_HEAD(dev_ril_bridge_chain);
 
 int register_dev_ril_bridge_event_notifier(struct notifier_block *nb)
 {
 	if (!nb)
 		return -ENOENT;
 
-	return raw_notifier_chain_register(&dev_ril_bridge_chain, nb);
+	return blocking_notifier_chain_register(&dev_ril_bridge_chain, nb);
 }
 EXPORT_SYMBOL_GPL(register_dev_ril_bridge_event_notifier);
 
@@ -109,7 +109,7 @@ int unregister_dev_ril_bridge_event_notifier(struct notifier_block *nb)
 	if (!nb)
 		return -ENOENT;
 
-	return raw_notifier_chain_unregister(&dev_ril_bridge_chain, nb);
+	return blocking_notifier_chain_unregister(&dev_ril_bridge_chain, nb);
 }
 EXPORT_SYMBOL_GPL(unregister_dev_ril_bridge_event_notifier);
 
@@ -206,8 +206,7 @@ static ssize_t misc_write(struct file *filp, const char __user *data,
 
 	drb_info("notifier_call: dev_id=%u data_len=%u\n", msg.dev_id, msg.data_len);
 
-	raw_notifier_call_chain(&dev_ril_bridge_chain, 
-			sizeof(struct dev_ril_bridge_msg), (void *)&msg);
+	blocking_notifier_call_chain(&dev_ril_bridge_chain, sizeof(msg), &msg);
 
 	kfree(buf);
 	return count;
