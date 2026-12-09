@@ -143,11 +143,12 @@ int sb_tx_init_aov(void)
 bool sb_tx_is_aov_enabled(int cable_type)
 {
 	struct sb_tx *tx = get_sb_tx();
-	struct sb_tx_aov *aov = &tx->aov;
+	struct sb_tx_aov *aov;
 
 	if (!tx)
 		return false;
 
+	aov = &tx->aov;
 	if (!tx->aov.enable)
 		return false;
 
@@ -456,6 +457,9 @@ EXPORT_SYMBOL(sb_tx_init);
 int sb_tx_set_enable(bool tx_enable, int cable_type)
 {
 	struct sb_tx *tx = get_sb_tx();
+
+	if (!tx)
+		return -ENODEV;
 
 	if (tx_enable) {
 		if (check_tx_err_state(tx)) {
