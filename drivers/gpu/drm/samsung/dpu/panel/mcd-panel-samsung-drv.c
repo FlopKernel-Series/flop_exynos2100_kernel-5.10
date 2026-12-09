@@ -157,6 +157,14 @@ int mcd_drm_panel_get_modes(struct drm_panel *panel, struct drm_connector *conn)
 }
 EXPORT_SYMBOL(mcd_drm_panel_get_modes);
 
+static void exynos_panel_set_drm_state(struct exynos_panel *ctx,
+				      enum exynos_panel_drm_state state)
+{
+	down_write(&ctx->panel_drm_state_lock);
+	ctx->panel_drm_state = state;
+	up_write(&ctx->panel_drm_state_lock);
+}
+
 void exynos_panel_set_lp_mode(struct exynos_panel *ctx, const struct exynos_panel_mode *pmode)
 {
 	int ret;
@@ -171,6 +179,8 @@ void exynos_panel_set_lp_mode(struct exynos_panel *ctx, const struct exynos_pane
 	ret = call_mcd_panel_func(ctx->mcd_panel_dev, doze);
 	if (ret < 0)
 		panel_err(ctx, "mcd_panel doze failed(ret:%d)\n", ret);
+	else if (!ctx->desc->num_lp_modes)
+		exynos_panel_set_drm_state(ctx, PANEL_DRM_STATE_LPM_ENABLED);
 }
 EXPORT_SYMBOL(exynos_panel_set_lp_mode);
 
@@ -418,6 +428,8 @@ static int exynos_drm_connector_atomic_check(struct drm_connector *connector,
 	struct exynos_panel *ctx = connector_to_exynos_panel(connector);
 	const struct exynos_panel_mode *pmode;
 	const struct exynos_panel_mode *old_pmode;
+	bool is_lp_mode, old_lp_mode, lp_mode_changed = false;
+	bool keep_panel_on;
 
 	if (!connector_state->best_encoder) {
 		panel_err(ctx, "encoder is null\n");
@@ -434,32 +446,33 @@ static int exynos_drm_connector_atomic_check(struct drm_connector *connector,
 		return -EINVAL;
 	}
 
-	old_pmode = exynos_panel_get_mode(ctx, &old_crtc_state->mode);
-	if (old_pmode) {
-		if ((old_pmode->exynos_mode.is_lp_mode && pmode->exynos_mode.is_lp_mode) &&
-			((old_crtc_state->active == 1 && new_crtc_state->active == 0) ||	/* doze->doze_suspend */
-			(old_crtc_state->active == 0 && new_crtc_state->active == 1)))		/* doze_suspend->doze */
-			exynos_conn_state->is_lp_transition = 1;
+	old_pmode = old_crtc_state->enable ?
+		exynos_panel_get_mode(ctx, &old_crtc_state->mode) : NULL;
+	is_lp_mode = pmode->exynos_mode.is_lp_mode;
+	old_lp_mode = old_pmode && old_pmode->exynos_mode.is_lp_mode;
+	if (!ctx->desc->num_lp_modes) {
+		const struct drm_connector_state *old_conn_state =
+			drm_atomic_get_old_connector_state(state, connector);
+		const struct exynos_drm_connector_state *old_exynos_conn_state =
+			to_exynos_connector_state(old_conn_state);
 
-		panel_debug(ctx, "old lp_mode(%d), old crtc active(%d)\n",
-			old_pmode->exynos_mode.is_lp_mode, old_crtc_state->active);
-		panel_debug(ctx, "new lp_mode(%d), new crtc active(%d)\n",
-			pmode->exynos_mode.is_lp_mode, new_crtc_state->active);
-		panel_debug(ctx, "is_lp_transition(%d)\n",
-			exynos_conn_state->is_lp_transition);
+		is_lp_mode = exynos_conn_state->exynos_mode.is_lp_mode;
+		old_lp_mode = old_exynos_conn_state->exynos_mode.is_lp_mode;
+		lp_mode_changed = is_lp_mode != old_lp_mode;
+		/* Run the panel mode callback even when the timings stay the same. */
+		if (lp_mode_changed && old_crtc_state->active && new_crtc_state->active)
+			new_crtc_state->mode_changed = true;
 	}
 
-	/* display state : doze_suspend */
-	if (pmode->exynos_mode.is_lp_mode && !new_crtc_state->active) {
-		down_write(&ctx->panel_drm_state_lock);
-		ctx->panel_drm_state = PANEL_DRM_STATE_LPM_DISABLED;
-		up_write(&ctx->panel_drm_state_lock);
-	}
+	keep_panel_on = is_lp_mode || (!ctx->desc->num_lp_modes && new_crtc_state->active);
+	exynos_conn_state->is_lp_transition = old_lp_mode && keep_panel_on &&
+					       new_crtc_state->active_changed;
 
 	if (!new_crtc_state->mode_changed)
 		return 0;
 
 	exynos_conn_state->exynos_mode = pmode->exynos_mode;
+	exynos_conn_state->exynos_mode.is_lp_mode = is_lp_mode;
 	if (!exynos_conn_state->exynos_mode.bts_fps)
 		exynos_conn_state->exynos_mode.bts_fps =
 				exynos_panel_get_bts_fps(ctx, pmode);
@@ -467,6 +480,8 @@ static int exynos_drm_connector_atomic_check(struct drm_connector *connector,
 	if (is_seamless_mode_change(new_crtc_state, pmode)) {
 		exynos_drm_connector_check_seamless_modeset(
 				exynos_conn_state, pmode, old_pmode);
+		if (lp_mode_changed)
+			exynos_conn_state->seamless_modeset |= SEAMLESS_MODESET_LP;
 	}
 
 	panel_debug(ctx, "old mode_changed(%d), active_changed(%d)\n",
@@ -650,9 +665,13 @@ static void exynos_panel_enable(struct drm_bridge *bridge)
 	struct exynos_drm_connector *exynos_conn = &ctx->exynos_connector;
 	struct exynos_drm_connector_state *exynos_conn_state =
 		to_exynos_connector_state(exynos_conn->base.state);
+	const struct exynos_panel_funcs *funcs = ctx->desc->exynos_panel_func;
 	const struct drm_display_mode *current_mode = &ctx->current_mode->mode;
 
 	if (exynos_conn_state->is_lp_transition && ctx->enabled) {
+		if (!ctx->desc->num_lp_modes && !exynos_conn_state->exynos_mode.is_lp_mode &&
+		    funcs && funcs->mode_set)
+			funcs->mode_set(ctx, ctx->current_mode, SEAMLESS_MODESET_LP);
 		panel_info(ctx, "skip in lp mode transition\n");
 		return;
 	}
@@ -692,10 +711,7 @@ static void exynos_panel_pre_enable(struct drm_bridge *bridge)
 
 	if (exynos_conn_state->is_lp_transition && ctx->enabled) {
 		panel_info(ctx, "skip in lp mode transition\n");
-		/* display state : doze */
-		down_write(&ctx->panel_drm_state_lock);
-		ctx->panel_drm_state = PANEL_DRM_STATE_LPM_ENABLED;
-		up_write(&ctx->panel_drm_state_lock);
+		exynos_panel_set_drm_state(ctx, PANEL_DRM_STATE_LPM_ENABLED);
 		return;
 	}
 
@@ -711,9 +727,7 @@ static void exynos_panel_pre_enable(struct drm_bridge *bridge)
 
 	drm_panel_prepare(&ctx->panel);
 
-	down_write(&ctx->panel_drm_state_lock);
-	ctx->panel_drm_state = PANEL_DRM_STATE_ENABLED;
-	up_write(&ctx->panel_drm_state_lock);
+	exynos_panel_set_drm_state(ctx, PANEL_DRM_STATE_ENABLED);
 }
 
 static void exynos_panel_disable(struct drm_bridge *bridge)
@@ -724,6 +738,12 @@ static void exynos_panel_disable(struct drm_bridge *bridge)
 		to_exynos_connector_state(exynos_conn->base.state);
 
 	if (exynos_conn_state->is_lp_transition) {
+		if (!ctx->desc->num_lp_modes && ctx->enabled) {
+			int ret = call_mcd_panel_func(ctx->mcd_panel_dev, doze_suspend);
+
+			if (ret < 0)
+				panel_err(ctx, "mcd_panel doze suspend failed(ret:%d)\n", ret);
+		}
 		panel_info(ctx, "skip in lp mode transition\n");
 		return;
 	}
@@ -744,6 +764,7 @@ static void exynos_panel_post_disable(struct drm_bridge *bridge)
 		to_exynos_connector_state(exynos_conn->base.state);
 
 	if (exynos_conn_state->is_lp_transition) {
+		exynos_panel_set_drm_state(ctx, PANEL_DRM_STATE_LPM_DISABLED);
 		panel_info(ctx, "skip in lp mode transition\n");
 		return;
 	}
@@ -753,9 +774,7 @@ static void exynos_panel_post_disable(struct drm_bridge *bridge)
 		return;
 	}
 
-	down_write(&ctx->panel_drm_state_lock);
-	ctx->panel_drm_state = PANEL_DRM_STATE_DISABLED;
-	up_write(&ctx->panel_drm_state_lock);
+	exynos_panel_set_drm_state(ctx, PANEL_DRM_STATE_DISABLED);
 
 	drm_panel_unprepare(&ctx->panel);
 }
@@ -779,12 +798,14 @@ static void exynos_panel_bridge_mode_set(struct drm_bridge *bridge,
 	dsi->mode_flags = pmode->exynos_mode.mode_flags;
 
 	if (funcs) {
-		const bool is_lp_mode = pmode->exynos_mode.is_lp_mode;
 		const struct drm_connector *conn = &ctx->exynos_connector.base;
 		struct exynos_drm_connector_state *exynos_state =
 			to_exynos_connector_state(conn->state);
+		bool enter_lp = ctx->desc->num_lp_modes ? pmode->exynos_mode.is_lp_mode :
+				exynos_state->exynos_mode.is_lp_mode &&
+				(exynos_state->seamless_modeset & SEAMLESS_MODESET_LP);
 
-		if (is_lp_mode && funcs->set_lp_mode)
+		if (enter_lp && funcs->set_lp_mode)
 			funcs->set_lp_mode(ctx, pmode);
 		else if (funcs->mode_set) {
 
@@ -1082,7 +1103,8 @@ static int mcd_drm_panel_enable(struct drm_panel *panel)
 	ctx->enabled = true;
 
 	funcs = ctx->desc->exynos_panel_func;
-	if (pmode->exynos_mode.is_lp_mode && funcs->set_lp_mode)
+	if (to_exynos_connector_state(ctx->exynos_connector.base.state)->exynos_mode.is_lp_mode &&
+	    funcs->set_lp_mode)
 		funcs->set_lp_mode(ctx, pmode);
 
 	ret = mcd_drm_panel_display_on(ctx);
@@ -1191,6 +1213,8 @@ static int mcd_drm_panel_set_display_mode(struct exynos_panel *ctx,
 static void mcd_drm_panel_mode_set(struct exynos_panel *ctx,
 		const struct exynos_panel_mode *pmode, unsigned int flags)
 {
+	bool exit_lp = (ctx->current_mode && ctx->current_mode->exynos_mode.is_lp_mode) ||
+		       (!ctx->desc->num_lp_modes && (flags & SEAMLESS_MODESET_LP));
 	int ret;
 
 	panel_info(ctx, "+\n");
@@ -1198,11 +1222,14 @@ static void mcd_drm_panel_mode_set(struct exynos_panel *ctx,
 	if (!ctx->enabled)
 		return;
 
-	if (ctx->current_mode->exynos_mode.is_lp_mode) {
+	if (exit_lp) {
 		panel_info(ctx, "exit lp mode\n");
 		ret = call_mcd_panel_func(ctx->mcd_panel_dev, sleep_out);
-		if (ret < 0)
+		if (ret < 0) {
 			panel_err(ctx, "failed to sleep_out(ret:%d)\n", ret);
+			return;
+		}
+		exynos_panel_set_drm_state(ctx, PANEL_DRM_STATE_ENABLED);
 	}
 
 	if (SEAMLESS_MODESET_MRES & flags || SEAMLESS_MODESET_VREF & flags) {
@@ -1211,7 +1238,7 @@ static void mcd_drm_panel_mode_set(struct exynos_panel *ctx,
 			panel_err(ctx, "failed to set vrefresh\n");
 	}
 
-	if (ctx->current_mode->exynos_mode.is_lp_mode) {
+	if (exit_lp) {
 		ret = mcd_drm_panel_display_on(ctx);
 		if (ret < 0)
 			panel_err(ctx, "failed to display_on(ret:%d)\n", ret);

@@ -1485,6 +1485,16 @@ static struct drm_display_mode *hwc_match_mode(struct drm_connector *conn,
 					       u32 req_w, u32 req_h, u32 req_fps,
 					       bool prefer_phs);
 
+static bool hwc_panel_supports_doze(const struct exynos_panel *panel)
+{
+	const struct exynos_panel_desc *desc = panel ? panel->desc : NULL;
+
+	return desc && (desc->num_lp_modes ||
+			(IS_ENABLED(CONFIG_DRM_PANEL_MCD_COMMON) &&
+			 IS_ENABLED(CONFIG_MCD_PANEL_LPM) && desc->num_modes &&
+			 !(desc->modes[0].exynos_mode.mode_flags & MIPI_DSI_MODE_VIDEO)));
+}
+
 static bool hwc_panel_mode_is_lp(struct exynos_panel *panel,
 				 const struct drm_display_mode *mode)
 {
@@ -1535,6 +1545,7 @@ static int hwc_commit_power_mode(struct exynos_fb_hwc_dev *hdev, u32 pwr_mode)
 				     connector_to_exynos_panel(conn) : NULL;
 	bool has_lp_modes = panel && panel->desc &&
 			    panel->desc->lp_modes && panel->desc->num_lp_modes > 0;
+	bool supports_doze = hwc_panel_supports_doze(panel);
 	struct drm_modeset_acquire_ctx ctx;
 	struct drm_atomic_state *state;
 	struct drm_crtc_state *crtc_state;
@@ -1542,9 +1553,8 @@ static int hwc_commit_power_mode(struct exynos_fb_hwc_dev *hdev, u32 pwr_mode)
 	struct exynos_drm_connector_state *exynos_conn_state;
 	bool want_lp = (pwr_mode == DPU30_PWR_DOZE ||
 			pwr_mode == DPU30_PWR_DOZE_SUSPEND);
-	bool active = has_lp_modes ?
-		      (pwr_mode == DPU30_PWR_NORMAL || pwr_mode == DPU30_PWR_DOZE) :
-		      (pwr_mode != DPU30_PWR_OFF);
+	bool active = pwr_mode != DPU30_PWR_OFF &&
+		      (!supports_doze || pwr_mode != DPU30_PWR_DOZE_SUSPEND);
 	int ret;
 
 	drm_modeset_acquire_init(&ctx, 0);
@@ -1669,7 +1679,7 @@ retry:
 				goto out_put;
 		}
 
-		if (conn->connector_type == DRM_MODE_CONNECTOR_DSI && !has_lp_modes) {
+		if (supports_doze && !has_lp_modes) {
 			exynos_conn_state = to_exynos_connector_state(conn_state);
 			exynos_conn_state->exynos_mode.is_lp_mode = want_lp;
 		}
@@ -1699,8 +1709,6 @@ static int hwc_set_power_mode_val(struct exynos_fb_hwc_dev *hdev, u32 pwr_mode)
 	struct drm_connector *conn = hwc_find_connector(hdev->decon, -1);
 	struct exynos_panel *panel = (conn && conn->connector_type == DRM_MODE_CONNECTOR_DSI) ?
 				     connector_to_exynos_panel(conn) : NULL;
-	bool has_lp_modes = panel && panel->desc &&
-			    panel->desc->lp_modes && panel->desc->num_lp_modes > 0;
 	u32 cur_pwr;
 	int ret;
 
@@ -1711,7 +1719,7 @@ static int hwc_set_power_mode_val(struct exynos_fb_hwc_dev *hdev, u32 pwr_mode)
 	if (hdev->commit_worker && atomic_read(&hdev->pending_commits))
 		kthread_flush_worker(hdev->commit_worker);
 
-	if (has_lp_modes) {
+	if (hwc_panel_supports_doze(panel)) {
 		mutex_lock(&hdev->lock);
 		cur_pwr = hdev->pwr_mode;
 		mutex_unlock(&hdev->lock);
@@ -1723,8 +1731,8 @@ static int hwc_set_power_mode_val(struct exynos_fb_hwc_dev *hdev, u32 pwr_mode)
 			if (ret)
 				goto out_unlock;
 		} else if (cur_pwr == DPU30_PWR_DOZE_SUSPEND &&
-			   (pwr_mode == DPU30_PWR_NORMAL ||
-			    pwr_mode == DPU30_PWR_OFF)) {
+			   (pwr_mode == DPU30_PWR_OFF ||
+			    (pwr_mode == DPU30_PWR_NORMAL && panel->desc->num_lp_modes))) {
 			ret = hwc_commit_power_mode(hdev, DPU30_PWR_DOZE);
 			if (ret)
 				goto out_unlock;

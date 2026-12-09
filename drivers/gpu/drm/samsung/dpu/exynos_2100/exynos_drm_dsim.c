@@ -391,12 +391,17 @@ static void dsim_atomic_disable(struct drm_encoder *encoder,
 				struct drm_atomic_state *state)
 {
 	struct dsim_device *dsim = encoder_to_dsim(encoder);
+	struct drm_connector *conn = exynos_encoder_get_conn(encoder, state);
+	struct drm_connector_state *conn_state =
+		conn ? drm_atomic_get_new_connector_state(state, conn) : NULL;
 
 	dsim_info(dsim, "+\n");
 
 	/* Wait for current read & write CMDs. */
 	mutex_lock(&dsim->cmd_lock);
 	dsim_disable_locked(encoder);
+	dsim->lp_mode_state = conn_state &&
+		to_exynos_connector_state(conn_state)->is_lp_transition;
 	mutex_unlock(&dsim->cmd_lock);
 
 	dsim_info(dsim, "-\n");
