@@ -6167,6 +6167,7 @@ dhd_nexmon_mon_update(dhd_pub_t *pub, int ifidx, struct net_device *net,
  */
 #define NEXMON_IOCTL_INJECT_FRAME 408
 #define NEXMON_INJECT_MAX_FRAME	4096
+#define NEXMON_INJECT_MAX_QLEN	256	/* frames parked for the inject worker */
 
 struct nexmon_inject_hdr {
 	uint16 len;
@@ -6223,6 +6224,17 @@ dhd_nexmon_inject_work(struct work_struct *work)
 netdev_tx_t
 dhd_nexmon_mon_tx(dhd_info_t *dhd, struct sk_buff *skb, struct net_device *net)
 {
+	/*
+	 * Each frame costs a sleeping firmware ioctl in the worker, and this path
+	 * is atomic, so nothing slows the sender down. If the firmware stalls
+	 * while a tool floods frames, an unbounded queue grows until OOM: drop
+	 * past the cap instead, injection is best-effort.
+	 */
+	if (skb_queue_len(&dhd->nexmon_inj_q) >= NEXMON_INJECT_MAX_QLEN) {
+		dev_kfree_skb_any(skb);
+		net->stats.tx_dropped++;
+		return NETDEV_TX_OK;
+	}
 	skb_queue_tail(&dhd->nexmon_inj_q, skb);
 	schedule_work(&dhd->nexmon_inj_w);
 	return NETDEV_TX_OK;
