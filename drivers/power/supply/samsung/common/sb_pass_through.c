@@ -200,27 +200,25 @@ static void clear_state(struct sb_pt *pt, int init_step)
 
 	pt_log("latest step = %d, init_step = %d\n", pt->step, init_step);
 
+	if (pt->step == PT_STEP_ADJUST || pt->step == PT_STEP_MONITOR)
+		sec_votef(CHGEN_VOTE_NAME, VOTER_PASS_THROUGH, true, SEC_BAT_CHG_MODE_CHARGING_OFF);
+
 	sec_votef(IV_VOTE_NAME, VOTER_PASS_THROUGH, false, 0);
 	sec_votef(ICL_VOTE_NAME, VOTER_PASS_THROUGH, false, 0);
 	sec_votef(FCC_VOTE_NAME, VOTER_PASS_THROUGH, false, 0);
-	sec_votef(CHGEN_VOTE_NAME, VOTER_PASS_THROUGH, false, 0);
 
 	pt->chg_src = SEC_CHARGING_SOURCE_SWITCHING;
 	pt->adj_state = CAP_NORMAL;
 	pt->adj_cnt = 0;
 	pt->adj_op_cnt = 0;
+	pt->step = init_step;
 
 	if (init_step == PT_STEP_NONE) {
 		pt->ref_cap = 0;
-
-		/* set charging off before re-starting dc */
-		sec_votef(CHGEN_VOTE_NAME, VOTER_PASS_THROUGH, true, SEC_BAT_CHG_MODE_CHARGING_OFF);
-		sec_votef(CHGEN_VOTE_NAME, VOTER_PASS_THROUGH, false, 0);
-
-		/* clear event */
 		set_misc_event(false);
 	}
-	pt->step = init_step;
+
+	sec_votef(CHGEN_VOTE_NAME, VOTER_PASS_THROUGH, false, 0);
 }
 
 static void cb_start_work(struct work_struct *work)
