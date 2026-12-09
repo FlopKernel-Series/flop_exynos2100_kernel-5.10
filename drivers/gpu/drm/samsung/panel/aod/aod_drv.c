@@ -168,7 +168,11 @@ static int aod_init_panel(struct aod_dev_info *aod, int lock)
 	struct aod_ioctl_props *props = &aod->props;
 	struct panel_device *panel = to_panel_device(aod);
 
-	mutex_lock(&aod->lock);
+	if (lock == INIT_WITH_LOCK)
+		mutex_lock(&aod->lock);
+	else
+		lockdep_assert_held(&aod->lock);
+
 	panel_info("was called\n");
 
 	if (props->self_mask_en) {
@@ -186,7 +190,9 @@ static int aod_init_panel(struct aod_dev_info *aod, int lock)
 		if (lock == INIT_WITH_LOCK)
 			mutex_unlock(&panel->op_lock);
 	}
-	mutex_unlock(&aod->lock);
+
+	if (lock == INIT_WITH_LOCK)
+		mutex_unlock(&aod->lock);
 
 	return 0;
 }
@@ -1163,11 +1169,8 @@ int aod_drv_probe(struct panel_device *panel, struct aod_tune *aod_tune)
 	struct aod_dev_info *aod;
 	struct aod_ioctl_props *props;
 
-	if (!panel || !aod_tune) {
-		panel_err("panel(%p) or aod_tune(%p) not exist\n",
-				panel, aod_tune);
-		goto rest_init;
-	}
+	if (!panel || !aod_tune)
+		return -EINVAL;
 
 	aod = &panel->aod;
 	props = &aod->props;
@@ -1178,7 +1181,6 @@ int aod_drv_probe(struct panel_device *panel, struct aod_tune *aod_tune)
 	aod->maptbl = aod_tune->maptbl;
 	aod->nr_maptbl = aod_tune->nr_maptbl;
 
-	aod->ops = &aod_drv_ops;
 	aod->reset_flag = 1;
 	props->first_clk_update = 1;
 
@@ -1204,16 +1206,20 @@ int aod_drv_probe(struct panel_device *panel, struct aod_tune *aod_tune)
 	ret = misc_register(&aod->dev);
 	if (ret) {
 		panel_err("failed to register for aod_dev\n");
-		goto rest_init;
+		return ret;
 	}
-rest_init:
-	return ret;
+
+	aod->ops = &aod_drv_ops;
+	return 0;
 }
 
 int aod_drv_remove(struct panel_device *panel)
 {
-	// to do
-	int ret = 0 ;
-	return ret;
+	if (panel->aod.ops) {
+		misc_deregister(&panel->aod.dev);
+		panel->aod.ops = NULL;
+	}
+
+	return 0;
 }
 

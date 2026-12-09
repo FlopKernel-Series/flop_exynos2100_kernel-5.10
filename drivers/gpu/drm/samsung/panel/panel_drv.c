@@ -1379,7 +1379,7 @@ int panel_display_on(struct panel_device *panel)
 
 #ifdef CONFIG_EXTEND_LIVE_CLOCK
 	// Transmit Black Frame
-	if (panel->state.cur_state == PANEL_STATE_ALPM) {
+	if (panel->aod.ops && panel->state.cur_state == PANEL_STATE_ALPM) {
 		ret = panel_aod_black_grid_on(panel);
 		if (ret)
 			panel_info("PANEL_ERR:failed to black grid on\n");
@@ -1394,7 +1394,7 @@ int panel_display_on(struct panel_device *panel)
 	state->disp_on = PANEL_DISPLAY_ON;
 
 #ifdef CONFIG_EXTEND_LIVE_CLOCK
-	if (panel->state.cur_state == PANEL_STATE_ALPM) {
+	if (panel->aod.ops && panel->state.cur_state == PANEL_STATE_ALPM) {
 		usleep_range(33400, 33500);
 		ret = panel_aod_black_grid_off(panel);
 		if (ret)
@@ -2489,11 +2489,10 @@ int panel_probe(struct panel_device *panel)
 #endif
 
 #ifdef CONFIG_EXTEND_LIVE_CLOCK
-	ret = aod_drv_probe(panel, info->aod_tune);
-	if (unlikely(ret)) {
-		panel_err("failed to probe aod driver\n");
-		BUG();
-		return -ENODEV;
+	if (info->aod_tune) {
+		ret = aod_drv_probe(panel, info->aod_tune);
+		if (ret)
+			panel_err("failed to probe aod driver: %d\n", ret);
 	}
 #endif
 
@@ -5289,6 +5288,9 @@ void panel_device_destroy(struct panel_device *panel)
 
 #ifdef CONFIG_PANEL_FREQ_HOP
 	panel_freq_hop_remove(panel);
+#endif
+#ifdef CONFIG_EXTEND_LIVE_CLOCK
+	aod_drv_remove(panel);
 #endif
 #ifdef CONFIG_SUPPORT_MAFPC
 	if (panel->mafpc_sd) {

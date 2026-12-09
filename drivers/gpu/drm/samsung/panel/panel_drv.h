@@ -674,6 +674,18 @@ int __set_panel_power(struct panel_device *panel, int power);
 #define INIT_WITHOUT_LOCK	0
 #define INIT_WITH_LOCK		1
 
+static inline void panel_aod_lock(struct panel_device *panel)
+{
+	if (panel->aod.ops)
+		mutex_lock(&panel->aod.lock);
+}
+
+static inline void panel_aod_unlock(struct panel_device *panel)
+{
+	if (panel->aod.ops)
+		mutex_unlock(&panel->aod.lock);
+}
+
 static inline int panel_aod_init_panel(struct panel_device *panel, int lock)
 
 {

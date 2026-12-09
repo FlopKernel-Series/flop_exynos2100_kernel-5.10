@@ -533,6 +533,9 @@ static ssize_t mafpc_check_show(struct device *dev,
 
 	mutex_lock(&panel->mdnie.lock);
 #endif
+#ifdef CONFIG_EXTEND_LIVE_CLOCK
+	panel_aod_lock(panel);
+#endif
 	mutex_lock(&panel->op_lock);
 	prepare_mafpc_check_mode(panel);
 
@@ -558,6 +561,9 @@ static ssize_t mafpc_check_show(struct device *dev,
 out:
 	clear_mafpc_check_mode(panel);
 	mutex_unlock(&panel->op_lock);
+#ifdef CONFIG_EXTEND_LIVE_CLOCK
+	panel_aod_unlock(panel);
+#endif
 #if defined(CONFIG_EXYNOS_DECON_MDNIE_LITE)
 	mutex_unlock(&panel->mdnie.lock);
 #endif
@@ -1574,6 +1580,9 @@ static ssize_t gct_store(struct device *dev,
 
 	mutex_lock(&panel->mdnie.lock);
 #endif
+#ifdef CONFIG_EXTEND_LIVE_CLOCK
+	panel_aod_lock(panel);
+#endif
 	mutex_lock(&panel->op_lock);
 	prepare_gct_mode(panel);
 	panel_data->props.gct_on = value;
@@ -1639,6 +1648,9 @@ static ssize_t gct_store(struct device *dev,
 out:
 	clear_gct_mode(panel);
 	mutex_unlock(&panel->op_lock);
+#ifdef CONFIG_EXTEND_LIVE_CLOCK
+	panel_aod_unlock(panel);
+#endif
 #if defined(CONFIG_EXYNOS_DECON_MDNIE_LITE)
 	mutex_unlock(&panel->mdnie.lock);
 #endif
@@ -1760,6 +1772,9 @@ static ssize_t dsc_crc_store(struct device *dev,
 
 	mutex_lock(&panel->mdnie.lock);
 #endif
+#ifdef CONFIG_EXTEND_LIVE_CLOCK
+	panel_aod_lock(panel);
+#endif
 	mutex_lock(&panel->op_lock);
 	prepare_gct_mode(panel);
 
@@ -1781,6 +1796,9 @@ static ssize_t dsc_crc_store(struct device *dev,
 
 	clear_gct_mode(panel);
 	mutex_unlock(&panel->op_lock);
+#ifdef CONFIG_EXTEND_LIVE_CLOCK
+	panel_aod_unlock(panel);
+#endif
 #if defined(CONFIG_EXYNOS_DECON_MDNIE_LITE)
 	mutex_unlock(&panel->mdnie.lock);
 #endif
@@ -3088,6 +3106,9 @@ static ssize_t self_mask_show(struct device *dev,
 		panel_err("panel is null\n");
 		return -EINVAL;
 	}
+	if (!panel->aod.ops)
+		return -EOPNOTSUPP;
+
 	aod = &panel->aod;
 	props = &aod->props;
 
@@ -3109,13 +3130,11 @@ static ssize_t self_mask_store(struct device *dev,
 		panel_err("panel is null\n");
 		return -EINVAL;
 	}
+	if (!panel->aod.ops)
+		return -EOPNOTSUPP;
+
 	aod = &panel->aod;
 	props = &aod->props;
-	if ((aod == NULL) || (props == NULL)) {
-		panel_err("aod is null\n");
-		return -EINVAL;
-	}
-
 	rc = kstrtoint(buf, 0, &value);
 
 	if (rc < 0)
@@ -3187,6 +3206,9 @@ static ssize_t self_mask_check_show(struct device *dev,
 		panel_err("panel is null\n");
 		return -EINVAL;
 	}
+	if (!panel->aod.ops)
+		return -EOPNOTSUPP;
+
 	aod = &panel->aod;
 	panel_data = &panel->panel_data;
 
