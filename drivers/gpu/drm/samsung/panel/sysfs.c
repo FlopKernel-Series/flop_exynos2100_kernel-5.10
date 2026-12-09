@@ -409,6 +409,8 @@ static ssize_t mafpc_time_show(struct device *dev,
 		panel_err("panel is null\n");
 		return -EINVAL;
 	}
+	if (!panel->mafpc_sd)
+		return -EOPNOTSUPP;
 
 	snprintf(buf, PAGE_SIZE, "MAC : %lld usec", panel->mafpc_write_time);
 
@@ -417,13 +419,9 @@ static ssize_t mafpc_time_show(struct device *dev,
 
 static int mafpc_get_target_crc(struct panel_device *panel, u8 *crc)
 {
-	struct mafpc_device *mafpc = NULL;
+	struct mafpc_device *mafpc = get_mafpc_device(panel);
 
-	v4l2_subdev_call(panel->mafpc_sd, core, ioctl,
-		V4L2_IOCTL_MAFPC_GET_INFO, NULL);
-
-	mafpc = (struct mafpc_device *)v4l2_get_subdev_hostdata(panel->mafpc_sd);
-	if (mafpc == NULL) {
+	if (!mafpc) {
 		panel_err("failed to get mafpc info\n");
 		return -EINVAL;
 	}
@@ -511,6 +509,8 @@ static ssize_t mafpc_check_show(struct device *dev,
 		panel_err("panel is null\n");
 		return -EINVAL;
 	}
+	if (!panel->mafpc_sd)
+		return -EOPNOTSUPP;
 
 	panel_data = &panel->panel_data;
 

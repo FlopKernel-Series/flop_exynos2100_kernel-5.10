@@ -20,15 +20,21 @@
 #include "../panel_drv.h"
 #include "mafpc_drv.h"
 
+static void mafpc_free(struct kref *ref)
+{
+	struct mafpc_device *mafpc = container_of(ref, struct mafpc_device, ref);
+
+	kfree(mafpc);
+}
+
 static int abc_fops_open(struct inode *inode, struct file *file)
 {
-	int ret = 0;
 	struct miscdevice *miscdev = file->private_data;
 	struct mafpc_device *mafpc = container_of(miscdev, struct mafpc_device, miscdev);
 
+	kref_get(&mafpc->ref);
 	file->private_data = mafpc;
-
-	return ret;
+	return 0;
 }
 
 static ssize_t abc_fops_write(struct file *file, const char __user *buf,
@@ -100,19 +106,21 @@ static ssize_t abc_fops_write(struct file *file, const char __user *buf,
 	return count;
 }
 
+static int mafpc_v4l2_frame_done(struct mafpc_device *mafpc);
+
 static int mafpc_instant_on(struct mafpc_device *mafpc)
 {
 	int ret = 0;
-	struct panel_device *panel = mafpc->panel;
+	struct panel_device *panel;
 
-	if (panel == NULL) {
-		panel_err("panel is null\n");
-		return -EINVAL;
+	mutex_lock(&mafpc->mafpc_lock);
+	panel = mafpc->panel;
+	if (!panel) {
+		ret = -ENODEV;
+		goto unlock;
 	}
 
 	mafpc->req_update = true;
-	mutex_lock(&mafpc->mafpc_lock);
-
 	if (!IS_PANEL_ACTIVE(panel)) {
 		panel_err("panel is not active\n");
 		goto exit_write;
@@ -137,20 +145,37 @@ static int mafpc_instant_on(struct mafpc_device *mafpc)
 
 	mafpc->written |= MAFPC_UPDATED_TO_DEV;
 	mafpc->req_instant_on = true;
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100)
+	ret = call_panel_adapter_func(panel, wait_for_frame_done, 200);
+	if (!ret) {
+		if (READ_ONCE(panel->state.cur_state) == PANEL_STATE_NORMAL &&
+		    READ_ONCE(mafpc->enable))
+			ret = mafpc_v4l2_frame_done(mafpc);
+		else
+			ret = -EAGAIN;
+	}
+	mafpc->req_instant_on = false;
+#endif
 
 exit_write:
 	panel_err("-- PANEL_MAFPC_IMG_SEQ -- \n");
-	mutex_unlock(&mafpc->mafpc_lock);
 	mafpc->req_update = false;
+unlock:
+	mutex_unlock(&mafpc->mafpc_lock);
 	return ret;
 }
 
 static int mafpc_instant_off(struct mafpc_device *mafpc)
 {
 	int ret = 0;
-	struct panel_device *panel = mafpc->panel;
+	struct panel_device *panel;
 
 	mutex_lock(&mafpc->mafpc_lock);
+	panel = mafpc->panel;
+	if (!panel) {
+		ret = -ENODEV;
+		goto err;
+	}
 
 	if (!IS_PANEL_ACTIVE(panel)) {
 		panel_err("panel is not active\n");
@@ -210,6 +235,9 @@ static long abc_fops_ioctl(struct file *file, unsigned int cmd, unsigned long ar
 
 static int abc_fops_release(struct inode *inode, struct file *file)
 {
+	struct mafpc_device *mafpc = file->private_data;
+
+	kref_put(&mafpc->ref, mafpc_free);
 	return 0;
 }
 
@@ -383,7 +411,7 @@ static long mafpc_core_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg
 		break;
 
 	case V4L2_IOCL_MAFPC_FRAME_DONE:
-		if (mafpc->req_instant_on) {
+		if (!IS_ENABLED(CONFIG_SOC_EXYNOS2100) && mafpc->req_instant_on) {
 			panel_info("MCD:ABC: v4l2_ioctl: V4L2_IOCL_MAFPC_FRAME_DONE\n");
 			ret = mafpc_v4l2_frame_done(mafpc);
 		}
@@ -422,6 +450,7 @@ struct mafpc_device *mafpc_device_create(void)
 	if (!mafpc)
 		return NULL;
 
+	kref_init(&mafpc->ref);
 	return mafpc;
 }
 EXPORT_SYMBOL(mafpc_device_create);
@@ -493,22 +522,36 @@ static int mafpc_probe(struct platform_device *pdev)
 	mafpc->req_instant_on = false;
 	mafpc->id = 0;
 
-	platform_set_drvdata(pdev, mafpc);
-
 	ret = mafpc_device_init(mafpc);
-	if (ret < 0) {
-		panel_err("failed to initialize panel device\n");
-		return ret;
-	}
+	if (ret < 0)
+		goto err_free;
 
 	ret = misc_register(&mafpc->miscdev);
-	if (ret < 0) {
-		panel_err("failed to register mafpc drv\n");
-		return ret;
-	}
+	if (ret < 0)
+		goto err_free;
 
+	platform_set_drvdata(pdev, mafpc);
 	panel_info("MCD:ABC: probed done\n");
+	return 0;
 
+err_free:
+	kref_put(&mafpc->ref, mafpc_free);
+	return ret;
+}
+
+static int mafpc_remove(struct platform_device *pdev)
+{
+	struct mafpc_device *mafpc = platform_get_drvdata(pdev);
+
+	misc_deregister(&mafpc->miscdev);
+	mutex_lock(&mafpc->mafpc_lock);
+	if (mafpc->panel) {
+		mafpc->panel->mafpc_sd = NULL;
+		mafpc->panel = NULL;
+	}
+	mutex_unlock(&mafpc->mafpc_lock);
+
+	kref_put(&mafpc->ref, mafpc_free);
 	return 0;
 }
 
@@ -522,6 +565,7 @@ MODULE_DEVICE_TABLE(of, mafpc_drv_of_match_table);
 
 struct platform_driver mafpc_driver = {
 	.probe = mafpc_probe,
+	.remove = mafpc_remove,
 	.driver = {
 		.name = MAFPC_DEV_NAME,
 		.owner = THIS_MODULE,

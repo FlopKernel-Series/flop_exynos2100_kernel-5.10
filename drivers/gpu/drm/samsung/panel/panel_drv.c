@@ -802,7 +802,8 @@ int panel_get_v4l2_abc_dev(struct panel_device *panel, struct mafpc_info *info)
 		return -ENODEV;
 	}
 
-	mafpc = (struct mafpc_device *)platform_get_drvdata(pdev);
+	mafpc = platform_get_drvdata(pdev);
+	put_device(&pdev->dev);
 	if (!mafpc) {
 		panel_err("failed to get mafpc device\n");
 		return -ENODEV;
@@ -812,6 +813,8 @@ int panel_get_v4l2_abc_dev(struct panel_device *panel, struct mafpc_info *info)
 
 	ret = cmd_v4l2_mafpc_dev(panel, V4L2_IOCTL_PROBE_ABC, (void *)info);
 	if (unlikely(ret < 0)) {
+		mafpc->panel = NULL;
+		panel->mafpc_sd = NULL;
 		panel_err("failed to v4l2 mafpc probe\n");
 		return -ENODEV;
 	}
@@ -2495,10 +2498,10 @@ int panel_probe(struct panel_device *panel)
 #endif
 
 #ifdef CONFIG_SUPPORT_MAFPC
-	ret = panel_get_v4l2_abc_dev(panel, info->mafpc_info);
-	if (unlikely(ret < 0)) {
-		panel_err("failed to probe mafpc driver\n");
-		return -ENODEV;
+	if (info->mafpc_info) {
+		ret = panel_get_v4l2_abc_dev(panel, info->mafpc_info);
+		if (ret)
+			panel_err("failed to probe mafpc driver: %d\n", ret);
 	}
 #endif
 
@@ -5286,6 +5289,17 @@ void panel_device_destroy(struct panel_device *panel)
 
 #ifdef CONFIG_PANEL_FREQ_HOP
 	panel_freq_hop_remove(panel);
+#endif
+#ifdef CONFIG_SUPPORT_MAFPC
+	if (panel->mafpc_sd) {
+		struct mafpc_device *mafpc = get_mafpc_device(panel);
+
+		if (mafpc) {
+			mutex_lock(&mafpc->mafpc_lock);
+			mafpc->panel = NULL;
+			mutex_unlock(&mafpc->mafpc_lock);
+		}
+	}
 #endif
 #ifdef CONFIG_SUPPORT_POC_SPI
 	panel_spi_drv_remove(panel);

@@ -167,6 +167,9 @@ struct panel_adapter_funcs {
 	int (*sr_write)(void *ctx, u8 cmd_id, const u8 *cmd, u32 ofs, int size, u32 option);
 	int (*get_state)(void *ctx);
 	int (*get_dsi_hs_clock)(void *ctx);
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100) && IS_ENABLED(CONFIG_SUPPORT_MAFPC)
+	int (*wait_for_frame_done)(void *ctx, u32 timeout);
+#endif
 	int (*parse_dt)(void *ctx, struct device_node *node);
 	int (*wait_for_vsync)(void *ctx, u32 timeout);
 	int (*wait_for_fsync)(void *ctx, u32 timeout);

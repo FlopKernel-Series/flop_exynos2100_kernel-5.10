@@ -13,6 +13,7 @@
 #ifndef __MAFPC_DRV_H__
 #define __MAFPC_DRV_H__
 
+#include <linux/kref.h>
 #include <linux/kernel.h>
 #include <linux/miscdevice.h>
 
@@ -31,6 +32,7 @@
 #define MAFPC_V4L2_DEV_NAME	"mafpc-sd"
 
 struct mafpc_device {
+	struct kref ref;
 	int id;
 	struct device *dev;
 	struct miscdevice miscdev;

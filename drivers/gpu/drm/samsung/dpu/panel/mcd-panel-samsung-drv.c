@@ -2099,6 +2099,38 @@ __visible_for_testing inline int mcd_drm_wait_for_fsync(void *ctx, u32 timeout)
 	return mcd_drm_wait_work(ctx, MCD_DRM_DRV_WQ_FSYNC, timeout);
 }
 
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100) && IS_ENABLED(CONFIG_SUPPORT_MAFPC)
+static int mcd_drm_wait_for_frame_done(void *data, u32 timeout)
+{
+	struct exynos_panel *ctx = data;
+	struct mipi_dsi_device *dsi = to_mipi_dsi_device(ctx->dev);
+	struct exynos_drm_crtc *exynos_crtc;
+	struct decon_device *decon;
+	struct dsim_device *dsim;
+	u32 frame;
+	long ret = -ENODEV;
+
+	down_read(&ctx->panel_drm_state_lock);
+	if (!dsi->host)
+		goto out;
+
+	dsim = container_of(dsi->host, struct dsim_device, dsi_host);
+	exynos_crtc = dsim_get_exynos_crtc(dsim);
+	if (!exynos_crtc || ctx->panel_drm_state != PANEL_DRM_STATE_ENABLED)
+		goto out;
+
+	decon = exynos_crtc->ctx;
+	frame = READ_ONCE(decon->frame_done_count);
+	ret = wait_event_interruptible_timeout(decon->framedone_wait,
+			READ_ONCE(decon->frame_done_count) != frame,
+			msecs_to_jiffies(timeout));
+	if (ret == 0)
+		ret = -ETIMEDOUT;
+out:
+	up_read(&ctx->panel_drm_state_lock);
+	return ret < 0 ? ret : 0;
+}
+#endif
 
 __visible_for_testing int mcd_drm_set_bypass(void *ctx, bool on)
 {
@@ -2406,6 +2438,9 @@ struct panel_adapter_funcs mcd_panel_adapter_funcs = {
 	.parse_dt = mcd_drm_parse_dt,
 	.wait_for_vsync = mcd_drm_wait_for_vsync,
 	.wait_for_fsync = mcd_drm_wait_for_fsync,
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100) && IS_ENABLED(CONFIG_SUPPORT_MAFPC)
+	.wait_for_frame_done = mcd_drm_wait_for_frame_done,
+#endif
 	.set_bypass = mcd_drm_set_bypass,
 	.get_bypass = mcd_drm_get_bypass,
 	.set_lpdt = mcd_drm_set_lpdt,
