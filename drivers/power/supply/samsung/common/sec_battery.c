@@ -3350,6 +3350,13 @@ static void sec_bat_siop_level_work(struct work_struct *work)
 
 	pr_info("%s : set current by siop level(%d), siop_step(%d)\n", __func__, battery->siop_level, siop_step + 1);
 
+	if (battery->mix_limit && is_pd_wire_type(battery->cable_type) &&
+	    (battery->lcd_status || battery->siop_level < 100)) {
+		battery->polling_short = false;
+		__pm_stay_awake(battery->monitor_ws);
+		mod_delayed_work(battery->monitor_wqueue, &battery->monitor_work, 0);
+	}
+
 	if (battery->siop_level >= 80) {
 #if defined(CONFIG_SUPPORT_HV_CTRL)
 		sec_vote(battery->iv_vote, VOTER_SIOP, false, 0);

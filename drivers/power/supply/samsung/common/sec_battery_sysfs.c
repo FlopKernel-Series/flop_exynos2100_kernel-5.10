@@ -2095,9 +2095,10 @@ ssize_t sec_bat_store_attrs(
 
 			__pm_stay_awake(battery->siop_level_ws);
 #if !defined(CONFIG_SEC_FACTORY)
-			if (battery->siop_level == 100)
-				if (!is_nocharge_type(battery->cable_type))
-					sec_bat_check_temp_ctrl_by_cable(battery);
+			if (battery->siop_level == 100 &&
+			    !is_nocharge_type(battery->cable_type) &&
+			    !is_pd_wire_type(battery->cable_type))
+				sec_bat_check_temp_ctrl_by_cable(battery);
 #endif
 			queue_delayed_work(battery->monitor_wqueue, &battery->siop_level_work, 0);
 
@@ -2359,14 +2360,17 @@ ssize_t sec_bat_store_attrs(
 	case BATT_EVENT_LCD:
 		if (sscanf(buf, "%10d\n", &x) == 1) {
 #if !defined(CONFIG_SEC_FACTORY)
-			struct timespec64 ts;
-			ts = ktime_to_timespec64(ktime_get_boottime());
-			if (x) {
-				battery->lcd_status = true;
-			} else {
-				battery->lcd_status = false;
-			}
+			bool lcd_changed = battery->lcd_status != !!x;
+
+			battery->lcd_status = !!x;
 			pr_info("%s : lcd_status (%d)\n", __func__, battery->lcd_status);
+
+			if (lcd_changed && battery->lcd_status &&
+			    is_pd_wire_type(battery->cable_type)) {
+				__pm_stay_awake(battery->siop_level_ws);
+				queue_delayed_work(battery->monitor_wqueue,
+						   &battery->siop_level_work, 0);
+			}
 
 			if (battery->wc_tx_enable || battery->pdata->wpc_vout_ctrl_lcd_on ||
 				(battery->d2d_auth == D2D_AUTH_SRC)) {
