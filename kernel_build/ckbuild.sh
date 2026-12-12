@@ -50,7 +50,7 @@ if [ ! -f "arch/arm64/configs/$DEFAULT_DEFCONFIG" ]; then
 fi
 
 ## Secrets
-KERNEL_URL="${KERNEL_URL:-https://github.com/FlopKernel-Series/flop_exynos2100_kernel}"
+KERNEL_URL="${KERNEL_URL:-https://github.com/FlopKernel-Series/flop_exynos2100_kernel-5.10}"
 
 if [ -f "../chat_ci" ] && [ -f "../bot_token" ]; then
     chat_ci_hash=$(md5sum ../chat_ci | awk '{print $1}')
