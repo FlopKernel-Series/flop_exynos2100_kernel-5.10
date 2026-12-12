@@ -2154,32 +2154,78 @@ static struct drm_display_mode *hwc_match_mode(struct drm_connector *conn,
 	return best;
 }
 
-static int hwc_install_sync_fd(struct dma_fence *fence)
+struct hwc_fence_fds {
+	struct sync_file *retire;
+	struct sync_file *writeback;
+};
+
+static int hwc_reserve_fence_fd(int *fd)
 {
-	struct sync_file *sf;
-	int fd;
+	int ret = get_unused_fd_flags(O_CLOEXEC);
 
-	if (!fence)
-		return -1;
+	if (ret < 0)
+		return ret;
+	*fd = ret;
+	return 0;
+}
 
-	sf = sync_file_create(fence);
-	if (!sf)
+static int hwc_reserve_retire_fds(struct dpu30_win_config_data *data,
+				  struct hwc_fence_fds *fences,
+				  struct dma_fence *fence, bool release)
+{
+	int i, ret;
+
+	fences->retire = sync_file_create(fence);
+	if (!fences->retire)
 		return -ENOMEM;
 
-	fd = get_unused_fd_flags(O_CLOEXEC);
-	if (fd < 0) {
-		fput(sf->file);
-		return fd;
-	}
+	ret = hwc_reserve_fence_fd(&data->retire_fence);
+	if (ret || !release)
+		return ret;
 
-	fd_install(fd, sf->file);
-	return fd;
+	for (i = 0; i < DPU30_MAX_DECON_WIN; i++) {
+		if (!hwc_is_buffer_state(data->config[i].state))
+			continue;
+		ret = hwc_reserve_fence_fd(&data->config[i].rel_fence);
+		if (ret)
+			return ret;
+	}
+	return 0;
+}
+
+static void hwc_finish_fence_fd(int *fd, struct sync_file *sf, bool install)
+{
+	if (*fd < 0)
+		return;
+	if (install) {
+		fd_install(*fd, get_file(sf->file));
+	} else {
+		put_unused_fd(*fd);
+		*fd = -1;
+	}
+}
+
+static void hwc_finish_fence_fds(struct dpu30_win_config_data *data,
+				 struct hwc_fence_fds *fences, bool install)
+{
+	int i;
+
+	hwc_finish_fence_fd(&data->retire_fence, fences->retire, install);
+	for (i = 0; i < DPU30_MAX_DECON_WIN; i++)
+		hwc_finish_fence_fd(&data->config[i].rel_fence, fences->retire, install);
+	hwc_finish_fence_fd(&data->config[DPU30_MAX_DECON_WIN + 1].rel_fence,
+			    fences->writeback, install);
+	if (fences->retire)
+		fput(fences->retire->file);
+	if (fences->writeback)
+		fput(fences->writeback->file);
+	*fences = (struct hwc_fence_fds) { };
 }
 
 static int hwc_setup_writeback(struct exynos_fb_hwc_dev *hdev,
 			       struct drm_atomic_state *state,
 			       struct dpu30_win_config_data *data,
-			       struct dma_fence **wb_fence_out)
+			       struct sync_file **wb_file_out)
 {
 	struct decon_device *decon = hdev->decon;
 	struct dpu30_win_config *wb_cfg = &data->config[DPU30_MAX_DECON_WIN + 1];
@@ -2235,33 +2281,40 @@ static int hwc_setup_writeback(struct exynos_fb_hwc_dev *hdev,
 		return -ENOMEM;
 
 	wb_conn_state->writeback_job->out_fence = out_fence;
-	dma_fence_get(out_fence);
-	*wb_fence_out = out_fence;
-	return 0;
+	*wb_file_out = sync_file_create(out_fence);
+	return *wb_file_out ? 0 : -ENOMEM;
 
 err_put_fb:
 	drm_framebuffer_put(wb_fb);
 	return ret;
 }
 
-static int hwc_finish_off_state_config(struct dpu30_win_config_data *data)
+static int hwc_finish_off_state_config(struct dpu30_win_config_data *data,
+				      struct hwc_fence_fds *fences,
+				      bool has_active_win, bool has_wb)
 {
+	struct dpu30_win_config *wb_cfg = &data->config[DPU30_MAX_DECON_WIN + 1];
 	struct dma_fence *f;
-	int i;
+	int ret = 0;
+
+	if (!has_active_win && !has_wb)
+		return 0;
 
 	f = hwc_create_fence(0, 0, true);
 	if (!f)
 		return -ENOMEM;
 
-	data->retire_fence = hwc_install_sync_fd(f);
-	for (i = 0; i < DPU30_MAX_DECON_WIN + 2; i++) {
-		if (hwc_is_buffer_state(data->config[i].state) ||
-		    data->config[i].state == DPU30_WIN_STATE_COLOR)
-			data->config[i].rel_fence = hwc_install_sync_fd(f);
+	if (has_active_win)
+		ret = hwc_reserve_retire_fds(data, fences, f, false);
+	if (!ret && has_wb) {
+		fences->writeback = sync_file_create(f);
+		if (fences->writeback)
+			ret = hwc_reserve_fence_fd(&wb_cfg->rel_fence);
+		else
+			ret = -ENOMEM;
 	}
 	dma_fence_put(f);
-
-	return (data->retire_fence < 0) ? data->retire_fence : 0;
+	return ret;
 }
 
 struct hwc_prepared_win {
@@ -2311,7 +2364,7 @@ static int hwc_submit_prepared_commit(struct exynos_fb_hwc_dev *hdev,
 				      bool fp_mask, bool need_modeset,
 				      bool prefer_phs, bool modeset_only,
 				      struct dma_fence *out_fence,
-				      struct dma_fence **wb_fence_out,
+				      struct sync_file **wb_file_out,
 				      bool allow_busy_wait)
 {
 	struct decon_device *decon = hdev->decon;
@@ -2322,17 +2375,12 @@ static int hwc_submit_prepared_commit(struct exynos_fb_hwc_dev *hdev,
 	struct drm_atomic_state *state;
 	struct drm_crtc_state *crtc_state;
 	struct exynos_drm_crtc_state *exynos_crtc_state;
-	struct dma_fence *wb_fence = NULL;
+	struct sync_file *wb_file = NULL;
 	int busy_retries = 0;
 	int i, ret;
 
 	drm_modeset_acquire_init(&ctx, 0);
 retry:
-	if (wb_fence) {
-		dma_fence_put(wb_fence);
-		wb_fence = NULL;
-	}
-
 	state = drm_atomic_state_alloc(drm_dev);
 	if (!state) {
 		ret = -ENOMEM;
@@ -2447,7 +2495,7 @@ retry:
 	}
 
 	if (wb_data) {
-		ret = hwc_setup_writeback(hdev, state, wb_data, &wb_fence);
+		ret = hwc_setup_writeback(hdev, state, wb_data, &wb_file);
 		if (ret) {
 			pr_err_ratelimited("exynos-fb-hwc: writeback setup failed (%d)\n", ret);
 			goto out_put_state;
@@ -2464,13 +2512,17 @@ retry:
 		goto out_put_state;
 	}
 
-	if (wb_fence_out) {
-		*wb_fence_out = wb_fence;
-		wb_fence = NULL;
+	if (wb_file_out) {
+		*wb_file_out = wb_file;
+		wb_file = NULL;
 	}
 
 out_put_state:
 	drm_atomic_state_put(state);
+	if (wb_file) {
+		fput(wb_file->file);
+		wb_file = NULL;
+	}
 	if (ret == -EDEADLK) {
 		drm_modeset_backoff(&ctx);
 		goto retry;
@@ -2497,8 +2549,6 @@ out_put_state:
 		goto retry;
 	}
 out_fini:
-	if (wb_fence)
-		dma_fence_put(wb_fence);
 	drm_modeset_drop_locks(&ctx);
 	drm_modeset_acquire_fini(&ctx);
 	return ret;
@@ -2535,7 +2585,7 @@ static bool hwc_queue_async_commit(struct exynos_fb_hwc_dev *hdev,
 				   struct dpu30_win_config_data *data)
 {
 	struct hwc_async_commit *ac;
-	int i, pending;
+	int pending;
 
 	ac = kzalloc(sizeof(*ac), GFP_KERNEL);
 	if (!ac)
@@ -2556,12 +2606,6 @@ static bool hwc_queue_async_commit(struct exynos_fb_hwc_dev *hdev,
 		hdev->presented_once = true;
 		hdev->has_pending_mode = false;
 	}
-	data->retire_fence = hwc_install_sync_fd(out_fence);
-	for (i = 0; i < DPU30_MAX_DECON_WIN; i++) {
-		if (hwc_is_buffer_state(data->config[i].state) ||
-		    data->config[i].state == DPU30_WIN_STATE_COLOR)
-			data->config[i].rel_fence = hwc_install_sync_fd(out_fence);
-	}
 	hdev->vsync_applied_time = ktime_get();
 
 	pending = atomic_inc_return(&hdev->pending_commits);
@@ -2571,14 +2615,16 @@ static bool hwc_queue_async_commit(struct exynos_fb_hwc_dev *hdev,
 }
 
 static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
-				 struct dpu30_win_config_data *data)
+				 struct dpu30_win_config_data *data,
+				 struct hwc_fence_fds *fences)
 {
 	struct decon_device *decon = hdev->decon;
 	struct drm_device *drm_dev = decon->drm_dev;
 	struct drm_crtc *crtc = &decon->crtc->base;
 	struct hwc_prepared_win wins[DPU30_MAX_DECON_WIN] = { };
 	struct drm_clip_rect partial_clip = { };
-	struct dma_fence *out_fence = NULL, *wb_fence = NULL;
+	struct dpu30_win_config *wb_cfg = &data->config[DPU30_MAX_DECON_WIN + 1];
+	struct dma_fence *out_fence = NULL;
 	struct dma_fence *mask_fence = NULL;
 	unsigned long used_dpp_mask = 0;
 	u32 req_w = 0, req_h = 0, req_fps = data->fps;
@@ -2590,7 +2636,7 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 	bool modeset_only = false;
 	bool has_active_win = false;
 	bool has_partial = false;
-	bool has_wb = false;
+	bool has_wb = wb_cfg->state == DPU30_WIN_STATE_BUFFER;
 	bool has_hdr_fd = false;
 	bool mask_changed;
 	bool can_defer;
@@ -2659,7 +2705,7 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 			hdev->pending_prefer_phs = prefer_phs;
 			hdev->has_pending_mode = true;
 		}
-		return hwc_finish_off_state_config(data);
+		return hwc_finish_off_state_config(data, fences, has_active_win, has_wb);
 	}
 
 	if (!(need_modeset || req_fps) && hdev->has_pending_mode) {
@@ -2679,8 +2725,6 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 		partial_clip.y2 = dst->y + dst->h;
 		has_partial = true;
 	}
-
-	has_wb = (data->config[DPU30_MAX_DECON_WIN + 1].state == DPU30_WIN_STATE_BUFFER);
 
 	for (i = 0; i < DPU30_MAX_DECON_WIN; i++) {
 		const struct dpu30_win_config *cfg = &data->config[i];
@@ -2745,6 +2789,16 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 		ret = -ENOMEM;
 		goto out_release_wins;
 	}
+	if (has_active_win) {
+		ret = hwc_reserve_retire_fds(data, fences, out_fence, true);
+		if (ret)
+			goto out_put_fence;
+	}
+	if (has_wb) {
+		ret = hwc_reserve_fence_fd(&wb_cfg->rel_fence);
+		if (ret)
+			goto out_put_fence;
+	}
 
 	cur_fps = crtc->state ? drm_mode_vrefresh(&crtc->state->mode) : 0;
 	fps_changed = req_fps && req_fps != cur_fps;
@@ -2783,12 +2837,8 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 					 has_wb ? data : NULL,
 					 req_w, req_h, req_fps,
 					 fp_mask, need_modeset, prefer_phs,
-					 modeset_only, out_fence, &wb_fence,
+					 modeset_only, out_fence, &fences->writeback,
 					 !can_defer);
-	if (ret == -ENODEV) {
-		ret = hwc_finish_off_state_config(data);
-		goto out_put_fence;
-	}
 
 	if (ret == -EBUSY && can_defer) {
 		if (hwc_queue_async_commit(hdev, wins, used_dpp_mask,
@@ -2803,12 +2853,13 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 						 fp_mask, need_modeset, prefer_phs,
 						 modeset_only, out_fence, NULL,
 						 true);
-		if (ret == -ENODEV) {
-			ret = hwc_finish_off_state_config(data);
-			goto out_put_fence;
-		}
 	}
 
+	if (ret == -ENODEV) {
+		hwc_finish_fence_fds(data, fences, false);
+		ret = hwc_finish_off_state_config(data, fences, has_active_win, has_wb);
+		goto out_put_fence;
+	}
 	if (ret)
 		goto out_put_fence;
 
@@ -2816,16 +2867,6 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 		hdev->presented_once = true;
 		hdev->has_pending_mode = false;
 	}
-
-	data->retire_fence = hwc_install_sync_fd(out_fence);
-	for (i = 0; i < DPU30_MAX_DECON_WIN; i++) {
-		if (hwc_is_buffer_state(data->config[i].state) ||
-		    data->config[i].state == DPU30_WIN_STATE_COLOR)
-			data->config[i].rel_fence = hwc_install_sync_fd(out_fence);
-	}
-	if (wb_fence)
-		data->config[DPU30_MAX_DECON_WIN + 1].rel_fence =
-			hwc_install_sync_fd(wb_fence);
 
 	data->extra.remained_frames = atomic_read(&hdev->pending_commits);
 	hdev->vsync_applied_time = ktime_get();
@@ -2845,8 +2886,6 @@ out_put_fence:
 	dma_fence_put(mask_fence);
 	if (out_fence)
 		dma_fence_put(out_fence);
-	if (wb_fence)
-		dma_fence_put(wb_fence);
 out_release_wins:
 	hwc_release_prepared_wins(wins);
 	return ret;
@@ -2856,6 +2895,7 @@ static int hwc_handle_win_config(struct exynos_fb_hwc_dev *hdev, unsigned long a
 				 bool is_old)
 {
 	struct dpu30_win_config_data *data;
+	struct hwc_fence_fds fences = { };
 	size_t user_sz = is_old ? sizeof(struct dpu30_win_config_data_old) :
 				  sizeof(struct dpu30_win_config_data);
 	int i, ret;
@@ -2874,10 +2914,11 @@ static int hwc_handle_win_config(struct exynos_fb_hwc_dev *hdev, unsigned long a
 		data->config[i].rel_fence = -1;
 
 	mutex_lock(&hdev->submit_lock);
-	ret = hwc_commit_win_config(hdev, data);
+	ret = hwc_commit_win_config(hdev, data, &fences);
 	mutex_unlock(&hdev->submit_lock);
 	if (!ret && copy_to_user((void __user *)arg, data, user_sz))
 		ret = -EFAULT;
+	hwc_finish_fence_fds(data, &fences, !ret);
 
 	kfree(data);
 	return ret;
