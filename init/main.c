@@ -1281,18 +1281,12 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 #endif
 	/* parameters may set static keys */
 	jump_label_init();
-	parse_early_param();
-	after_dashes = parse_args("Booting kernel",
-				  static_command_line, __start___param,
-				  __stop___param - __start___param,
-				  -1, -1, NULL, &unknown_bootoption);
-	if (!IS_ERR_OR_NULL(after_dashes))
-		parse_args("Setting init args", after_dashes, NULL, 0, -1, -1,
-			   NULL, set_init_arg);
-	if (extra_init_args)
-		parse_args("Setting extra init args", extra_init_args,
-			   NULL, 0, -1, -1, NULL, set_init_arg);
-
+	/*
+	 * Apply built-in defaults before parsing the command line.
+	 * These setters write fixed default values; running them
+	 * after parse_args() would silently discard bootloader
+	 * options such as superfloppy= or init_protection=.
+	 */
 	apply_selinux_mode_default();
 	apply_mass_storage_hack_default();
 	apply_default_sbwc_mode_default();
@@ -1307,6 +1301,17 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 #if !defined(CONFIG_DEFAULT_SUPPORT_AOSP)
 	apply_aosp_mode_default();
 #endif
+	parse_early_param();
+	after_dashes = parse_args("Booting kernel",
+				  static_command_line, __start___param,
+				  __stop___param - __start___param,
+				  -1, -1, NULL, &unknown_bootoption);
+	if (!IS_ERR_OR_NULL(after_dashes))
+		parse_args("Setting init args", after_dashes, NULL, 0, -1, -1,
+			   NULL, set_init_arg);
+	if (extra_init_args)
+		parse_args("Setting extra init args", extra_init_args,
+			   NULL, 0, -1, -1, NULL, set_init_arg);
 
 	pr_info("Workaround: aosp_mode=%s\n",
 		is_aosp_mode() ? "enabled" : "disabled");
