@@ -667,11 +667,12 @@ static void exynos_panel_enable(struct drm_bridge *bridge)
 	struct exynos_drm_connector_state *exynos_conn_state =
 		to_exynos_connector_state(exynos_conn->base.state);
 	const struct exynos_panel_funcs *funcs = ctx->desc->exynos_panel_func;
-	const struct drm_display_mode *current_mode = &ctx->current_mode->mode;
+	const struct drm_display_mode *current_mode =
+		ctx->current_mode ? &ctx->current_mode->mode : NULL;
 
 	if (exynos_conn_state->is_lp_transition && ctx->enabled) {
 		if (!ctx->desc->num_lp_modes && !exynos_conn_state->exynos_mode.is_lp_mode &&
-		    funcs && funcs->mode_set)
+		    current_mode && funcs && funcs->mode_set)
 			funcs->mode_set(ctx, ctx->current_mode, SEAMLESS_MODESET_LP);
 		panel_info(ctx, "skip in lp mode transition\n");
 		return;
@@ -700,7 +701,8 @@ static void exynos_panel_enable(struct drm_bridge *bridge)
 	if (drm_panel_enable(&ctx->panel))
 		return;
 
-	exynos_conn_state->adjusted_fps = drm_mode_vrefresh(current_mode);
+	if (current_mode)
+		exynos_conn_state->adjusted_fps = drm_mode_vrefresh(current_mode);
 }
 
 static void exynos_panel_pre_enable(struct drm_bridge *bridge)
@@ -712,7 +714,14 @@ static void exynos_panel_pre_enable(struct drm_bridge *bridge)
 
 	if (exynos_conn_state->is_lp_transition && ctx->enabled) {
 		panel_info(ctx, "skip in lp mode transition\n");
-		exynos_panel_set_drm_state(ctx, PANEL_DRM_STATE_LPM_ENABLED);
+		/* Wake-up from doze-suspend into NORMAL must not leave the
+		 * DRM state claiming LP is enabled: consumers gating on
+		 * PANEL_DRM_STATE_ENABLED (e.g. MAFPC frame waits) would
+		 * spuriously fail right after screen-on.
+		 */
+		exynos_panel_set_drm_state(ctx,
+			exynos_conn_state->exynos_mode.is_lp_mode ?
+			PANEL_DRM_STATE_LPM_ENABLED : PANEL_DRM_STATE_ENABLED);
 		return;
 	}
 
@@ -1224,8 +1233,19 @@ static void mcd_drm_panel_mode_set(struct exynos_panel *ctx,
 		return;
 
 	if (exit_lp) {
+		int retry = 3;
+
 		panel_info(ctx, "exit lp mode\n");
-		ret = call_mcd_panel_func(ctx->mcd_panel_dev, sleep_out);
+		/*
+		 * panel_sleep_out() returns -EAGAIN to ask the caller to
+		 * retry after its power-cycle instead of failing the mode
+		 * change outright. Leaving doze without retrying strands
+		 * the panel powered off while DECON runs the normal mode,
+		 * so a wake-up from doze shows a black screen.
+		 */
+		do {
+			ret = call_mcd_panel_func(ctx->mcd_panel_dev, sleep_out);
+		} while (ret == -EAGAIN && retry-- > 0);
 		if (ret < 0) {
 			panel_err(ctx, "failed to sleep_out(ret:%d)\n", ret);
 			return;

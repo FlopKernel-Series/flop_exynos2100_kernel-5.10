@@ -211,13 +211,17 @@ int radio_notifier(struct notifier_block *self, unsigned long size, void *buf)
 	param.dsi_freq = elem->dsi_freq;
 	param.osc_freq = elem->osc_freq;
 
-	if (IS_ENABLED(CONFIG_SOC_EXYNOS2100))
-		WRITE_ONCE(freq_hop->requested_osc, param.osc_freq);
-
 	ret = panel_set_freq_hop(to_panel_device(freq_hop), &param);
-	if (ret < 0)
+	if (ret < 0) {
 		pr_warn_ratelimited("FREQ_HOP: failed to request %u kHz: %d\n",
 				    param.dsi_freq, ret);
+	} else if (IS_ENABLED(CONFIG_SOC_EXYNOS2100)) {
+		/* Only advertise the OSC once the request was accepted,
+		 * otherwise FFC sequences would use an OSC the DSI clock
+		 * was never switched to.
+		 */
+		WRITE_ONCE(freq_hop->requested_osc, param.osc_freq);
+	}
 
 	return NOTIFY_DONE;
 }

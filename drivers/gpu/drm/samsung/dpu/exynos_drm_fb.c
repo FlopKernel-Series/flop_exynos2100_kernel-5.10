@@ -864,8 +864,10 @@ void exynos_atomic_commit_tail(struct drm_atomic_state *old_state)
 			to_exynos_crtc_state(new_crtc_state);
 
 		/* An fbdev update supplies a retire fence for one CRTC. */
-		if (exynos_state->hwc_retire_fence)
+		if (exynos_state->hwc_retire_fence) {
+			dma_fence_put(hwc_retire_fence);
 			hwc_retire_fence = dma_fence_get(exynos_state->hwc_retire_fence);
+		}
 
 		exynos_crtc = to_exynos_crtc(crtc);
 		if (hibernation_crtc_mask & drm_crtc_mask(crtc))

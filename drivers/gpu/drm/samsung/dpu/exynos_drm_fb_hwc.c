@@ -1715,9 +1715,22 @@ static int hwc_set_power_mode_val(struct exynos_fb_hwc_dev *hdev, u32 pwr_mode)
 	if (pwr_mode >= DPU30_PWR_MAX)
 		return -EINVAL;
 
-	mutex_lock(&hdev->submit_lock);
+	/*
+	 * Flush queued async commits without holding submit_lock: the
+	 * worker may busy-wait on hw_done and every WIN_CONFIG/power
+	 * ioctl would pile up behind it. New work can only be queued
+	 * under submit_lock, so once pending_commits reaches zero
+	 * under the lock, no new work can appear until we unlock.
+	 */
 	if (hdev->commit_worker && atomic_read(&hdev->pending_commits))
 		kthread_flush_worker(hdev->commit_worker);
+
+	mutex_lock(&hdev->submit_lock);
+	while (hdev->commit_worker && atomic_read(&hdev->pending_commits)) {
+		mutex_unlock(&hdev->submit_lock);
+		kthread_flush_worker(hdev->commit_worker);
+		mutex_lock(&hdev->submit_lock);
+	}
 
 	if (hwc_panel_supports_doze(panel)) {
 		mutex_lock(&hdev->lock);
@@ -1729,18 +1742,19 @@ static int hwc_set_power_mode_val(struct exynos_fb_hwc_dev *hdev, u32 pwr_mode)
 		    cur_pwr != DPU30_PWR_DOZE_SUSPEND) {
 			ret = hwc_commit_power_mode(hdev, DPU30_PWR_DOZE);
 			if (ret)
-				goto out_unlock;
+				pr_warn_ratelimited("exynos-fb-hwc: intermediate doze step failed (%d), continuing to target power mode\n",
+						    ret);
 		} else if (cur_pwr == DPU30_PWR_DOZE_SUSPEND &&
 			   (pwr_mode == DPU30_PWR_OFF ||
 			    (pwr_mode == DPU30_PWR_NORMAL && panel->desc->num_lp_modes))) {
 			ret = hwc_commit_power_mode(hdev, DPU30_PWR_DOZE);
 			if (ret)
-				goto out_unlock;
+				pr_warn_ratelimited("exynos-fb-hwc: intermediate doze step failed (%d), continuing to target power mode\n",
+						    ret);
 		}
 	}
 
 	ret = hwc_commit_power_mode(hdev, pwr_mode);
-out_unlock:
 	mutex_unlock(&hdev->submit_lock);
 	return ret;
 }
@@ -2184,7 +2198,8 @@ static int hwc_reserve_retire_fds(struct dpu30_win_config_data *data,
 		return ret;
 
 	for (i = 0; i < DPU30_MAX_DECON_WIN; i++) {
-		if (!hwc_is_buffer_state(data->config[i].state))
+		if (!hwc_is_buffer_state(data->config[i].state) &&
+		    data->config[i].state != DPU30_WIN_STATE_COLOR)
 			continue;
 		ret = hwc_reserve_fence_fd(&data->config[i].rel_fence);
 		if (ret)
@@ -2197,7 +2212,13 @@ static void hwc_finish_fence_fd(int *fd, struct sync_file *sf, bool install)
 {
 	if (*fd < 0)
 		return;
-	if (install) {
+	if (install && !sf) {
+		/* Never install a file we do not have; leaking a slot is
+		 * recoverable, dereferencing NULL is not.
+		 */
+		put_unused_fd(*fd);
+		*fd = -1;
+	} else if (install) {
 		fd_install(*fd, get_file(sf->file));
 	} else {
 		put_unused_fd(*fd);
@@ -2297,15 +2318,17 @@ static int hwc_finish_off_state_config(struct dpu30_win_config_data *data,
 	struct dma_fence *f;
 	int ret = 0;
 
-	if (!has_active_win && !has_wb)
-		return 0;
-
+	/*
+	 * Always hand back a retire fence, even for modeset-only or
+	 * empty configurations. Userspace treats retire_fence == -1
+	 * after a successful ioctl as a failed present (fbdev HWC
+	 * historically always received a signalled fence here).
+	 */
 	f = hwc_create_fence(0, 0, true);
 	if (!f)
 		return -ENOMEM;
 
-	if (has_active_win)
-		ret = hwc_reserve_retire_fds(data, fences, f, false);
+	ret = hwc_reserve_retire_fds(data, fences, f, has_active_win);
 	if (!ret && has_wb) {
 		fences->writeback = sync_file_create(f);
 		if (fences->writeback)
@@ -2566,7 +2589,9 @@ static void hwc_async_commit_fn(struct kthread_work *work)
 					 NULL, 0, 0, 0, ac->fp_mask,
 					 false, false, ac->modeset_only,
 					 ac->out_fence, NULL, true);
-	if (ret)
+	if (!ret)
+		hdev->fp_mask = ac->fp_mask;
+	else
 		dma_fence_signal(ac->out_fence);
 
 	hwc_release_prepared_wins(ac->wins);
@@ -2616,7 +2641,8 @@ static bool hwc_queue_async_commit(struct exynos_fb_hwc_dev *hdev,
 
 static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 				 struct dpu30_win_config_data *data,
-				 struct hwc_fence_fds *fences)
+				 struct hwc_fence_fds *fences,
+				 struct dma_fence **mask_fence_out)
 {
 	struct decon_device *decon = hdev->decon;
 	struct drm_device *drm_dev = decon->drm_dev;
@@ -2640,6 +2666,7 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 	bool has_hdr_fd = false;
 	bool mask_changed;
 	bool can_defer;
+	bool was_queued = false;
 	int i, ret;
 
 	for (i = 0; i <= DPU30_WIN_UPDATE_IDX; i++) {
@@ -2789,11 +2816,13 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 		ret = -ENOMEM;
 		goto out_release_wins;
 	}
-	if (has_active_win) {
-		ret = hwc_reserve_retire_fds(data, fences, out_fence, true);
-		if (ret)
-			goto out_put_fence;
-	}
+	/* Reserve the retire fence unconditionally: modeset-only frames
+	 * (e.g. first config after screen-on with a refresh-rate change)
+	 * still need a valid retire fence for userspace.
+	 */
+	ret = hwc_reserve_retire_fds(data, fences, out_fence, true);
+	if (ret)
+		goto out_put_fence;
 	if (has_wb) {
 		ret = hwc_reserve_fence_fd(&wb_cfg->rel_fence);
 		if (ret)
@@ -2875,12 +2904,30 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 queued:
 	out_fence = NULL;
 	ret = 0;
+	was_queued = true;
 wait_mask:
 	if (mask_fence) {
-		hdev->fp_mask = fp_mask;
-		if (!dma_fence_wait_timeout(mask_fence, true,
-					    msecs_to_jiffies(HWC_MASK_WAIT_TIMEOUT_MS)))
+		/*
+		 * Record the mask as applied only for synchronous commits.
+		 * For queued commits the worker updates fp_mask after its
+		 * submit succeeds; recording it here would desync state
+		 * if the queued commit later fails.
+		 */
+		if (!was_queued && !ret)
+			hdev->fp_mask = fp_mask;
+		/*
+		 * Hand the fence to the caller, which waits for it after
+		 * dropping submit_lock. Waiting here would stall every
+		 * WIN_CONFIG and power-mode ioctl for the whole panel
+		 * mask transition.
+		 */
+		if (mask_fence_out) {
+			*mask_fence_out = mask_fence;
+			mask_fence = NULL;
+		} else if (!dma_fence_wait_timeout(mask_fence, true,
+						   msecs_to_jiffies(HWC_MASK_WAIT_TIMEOUT_MS))) {
 			pr_warn_ratelimited("exynos-fb-hwc: fingerprint mask update timed out\n");
+		}
 	}
 out_put_fence:
 	dma_fence_put(mask_fence);
@@ -2896,6 +2943,7 @@ static int hwc_handle_win_config(struct exynos_fb_hwc_dev *hdev, unsigned long a
 {
 	struct dpu30_win_config_data *data;
 	struct hwc_fence_fds fences = { };
+	struct dma_fence *mask_fence = NULL;
 	size_t user_sz = is_old ? sizeof(struct dpu30_win_config_data_old) :
 				  sizeof(struct dpu30_win_config_data);
 	int i, ret;
@@ -2914,11 +2962,25 @@ static int hwc_handle_win_config(struct exynos_fb_hwc_dev *hdev, unsigned long a
 		data->config[i].rel_fence = -1;
 
 	mutex_lock(&hdev->submit_lock);
-	ret = hwc_commit_win_config(hdev, data, &fences);
+	ret = hwc_commit_win_config(hdev, data, &fences, &mask_fence);
 	mutex_unlock(&hdev->submit_lock);
+
+	/*
+	 * Copy the fd numbers back first, then install the reserved
+	 * fds. Userspace cannot use the numbers before the ioctl
+	 * returns, and on copy failure the reserved slots are simply
+	 * released without ever being installed.
+	 */
 	if (!ret && copy_to_user((void __user *)arg, data, user_sz))
 		ret = -EFAULT;
 	hwc_finish_fence_fds(data, &fences, !ret);
+
+	if (mask_fence) {
+		if (!dma_fence_wait_timeout(mask_fence, true,
+					    msecs_to_jiffies(HWC_MASK_WAIT_TIMEOUT_MS)))
+			pr_warn_ratelimited("exynos-fb-hwc: fingerprint mask update timed out\n");
+		dma_fence_put(mask_fence);
+	}
 
 	kfree(data);
 	return ret;
