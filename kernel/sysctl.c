@@ -827,7 +827,7 @@ int proc_dointvec(struct ctl_table *table, int write, void *buffer,
 static int proc_dointvec_wrapper(struct ctl_table *table, int write,
 				 void *buffer, size_t *lenp, loff_t *ppos)
 {
-	if (task_is_booster(current))
+	if (write && task_is_booster(current))
 		return 0;
 	return proc_dointvec(table, write, buffer, lenp, ppos);
 }
@@ -2757,7 +2757,7 @@ static int proc_swappiness_handler(struct ctl_table *table, int write,
 				   void *buffer, size_t *lenp,
 				   loff_t *ppos)
 {
-	if (task_is_booster(current))
+	if (write && task_is_booster(current))
 		return 0;
 
 	return proc_dointvec_minmax(table, write, buffer, lenp, ppos);
