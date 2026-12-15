@@ -29,7 +29,8 @@
 #include "secure_buffer.h"
 #include "heap_private.h"
 
-static struct dma_iovm_map *dma_iova_create(struct dma_buf_attachment *a)
+static struct dma_iovm_map *dma_iova_create(struct dma_buf_attachment *a,
+					    enum dma_data_direction direction)
 {
 	struct samsung_dma_buffer *buffer = a->dmabuf->priv;
 	struct dma_iovm_map *iovm_map;
@@ -54,6 +55,7 @@ static struct dma_iovm_map *dma_iova_create(struct dma_buf_attachment *a)
 
 	iovm_map->dev = a->dev;
 	iovm_map->attrs = a->dma_map_attrs;
+	iovm_map->direction = direction;
 
 	return iovm_map;
 }
@@ -77,7 +79,8 @@ static void dma_iova_release(struct dma_buf *dmabuf)
 		list_del(&iovm_map->list);
 		if (!dma_heap_tzmp_buffer(iovm_map->dev, buffer->flags))
 			dma_unmap_sgtable(iovm_map->dev, &iovm_map->table,
-					  DMA_TO_DEVICE, DMA_ATTR_SKIP_CPU_SYNC);
+					  iovm_map->direction,
+					  DMA_ATTR_SKIP_CPU_SYNC);
 		dma_iova_remove(iovm_map);
 	}
 }
@@ -86,7 +89,8 @@ static void dma_iova_release(struct dma_buf *dmabuf)
 #define DMA_MAP_ATTRS(attrs)	((attrs) & DMA_MAP_ATTRS_MASK)
 
 /* this function should only be called while buffer->lock is held */
-static struct dma_iovm_map *dma_find_iovm_map(struct dma_buf_attachment *a)
+static struct dma_iovm_map *dma_find_iovm_map(struct dma_buf_attachment *a,
+					      enum dma_data_direction direction)
 {
 	struct samsung_dma_buffer *buffer = a->dmabuf->priv;
 	struct dma_iovm_map *iovm_map;
@@ -106,6 +110,9 @@ static struct dma_iovm_map *dma_find_iovm_map(struct dma_buf_attachment *a)
 	attrs = DMA_MAP_ATTRS(a->dma_map_attrs);
 
 	list_for_each_entry(iovm_map, &buffer->attachments, list) {
+		if (iovm_map->direction != direction)
+			continue;
+
 		/*
 		 * Condition to re-use iovm_map:
 		 *
@@ -128,28 +135,21 @@ static struct dma_iovm_map *dma_find_iovm_map(struct dma_buf_attachment *a)
 	return NULL;
 }
 
-static struct dma_iovm_map *dma_put_iovm_map(struct dma_buf_attachment *a)
+static void dma_put_iovm_map(struct dma_buf_attachment *a, struct sg_table *table)
 {
 	struct samsung_dma_buffer *buffer = a->dmabuf->priv;
-	struct dma_iovm_map *iovm_map;
+	struct dma_iovm_map *iovm_map = container_of(table, struct dma_iovm_map, table);
 
 	mutex_lock(&buffer->lock);
-	iovm_map = dma_find_iovm_map(a);
-	if (iovm_map) {
-		iovm_map->mapcnt--;
-
-		if (!iovm_map->mapcnt && (a->dma_map_attrs & DMA_ATTR_SKIP_LAZY_UNMAP)) {
-			list_del(&iovm_map->list);
-			if (!dma_heap_tzmp_buffer(iovm_map->dev, buffer->flags))
-				dma_unmap_sgtable(iovm_map->dev, &iovm_map->table,
-						  DMA_TO_DEVICE, DMA_ATTR_SKIP_CPU_SYNC);
-			dma_iova_remove(iovm_map);
-			iovm_map = NULL;
-		}
+	iovm_map->mapcnt--;
+	if (!iovm_map->mapcnt && (a->dma_map_attrs & DMA_ATTR_SKIP_LAZY_UNMAP)) {
+		list_del(&iovm_map->list);
+		if (!dma_heap_tzmp_buffer(iovm_map->dev, buffer->flags))
+			dma_unmap_sgtable(iovm_map->dev, table, iovm_map->direction,
+					  DMA_ATTR_SKIP_CPU_SYNC);
+		dma_iova_remove(iovm_map);
 	}
 	mutex_unlock(&buffer->lock);
-
-	return iovm_map;
 }
 
 static void show_dmabuf_status(struct device *dev)
@@ -171,7 +171,7 @@ static struct dma_iovm_map *dma_get_iovm_map(struct dma_buf_attachment *a,
 	int ret;
 
 	mutex_lock(&buffer->lock);
-	iovm_map = dma_find_iovm_map(a);
+	iovm_map = dma_find_iovm_map(a, direction);
 	if (iovm_map) {
 		iovm_map->mapcnt++;
 		mutex_unlock(&buffer->lock);
@@ -179,7 +179,7 @@ static struct dma_iovm_map *dma_get_iovm_map(struct dma_buf_attachment *a,
 	}
 	mutex_unlock(&buffer->lock);
 
-	iovm_map = dma_iova_create(a);
+	iovm_map = dma_iova_create(a, direction);
 	if (!iovm_map)
 		return NULL;
 
@@ -202,7 +202,7 @@ static struct dma_iovm_map *dma_get_iovm_map(struct dma_buf_attachment *a,
 	}
 
 	mutex_lock(&buffer->lock);
-	dup_iovm_map = dma_find_iovm_map(a);
+	dup_iovm_map = dma_find_iovm_map(a, direction);
 	if (!dup_iovm_map) {
 		list_add(&iovm_map->list, &buffer->attachments);
 	} else {
@@ -244,14 +244,13 @@ static void samsung_heap_unmap_dma_buf(struct dma_buf_attachment *a,
 				       enum dma_data_direction direction)
 {
 	struct samsung_dma_buffer *buffer = a->dmabuf->priv;
-	struct dma_iovm_map *iovm_map;
 
 	dma_heap_event_begin();
 
 	if (!dma_heap_skip_cache_ops(buffer->flags))
 		dma_sync_sgtable_for_cpu(a->dev, table, direction);
 
-	iovm_map = dma_put_iovm_map(a);
+	dma_put_iovm_map(a, table);
 	dmabuf_trace_unmap(a);
 
 	dma_heap_event_record(DMA_HEAP_EVENT_DMA_UNMAP, a->dmabuf, begin);
