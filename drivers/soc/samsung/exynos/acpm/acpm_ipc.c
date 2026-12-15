@@ -381,10 +381,11 @@ static bool check_response(struct acpm_ipc_ch *channel, struct ipc_config *cfg)
 	struct list_head *cb_list = &channel->list;
 	struct callback_info *cb;
 	unsigned int tmp_seq_num;
+	unsigned long flags;
 	bool ret = true;
 	unsigned int i;
 
-	mutex_lock(&channel->rx_lock);
+	spin_lock_irqsave(&channel->rx_lock, flags);
 	/* IPC command dequeue */
 	front = __raw_readl(channel->rx_ch.front);
 	rear = __raw_readl(channel->rx_ch.rear);
@@ -398,8 +399,6 @@ static bool check_response(struct acpm_ipc_ch *channel, struct ipc_config *cfg)
 		if (tmp_seq_num == ((cfg->cmd[0] >> ACPM_IPC_PROTOCOL_SEQ_NUM) & 0x3f)) {
 			memcpy_align_4(cfg->cmd, channel->rx_ch.base + channel->rx_ch.size * i,
 					channel->rx_ch.size);
-			memcpy_align_4(channel->cmd, channel->rx_ch.base + channel->rx_ch.size * i,
-					channel->rx_ch.size);
 
 			/* i: target command, rear: another command
 			 * 1. i index command dequeue
@@ -410,10 +409,6 @@ static bool check_response(struct acpm_ipc_ch *channel, struct ipc_config *cfg)
 				memcpy_align_4(channel->rx_ch.base + channel->rx_ch.size * i,
 						channel->rx_ch.base + channel->rx_ch.size * rear,
 						channel->rx_ch.size);
-
-			list_for_each_entry(cb, cb_list, list)
-				if (cb && cb->ipc_callback)
-					cb->ipc_callback(channel->cmd, channel->rx_ch.size);
 
 			rear++;
 			rear = rear % channel->rx_ch.len;
@@ -428,14 +423,19 @@ static bool check_response(struct acpm_ipc_ch *channel, struct ipc_config *cfg)
 				}
 			}
 			ret = false;
-			channel->seq_num_flag[tmp_seq_num] = 0;
+			WRITE_ONCE(channel->seq_num_flag[tmp_seq_num], 0);
 			break;
 		}
 		i++;
 		i = i % channel->rx_ch.len;
 	}
 
-	mutex_unlock(&channel->rx_lock);
+	spin_unlock_irqrestore(&channel->rx_lock, flags);
+
+	if (!ret)
+		list_for_each_entry(cb, cb_list, list)
+			if (cb->ipc_callback)
+				cb->ipc_callback(cfg->cmd, channel->rx_ch.size);
 
 	return ret;
 }
@@ -446,12 +446,13 @@ static void dequeue_policy(struct acpm_ipc_ch *channel)
 	unsigned int rear;
 	struct list_head *cb_list = &channel->list;
 	struct callback_info *cb;
+	unsigned long flags;
 
-	mutex_lock(&channel->rx_lock);
+	spin_lock_irqsave(&channel->rx_lock, flags);
 
 	if (channel->type == TYPE_BUFFER) {
 		memcpy_align_4(channel->cmd, channel->rx_ch.base, channel->rx_ch.size);
-		mutex_unlock(&channel->rx_lock);
+		spin_unlock_irqrestore(&channel->rx_lock, flags);
 		list_for_each_entry(cb, cb_list, list)
 			if (cb && cb->ipc_callback)
 				cb->ipc_callback(channel->cmd, channel->rx_ch.size);
@@ -467,24 +468,28 @@ static void dequeue_policy(struct acpm_ipc_ch *channel)
 		memcpy_align_4(channel->cmd, channel->rx_ch.base + channel->rx_ch.size * rear,
 				channel->rx_ch.size);
 
-		list_for_each_entry(cb, cb_list, list)
-			if (cb && cb->ipc_callback)
-				cb->ipc_callback(channel->cmd, channel->rx_ch.size);
-
 		if (channel->rx_ch.len == (rear + 1))
 			rear = 0;
 		else
 			rear++;
 
+		__raw_writel(rear, channel->rx_ch.rear);
+		spin_unlock_irqrestore(&channel->rx_lock, flags);
+
+		list_for_each_entry(cb, cb_list, list)
+			if (cb && cb->ipc_callback)
+				cb->ipc_callback(channel->cmd, channel->rx_ch.size);
+
 		if (!channel->polling)
 			complete(&channel->wait);
 
-		__raw_writel(rear, channel->rx_ch.rear);
+		spin_lock_irqsave(&channel->rx_lock, flags);
 		front = __raw_readl(channel->rx_ch.front);
+		rear = __raw_readl(channel->rx_ch.rear);
 	}
 
+	spin_unlock_irqrestore(&channel->rx_lock, flags);
 	acpm_log_idx_update();
-	mutex_unlock(&channel->rx_lock);
 }
 
 static irqreturn_t acpm_ipc_irq_handler(int irq, void *data)
@@ -610,13 +615,14 @@ int __acpm_ipc_send_data(unsigned int channel_id, struct ipc_config *cfg, bool w
 	u32 retry_cnt = 0;
 	u32 tmp_seq_num;
 	u32 seq_cnt = 0;
+	unsigned long flags;
 
 	if (channel_id >= acpm_ipc->num_channels && !cfg)
 		return -EIO;
 
 	channel = &acpm_ipc->channel[channel_id];
 
-	mutex_lock(&channel->tx_lock);
+	spin_lock_irqsave(&channel->tx_lock, flags);
 
 	front = __raw_readl(channel->tx_ch.front);
 	rear = __raw_readl(channel->tx_ch.rear);
@@ -629,15 +635,15 @@ int __acpm_ipc_send_data(unsigned int channel_id, struct ipc_config *cfg, bool w
 	/* buffer full check */
 	UNTIL_EQUAL(true, tmp_index != __raw_readl(channel->tx_ch.rear), timeout_flag);
 	if (timeout_flag) {
+		spin_unlock_irqrestore(&channel->tx_lock, flags);
 		acpm_log_print();
 		acpm_debug->debug_log_level = 1;
-		mutex_unlock(&channel->tx_lock);
 		pr_err("[%s] tx buffer full! timeout!!!\n", __func__);
 		return -ETIMEDOUT;
 	}
 
 	if (!cfg->cmd) {
-		mutex_unlock(&channel->tx_lock);
+		spin_unlock_irqrestore(&channel->tx_lock, flags);
 		return -EIO;
 	}
 
@@ -659,10 +665,10 @@ int __acpm_ipc_send_data(unsigned int channel_id, struct ipc_config *cfg, bool w
 			BUG();
 		}
 
-	} while (channel->seq_num_flag[tmp_seq_num]);
+	} while (READ_ONCE(channel->seq_num_flag[tmp_seq_num]));
 
 	channel->seq_num = tmp_seq_num;
-	channel->seq_num_flag[channel->seq_num] = cfg->cmd[0] | (0x1 << 31);
+	WRITE_ONCE(channel->seq_num_flag[tmp_seq_num], cfg->cmd[0] | BIT(31));
 
 	cfg->cmd[0] &= ~(0x3f << ACPM_IPC_PROTOCOL_SEQ_NUM);
 	cfg->cmd[0] |= (channel->seq_num & 0x3f) << ACPM_IPC_PROTOCOL_SEQ_NUM;
@@ -677,14 +683,14 @@ int __acpm_ipc_send_data(unsigned int channel_id, struct ipc_config *cfg, bool w
 	ret = enqueue_indirection_cmd(channel, cfg);
 	if (ret) {
 		pr_err("[ACPM] indirection command fail %d\n", ret);
-		mutex_unlock(&channel->tx_lock);
+		spin_unlock_irqrestore(&channel->tx_lock, flags);
 		return ret;
 	}
 
 	writel(tmp_index, channel->tx_ch.front);
 
 	apm_interrupt_gen(channel->id);
-	mutex_unlock(&channel->tx_lock);
+	spin_unlock_irqrestore(&channel->tx_lock, flags);
 
 	if (channel->polling && cfg->response) {
 retry:
@@ -738,7 +744,8 @@ retry:
 			acpm_ramdump();
 
 			dump_stack();
-			msleep(1000);
+			if (preemptible())
+				msleep(1000);
 			dbg_snapshot_expire_watchdog();
 		}
 
@@ -767,7 +774,7 @@ int acpm_ipc_send_data_lazy(unsigned int channel_id, struct ipc_config *cfg)
 {
 	int ret;
 
-	if (is_rt_dl_task_policy())
+	if (preemptible() && is_rt_dl_task_policy())
 		ret = __acpm_ipc_send_data(channel_id, cfg, true);
 	else
 		ret = __acpm_ipc_send_data(channel_id, cfg, false);
@@ -879,8 +886,8 @@ static int channel_init(void)
 				acpm_ipc->channel[i].tx_ch.size, GFP_KERNEL);
 
 		init_completion(&acpm_ipc->channel[i].wait);
-		mutex_init(&acpm_ipc->channel[i].rx_lock);
-		mutex_init(&acpm_ipc->channel[i].tx_lock);
+		spin_lock_init(&acpm_ipc->channel[i].rx_lock);
+		spin_lock_init(&acpm_ipc->channel[i].tx_lock);
 		mutex_init(&acpm_ipc->channel[i].ch_lock);
 		INIT_LIST_HEAD(&acpm_ipc->channel[i].list);
 	}

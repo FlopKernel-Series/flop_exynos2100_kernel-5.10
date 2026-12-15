@@ -31,8 +31,8 @@ struct acpm_ipc_ch {
 	unsigned int seq_num;
 	u32 seq_num_flag[SEQUENCE_NUM_MAX];
 	unsigned int *cmd;
-	struct mutex rx_lock;
-	struct mutex tx_lock;
+	spinlock_t rx_lock; /* RX ring and firmware rear pointer */
+	spinlock_t tx_lock; /* TX ring and sequence number allocation */
 	struct mutex ch_lock;
 
 	struct completion wait;
