@@ -1351,6 +1351,10 @@ static int fk_feature_get_state(u32 feature_id, u64 *value, bool *supported)
 	case FK_FEATURE_AOSP_MODE:
 		*value = is_aosp_mode();
 		break;
+	case FK_FEATURE_AOSP_NODRM:
+		*supported = IS_ENABLED(CONFIG_DRM_SAMSUNG_DPU30_FBDEV);
+		*value = is_aosp_nodrm_enabled();
+		break;
 	case FK_FEATURE_SUPERFLOPPY:
 		*value = get_superfloppy_mode();
 		break;
@@ -1368,6 +1372,9 @@ static int fk_feature_get_state(u32 feature_id, u64 *value, bool *supported)
 
 	return 0;
 }
+
+static int fk_feature_get_info_by_id(u32 feature_id,
+				     struct prctl_fk_feature_info *info);
 
 static int fk_feature_get_info_by_index(u32 index,
 					struct prctl_fk_feature_info *info)
@@ -1578,6 +1585,10 @@ static int fk_feature_get_info_by_index(u32 index,
 		return 0;
 	}
 
+	index--;
+	if (index == 0)
+		return fk_feature_get_info_by_id(FK_FEATURE_AOSP_NODRM, info);
+
 	return -ENOENT;
 }
 
@@ -1626,6 +1637,9 @@ static int fk_feature_get_info_by_id(u32 feature_id,
 		break;
 	case FK_FEATURE_AOSP_MODE:
 		strscpy(info->name, "aosp_mode", sizeof(info->name));
+		break;
+	case FK_FEATURE_AOSP_NODRM:
+		strscpy(info->name, "aosp_nodrm", sizeof(info->name));
 		break;
 	case FK_FEATURE_SUPERFLOPPY:
 		strscpy(info->name, "superfloppy", sizeof(info->name));

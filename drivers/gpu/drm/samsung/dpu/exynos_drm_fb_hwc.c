@@ -3216,15 +3216,17 @@ static void hwc_set_rt_prio(struct task_struct *task)
 int exynos_drm_fb_hwc_init(struct drm_device *drm_dev, struct fb_info *fb0)
 {
 	struct exynos_fb_hwc_ctx *ctx;
-	int i;
+	int i, ret;
 
 	if (!fb0)
-		return 0;
+		return -ENODEV;
 
 	mutex_lock(&hwc_global_lock);
 	if (hwc_global_ctx) {
+		ret = hwc_global_ctx->drm_dev == drm_dev && hwc_global_ctx->devs[0] ?
+			0 : -ENODEV;
 		mutex_unlock(&hwc_global_lock);
-		return 0;
+		return ret;
 	}
 
 	ctx = kzalloc(sizeof(*ctx), GFP_KERNEL);
@@ -3301,8 +3303,9 @@ int exynos_drm_fb_hwc_init(struct drm_device *drm_dev, struct fb_info *fb0)
 	}
 
 	hwc_global_ctx = ctx;
+	ret = ctx->devs[0] ? 0 : -ENODEV;
 	mutex_unlock(&hwc_global_lock);
-	return 0;
+	return ret;
 }
 EXPORT_SYMBOL_GPL(exynos_drm_fb_hwc_init);
 

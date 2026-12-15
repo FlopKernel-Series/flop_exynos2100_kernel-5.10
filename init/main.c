@@ -239,6 +239,21 @@ bool is_aosp_mode(void)
 EXPORT_SYMBOL(is_aosp_mode);
 #endif
 
+static bool aosp_nodrm __ro_after_init;
+static char aosp_nodrm_default_arg[] __initdata __used = "aosp_nodrm=0";
+
+static int __init set_aosp_nodrm(char *val)
+{
+	return !kstrtobool(val, &aosp_nodrm);
+}
+__setup("aosp_nodrm=", set_aosp_nodrm);
+
+bool is_aosp_nodrm_enabled(void)
+{
+	return IS_ENABLED(CONFIG_DRM_SAMSUNG_DPU30_FBDEV) && aosp_nodrm;
+}
+EXPORT_SYMBOL(is_aosp_nodrm_enabled);
+
 static signed char superfloppy_mode;
 static char superfloppy_default_arg[] = "superfloppy=0";
 DEFINE_STATIC_KEY_FALSE(superfloppy_mode_key);
@@ -1282,6 +1297,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	/* parameters may set static keys */
 	jump_label_init();
 	parse_early_param();
+	aosp_nodrm = READ_ONCE(aosp_nodrm_default_arg[sizeof("aosp_nodrm=") - 1]) == '1';
 	after_dashes = parse_args("Booting kernel",
 				  static_command_line, __start___param,
 				  __stop___param - __start___param,

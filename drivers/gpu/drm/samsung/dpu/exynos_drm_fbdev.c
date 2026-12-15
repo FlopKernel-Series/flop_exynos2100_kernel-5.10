@@ -16,11 +16,13 @@
 #include <drm/drm_crtc.h>
 #include <drm/drm_fb_helper.h>
 #include <drm/drm_crtc_helper.h>
+#include <drm/drm_file.h>
 #include <drm/drm_fourcc.h>
 
 #include <linux/console.h>
 #include <linux/dma-buf.h>
 #include <linux/dma-heap.h>
+#include <linux/floppykernel.h>
 
 #include <exynos_drm_drv.h>
 #include <exynos_drm_fb.h>
@@ -251,7 +253,16 @@ int exynos_drm_fbdev_init(struct drm_device *dev)
 		goto err_setup;
 	}
 
-	exynos_drm_fb_hwc_init(dev, helper->fbdev);
+	ret = exynos_drm_fb_hwc_init(dev, helper->fbdev);
+	if (is_aosp_nodrm_enabled()) {
+		if (helper->deferred_setup ||
+		    (!ret && helper->fbdev && helper->fbdev->node == 0)) {
+			/* Hotplug uevents require the DRM device to stay registered. */
+			dev->primary->kdev->devt = 0;
+		} else {
+			drm_warn(dev, "aosp_nodrm: primary fbdev HWC unavailable\n");
+		}
+	}
 
 	return 0;
 

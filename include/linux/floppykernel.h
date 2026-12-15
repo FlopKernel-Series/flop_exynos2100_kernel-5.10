@@ -27,6 +27,7 @@ enum fk_feature_id {
 	FK_FEATURE_DEFAULT_SBWC_MODE = 11,
 	FK_FEATURE_PANEL_LEGACY_MODE = 12,
 	FK_FEATURE_SUPERFLOPPY = 13,
+	FK_FEATURE_AOSP_NODRM = 14,
 };
 
 enum fk_selinux_mode {
@@ -60,6 +61,7 @@ bool is_mass_storage_hack_enabled(void);
 int get_selinux_mode(void);
 int get_default_sbwc_mode(void);
 bool is_panel_legacy_mode(void);
+bool is_aosp_nodrm_enabled(void);
 bool is_usb_aoffload_disabled(void);
 bool is_usb_sl_disabled(void);
 bool init_protection_enabled(void);
