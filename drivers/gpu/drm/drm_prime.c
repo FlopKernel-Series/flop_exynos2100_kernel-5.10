@@ -917,10 +917,11 @@ struct dma_buf *drm_gem_prime_export(struct drm_gem_object *obj,
 EXPORT_SYMBOL(drm_gem_prime_export);
 
 /**
- * drm_gem_prime_import_dev - core implementation of the import callback
+ * drm_gem_prime_import_dev_dir - import with the given DMA direction
  * @dev: drm_device to import into
  * @dma_buf: dma-buf object to import
  * @attach_dev: struct device to dma_buf attach
+ * @dir: direction of DMA access
  *
  * This is the core of drm_gem_prime_import(). It's designed to be called by
  * drivers who want to use a different device structure than &drm_device.dev for
@@ -930,9 +931,10 @@ EXPORT_SYMBOL(drm_gem_prime_export);
  * Drivers must arrange to call drm_prime_gem_destroy() from their
  * &drm_gem_object_funcs.free hook when using this function.
  */
-struct drm_gem_object *drm_gem_prime_import_dev(struct drm_device *dev,
-					    struct dma_buf *dma_buf,
-					    struct device *attach_dev)
+struct drm_gem_object *drm_gem_prime_import_dev_dir(struct drm_device *dev,
+						    struct dma_buf *dma_buf,
+						    struct device *attach_dev,
+						    enum dma_data_direction dir)
 {
 	struct dma_buf_attachment *attach;
 	struct sg_table *sgt;
@@ -960,7 +962,7 @@ struct drm_gem_object *drm_gem_prime_import_dev(struct drm_device *dev,
 
 	get_dma_buf(dma_buf);
 
-	sgt = dma_buf_map_attachment(attach, DMA_BIDIRECTIONAL);
+	sgt = dma_buf_map_attachment(attach, dir);
 	if (IS_ERR(sgt)) {
 		ret = PTR_ERR(sgt);
 		goto fail_detach;
@@ -974,16 +976,27 @@ struct drm_gem_object *drm_gem_prime_import_dev(struct drm_device *dev,
 
 	obj->import_attach = attach;
 	obj->resv = dma_buf->resv;
+	if (!attach->sgt)
+		attach->dir = dir;
 
 	return obj;
 
 fail_unmap:
-	dma_buf_unmap_attachment(attach, sgt, DMA_BIDIRECTIONAL);
+	dma_buf_unmap_attachment(attach, sgt, dir);
 fail_detach:
 	dma_buf_detach(dma_buf, attach);
 	dma_buf_put(dma_buf);
 
 	return ERR_PTR(ret);
+}
+EXPORT_SYMBOL(drm_gem_prime_import_dev_dir);
+
+struct drm_gem_object *drm_gem_prime_import_dev(struct drm_device *dev,
+						struct dma_buf *dma_buf,
+						struct device *attach_dev)
+{
+	return drm_gem_prime_import_dev_dir(dev, dma_buf, attach_dev,
+					    DMA_BIDIRECTIONAL);
 }
 EXPORT_SYMBOL(drm_gem_prime_import_dev);
 
@@ -1062,7 +1075,7 @@ void drm_prime_gem_destroy(struct drm_gem_object *obj, struct sg_table *sg)
 
 	attach = obj->import_attach;
 	if (sg)
-		dma_buf_unmap_attachment(attach, sg, DMA_BIDIRECTIONAL);
+		dma_buf_unmap_attachment(attach, sg, attach->dir);
 	dma_buf = attach->dmabuf;
 	dma_buf_detach(attach->dmabuf, attach);
 	/* remove the reference */

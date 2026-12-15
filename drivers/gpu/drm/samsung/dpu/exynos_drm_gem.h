@@ -55,6 +55,9 @@ int exynos_drm_gem_prime_fd_to_handle(struct drm_device *dev,
 		struct drm_file *file_priv, int prime_fd, uint32_t *handle);
 struct drm_gem_object *exynos_drm_gem_prime_import(struct drm_device *dev,
 						   struct dma_buf *dma_buf);
+struct drm_gem_object *exynos_drm_gem_prime_import_dir(struct drm_device *dev,
+						       struct dma_buf *dma_buf,
+						       enum dma_data_direction dir);
 #define to_exynos_gem(x)    container_of(x, struct exynos_drm_gem, base)
 
 void exynos_drm_gem_timeout_detector(struct timer_list *arg);

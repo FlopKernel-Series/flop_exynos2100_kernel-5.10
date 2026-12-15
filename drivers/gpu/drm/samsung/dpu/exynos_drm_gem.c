@@ -199,19 +199,26 @@ int exynos_drm_gem_prime_fd_to_handle(struct drm_device *dev,
 	return ret;
 }
 
-struct drm_gem_object *exynos_drm_gem_prime_import(struct drm_device *dev,
-						   struct dma_buf *dma_buf)
+struct drm_gem_object *exynos_drm_gem_prime_import_dir(struct drm_device *dev,
+						       struct dma_buf *dma_buf,
+						       enum dma_data_direction dir)
 {
 	struct drm_gem_object *obj;
 	struct exynos_drm_private *priv = dev->dev_private;
 
 	DPU_ATRACE_BEGIN("exynos_gem_prime_import");
-	obj = drm_gem_prime_import_dev(dev, dma_buf, priv->iommu_client);
+	obj = drm_gem_prime_import_dev_dir(dev, dma_buf, priv->iommu_client, dir);
 	if (IS_ERR(obj))
 		pr_err("Failed(%d) to import dma_buf\n", PTR_ERR(obj));
 	DPU_ATRACE_END("exynos_gem_prime_import");
 
 	return obj;
+}
+
+struct drm_gem_object *exynos_drm_gem_prime_import(struct drm_device *dev,
+						   struct dma_buf *dma_buf)
+{
+	return exynos_drm_gem_prime_import_dir(dev, dma_buf, DMA_BIDIRECTIONAL);
 }
 
 int exynos_drm_gem_mmap_object(struct exynos_drm_gem *exynos_gem_obj,

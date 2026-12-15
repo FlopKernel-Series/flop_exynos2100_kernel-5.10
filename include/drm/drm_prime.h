@@ -32,6 +32,7 @@
 #ifndef __DRM_PRIME_H__
 #define __DRM_PRIME_H__
 
+#include <linux/dma-direction.h>
 #include <linux/mutex.h>
 #include <linux/rbtree.h>
 #include <linux/scatterlist.h>
@@ -96,6 +97,10 @@ struct dma_buf *drm_gem_prime_export(struct drm_gem_object *obj,
 unsigned long drm_prime_get_contiguous_size(struct sg_table *sgt);
 
 /* helper functions for importing */
+struct drm_gem_object *drm_gem_prime_import_dev_dir(struct drm_device *dev,
+						    struct dma_buf *dma_buf,
+						    struct device *attach_dev,
+						    enum dma_data_direction dir);
 struct drm_gem_object *drm_gem_prime_import_dev(struct drm_device *dev,
 						struct dma_buf *dma_buf,
 						struct device *attach_dev);
