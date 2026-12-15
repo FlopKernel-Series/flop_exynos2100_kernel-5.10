@@ -14,6 +14,17 @@
 set -e
 
 source "$(pwd)/kernel_build/lib/log.sh"
+SCRIPTS_DIR="kernel_build/scripts"
+source "$SCRIPTS_DIR/upload.sh"
+
+if [ "$1" = "upload" ]; then
+    if [ "$#" -ne 2 ]; then
+        log_err "Usage: $0 upload <build.zip>"
+        exit 2
+    fi
+    telegram_upload "$2"
+    exit 0
+fi
 
 # Parse device argument
 if [ -z "$1" ]; then
@@ -49,30 +60,12 @@ if [ ! -f "arch/arm64/configs/$DEFAULT_DEFCONFIG" ]; then
     exit 1
 fi
 
-## Secrets
 KERNEL_URL="${KERNEL_URL:-https://github.com/FlopKernel-Series/flop_exynos2100_kernel-5.10}"
-
-if [ -f "../chat_ci" ] && [ -f "../bot_token" ]; then
-    chat_ci_hash=$(md5sum ../chat_ci | awk '{print $1}')
-    bot_token_hash=$(md5sum ../bot_token | awk '{print $1}')
-
-    if [ "$chat_ci_hash" != "68b329da9893e34099c7d8ad5cb9c940" ] || \
-       [ "$bot_token_hash" != "68b329da9893e34099c7d8ad5cb9c940" ]; then
-        TELEGRAM_CHAT_ID="$(<../chat_ci)"
-        TELEGRAM_BOT_TOKEN="$(<../bot_token)"
-        SECRETS="1"
-    else
-        SECRETS="0"
-    fi
-else
-    SECRETS="0"
-fi
 
 # Other
 SECONDS=0 # Built-in bash timer
 DATE="$(date '+%Y%m%d-%H%M')"
 BUILD_HOST="$USER@$(hostname)"
-SCRIPTS_DIR="kernel_build/scripts"
 
 # Workspace
 WP="${WP:-$(realpath "$PWD/../")}"
@@ -170,12 +163,8 @@ for arg in "$@"; do
         IS_RELEASE=1
     fi
     if [[ "$arg" == *t* ]]; then
-        if [ "$SECRETS" = "0" ]; then
-            log_warn "Telegram argument was passed, but secrets were not found. Skipping Telegram Upload"
-        else
-            log_info "Telegram argument passed, build will be uploaded to CI"
-            DO_TG=1
-        fi
+        log_info "Telegram argument passed, build will be uploaded to CI"
+        DO_TG=1
     fi
     if [[ "$arg" == *b* ]]; then
         log_info "bashupload.com argument passed, build will be uploaded to bashupload.com"
@@ -264,7 +253,6 @@ source "$SCRIPTS_DIR/post.sh"
 source "$SCRIPTS_DIR/images.sh"
 source "$SCRIPTS_DIR/dtbo.sh"
 source "$SCRIPTS_DIR/pack.sh"
-source "$SCRIPTS_DIR/upload.sh"
 
 cleanup() {
     if [ "${AK3_MANAGED:-0}" = "1" ]; then
