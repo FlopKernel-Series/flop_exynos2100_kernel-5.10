@@ -1360,11 +1360,6 @@ static int init_domain(struct exynos_cpufreq_domain *domain,
 		return -ENODATA;
 	}
 
-	/*
-	 * Stock mode keeps the CAL/ECT ceiling: the freq allowed for
-	 * this particular chip bin may be below the DT maximum. Only
-	 * the superfloppy overclock modes bypass the CAL clamp.
-	 */
 	if (superfloppy_mode == 0) {
 		unsigned long cal_max = cal_dfs_get_max_freq(domain->cal_id);
 

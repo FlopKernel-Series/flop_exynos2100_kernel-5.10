@@ -388,14 +388,6 @@ void dpu_init_freq_hop(struct dsim_device *dsim)
 	if (!freq_hop)
 		return;
 
-	/*
-	 * This runs on every fresh DSIM enable. A hop that was in
-	 * progress when the link went down is dead: drop its state so
-	 * the disable-side of the hop cannot record a stale applied
-	 * clock from a hop that never ran in this power session.
-	 * The RF request itself is kept and reapplied by the next
-	 * update_freq_hop() on an active frame.
-	 */
 	mutex_lock(&freq_hop->lock);
 	freq_hop->in_progress = false;
 	freq_hop->ffc_pending = false;

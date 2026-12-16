@@ -714,11 +714,6 @@ static void exynos_panel_pre_enable(struct drm_bridge *bridge)
 
 	if (exynos_conn_state->is_lp_transition && ctx->enabled) {
 		panel_info(ctx, "skip in lp mode transition\n");
-		/* Wake-up from doze-suspend into NORMAL must not leave the
-		 * DRM state claiming LP is enabled: consumers gating on
-		 * PANEL_DRM_STATE_ENABLED (e.g. MAFPC frame waits) would
-		 * spuriously fail right after screen-on.
-		 */
 		exynos_panel_set_drm_state(ctx,
 			exynos_conn_state->exynos_mode.is_lp_mode ?
 			PANEL_DRM_STATE_LPM_ENABLED : PANEL_DRM_STATE_ENABLED);
@@ -1236,13 +1231,6 @@ static void mcd_drm_panel_mode_set(struct exynos_panel *ctx,
 		int retry = 3;
 
 		panel_info(ctx, "exit lp mode\n");
-		/*
-		 * panel_sleep_out() returns -EAGAIN to ask the caller to
-		 * retry after its power-cycle instead of failing the mode
-		 * change outright. Leaving doze without retrying strands
-		 * the panel powered off while DECON runs the normal mode,
-		 * so a wake-up from doze shows a black screen.
-		 */
 		do {
 			ret = call_mcd_panel_func(ctx->mcd_panel_dev, sleep_out);
 		} while (ret == -EAGAIN && retry-- > 0);

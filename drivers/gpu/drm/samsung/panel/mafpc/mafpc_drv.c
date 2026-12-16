@@ -146,13 +146,6 @@ static int mafpc_instant_on(struct mafpc_device *mafpc)
 	mafpc->written |= MAFPC_UPDATED_TO_DEV;
 	mafpc->req_instant_on = true;
 #if IS_ENABLED(CONFIG_SOC_EXYNOS2100)
-	/*
-	 * Do not hold mafpc_lock across the frame wait: the wait takes
-	 * panel_drm_state_lock read-side, while a screen-on modeset
-	 * needs its write side in pre_enable. Holding mafpc_lock here
-	 * would stall that modeset for the full timeout (and then fail
-	 * this call anyway). Revalidate under the lock afterwards.
-	 */
 	mutex_unlock(&mafpc->mafpc_lock);
 	ret = call_panel_adapter_func(panel, wait_for_frame_done, 200);
 	mutex_lock(&mafpc->mafpc_lock);

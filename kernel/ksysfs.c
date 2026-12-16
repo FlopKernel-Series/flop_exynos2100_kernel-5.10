@@ -270,12 +270,6 @@ bool task_is_booster(struct task_struct *tsk)
 	if (!init_protection_enabled())
 		return false;
 
-	/*
-	 * PID 1 is Android init itself: its comm and exe are both
-	 * "init", and init.rc performs legitimate sysctl/scheduler
-	 * writes from PID 1. Only unrelated processes that merely
-	 * carry an init-like name count as boosters here.
-	 */
 	if (tsk->pid == 1)
 		return false;
 

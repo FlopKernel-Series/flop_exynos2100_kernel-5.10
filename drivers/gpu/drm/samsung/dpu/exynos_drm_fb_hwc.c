@@ -1715,13 +1715,6 @@ static int hwc_set_power_mode_val(struct exynos_fb_hwc_dev *hdev, u32 pwr_mode)
 	if (pwr_mode >= DPU30_PWR_MAX)
 		return -EINVAL;
 
-	/*
-	 * Flush queued async commits without holding submit_lock: the
-	 * worker may busy-wait on hw_done and every WIN_CONFIG/power
-	 * ioctl would pile up behind it. New work can only be queued
-	 * under submit_lock, so once pending_commits reaches zero
-	 * under the lock, no new work can appear until we unlock.
-	 */
 	if (hdev->commit_worker && atomic_read(&hdev->pending_commits))
 		kthread_flush_worker(hdev->commit_worker);
 
@@ -2213,9 +2206,6 @@ static void hwc_finish_fence_fd(int *fd, struct sync_file *sf, bool install)
 	if (*fd < 0)
 		return;
 	if (install && !sf) {
-		/* Never install a file we do not have; leaking a slot is
-		 * recoverable, dereferencing NULL is not.
-		 */
 		put_unused_fd(*fd);
 		*fd = -1;
 	} else if (install) {
@@ -2318,12 +2308,6 @@ static int hwc_finish_off_state_config(struct dpu30_win_config_data *data,
 	struct dma_fence *f;
 	int ret = 0;
 
-	/*
-	 * Always hand back a retire fence, even for modeset-only or
-	 * empty configurations. Userspace treats retire_fence == -1
-	 * after a successful ioctl as a failed present (fbdev HWC
-	 * historically always received a signalled fence here).
-	 */
 	f = hwc_create_fence(0, 0, true);
 	if (!f)
 		return -ENOMEM;
@@ -2816,10 +2800,6 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 		ret = -ENOMEM;
 		goto out_release_wins;
 	}
-	/* Reserve the retire fence unconditionally: modeset-only frames
-	 * (e.g. first config after screen-on with a refresh-rate change)
-	 * still need a valid retire fence for userspace.
-	 */
 	ret = hwc_reserve_retire_fds(data, fences, out_fence, true);
 	if (ret)
 		goto out_put_fence;
@@ -2907,20 +2887,8 @@ queued:
 	was_queued = true;
 wait_mask:
 	if (mask_fence) {
-		/*
-		 * Record the mask as applied only for synchronous commits.
-		 * For queued commits the worker updates fp_mask after its
-		 * submit succeeds; recording it here would desync state
-		 * if the queued commit later fails.
-		 */
 		if (!was_queued && !ret)
 			hdev->fp_mask = fp_mask;
-		/*
-		 * Hand the fence to the caller, which waits for it after
-		 * dropping submit_lock. Waiting here would stall every
-		 * WIN_CONFIG and power-mode ioctl for the whole panel
-		 * mask transition.
-		 */
 		if (mask_fence_out) {
 			*mask_fence_out = mask_fence;
 			mask_fence = NULL;
@@ -2965,12 +2933,6 @@ static int hwc_handle_win_config(struct exynos_fb_hwc_dev *hdev, unsigned long a
 	ret = hwc_commit_win_config(hdev, data, &fences, &mask_fence);
 	mutex_unlock(&hdev->submit_lock);
 
-	/*
-	 * Copy the fd numbers back first, then install the reserved
-	 * fds. Userspace cannot use the numbers before the ioctl
-	 * returns, and on copy failure the reserved slots are simply
-	 * released without ever being installed.
-	 */
 	if (!ret && copy_to_user((void __user *)arg, data, user_sz))
 		ret = -EFAULT;
 	hwc_finish_fence_fds(data, &fences, !ret);

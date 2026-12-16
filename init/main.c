@@ -1281,12 +1281,6 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 #endif
 	/* parameters may set static keys */
 	jump_label_init();
-	/*
-	 * Apply built-in defaults before parsing the command line.
-	 * These setters write fixed default values; running them
-	 * after parse_args() would silently discard bootloader
-	 * options such as superfloppy= or init_protection=.
-	 */
 	apply_selinux_mode_default();
 	apply_mass_storage_hack_default();
 	apply_default_sbwc_mode_default();

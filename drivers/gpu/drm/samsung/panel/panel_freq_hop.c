@@ -216,10 +216,6 @@ int radio_notifier(struct notifier_block *self, unsigned long size, void *buf)
 		pr_warn_ratelimited("FREQ_HOP: failed to request %u kHz: %d\n",
 				    param.dsi_freq, ret);
 	} else if (IS_ENABLED(CONFIG_SOC_EXYNOS2100)) {
-		/* Only advertise the OSC once the request was accepted,
-		 * otherwise FFC sequences would use an OSC the DSI clock
-		 * was never switched to.
-		 */
 		WRITE_ONCE(freq_hop->requested_osc, param.osc_freq);
 	}
 
