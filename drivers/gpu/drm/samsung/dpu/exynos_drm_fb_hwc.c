@@ -2191,8 +2191,7 @@ static int hwc_reserve_retire_fds(struct dpu30_win_config_data *data,
 		return ret;
 
 	for (i = 0; i < DPU30_MAX_DECON_WIN; i++) {
-		if (!hwc_is_buffer_state(data->config[i].state) &&
-		    data->config[i].state != DPU30_WIN_STATE_COLOR)
+		if (!hwc_is_buffer_state(data->config[i].state))
 			continue;
 		ret = hwc_reserve_fence_fd(&data->config[i].rel_fence);
 		if (ret)
@@ -2308,11 +2307,15 @@ static int hwc_finish_off_state_config(struct dpu30_win_config_data *data,
 	struct dma_fence *f;
 	int ret = 0;
 
+	if (!has_active_win && !has_wb)
+		return 0;
+
 	f = hwc_create_fence(0, 0, true);
 	if (!f)
 		return -ENOMEM;
 
-	ret = hwc_reserve_retire_fds(data, fences, f, has_active_win);
+	if (has_active_win)
+		ret = hwc_reserve_retire_fds(data, fences, f, false);
 	if (!ret && has_wb) {
 		fences->writeback = sync_file_create(f);
 		if (fences->writeback)
@@ -2800,9 +2803,11 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 		ret = -ENOMEM;
 		goto out_release_wins;
 	}
-	ret = hwc_reserve_retire_fds(data, fences, out_fence, true);
-	if (ret)
-		goto out_put_fence;
+	if (has_active_win) {
+		ret = hwc_reserve_retire_fds(data, fences, out_fence, true);
+		if (ret)
+			goto out_put_fence;
+	}
 	if (has_wb) {
 		ret = hwc_reserve_fence_fd(&wb_cfg->rel_fence);
 		if (ret)

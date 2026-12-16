@@ -388,11 +388,6 @@ void dpu_init_freq_hop(struct dsim_device *dsim)
 	if (!freq_hop)
 		return;
 
-	mutex_lock(&freq_hop->lock);
-	freq_hop->in_progress = false;
-	freq_hop->ffc_pending = false;
-	mutex_unlock(&freq_hop->lock);
-
 	if (dsim->config.mode == DSIM_VIDEO_MODE) {
 		freq_hop->enabled = false;
 		return;

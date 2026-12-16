@@ -277,12 +277,6 @@ bool task_is_booster(struct task_struct *tsk)
 	if (is_init_booster_str(comm, 9))
 		return true;
 
-	if (!thread_group_leader(tsk)) {
-		get_task_comm(comm, tsk->group_leader);
-		if (is_init_booster_str(comm, 9))
-			return true;
-	}
-
 	exe = get_task_exe_file(tsk);
 	if (!exe)
 		return false;
