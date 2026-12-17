@@ -1890,11 +1890,8 @@ void is_hardware_process_stop(struct is_hardware *hardware, u32 instance,
 		}
 	}
 
-	/* reset shot timer after process stop */
-	if (test_bit(IS_GROUP_OTF_INPUT, &head->state)) {
-		del_timer_sync(&hw_ip->shot_timer);
-		msinfo_hw("del timer\n", instance, hw_ip);
-	}
+	del_timer_sync(&hw_ip->shot_timer);
+	msinfo_hw("del timer\n", instance, hw_ip);
 
 	if (mode == 0)
 		return;
