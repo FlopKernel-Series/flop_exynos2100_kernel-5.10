@@ -212,6 +212,11 @@ struct exynos_panel {
 	struct rw_semaphore panel_drm_state_lock;
 	struct mcd_drm_drv_wq wqs[MAX_MCD_DRM_DRV_WQ];
 	struct ddi_properties ddi_props;
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100)
+	struct decon_device *dispon_decon;
+	u32 dispon_frame;
+	bool dispon_pending;
+#endif
 #if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
 	bool fingerprint_mask;
 #endif
