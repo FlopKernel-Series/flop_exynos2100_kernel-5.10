@@ -2525,7 +2525,9 @@ int is_hardware_frame_ndone(struct is_hw_ip *ldr_hw_ip,
 			}
 			hw_ip = &hardware->hw_ip[hw_slot];
 
-			if (done_type == IS_SHOT_TIMEOUT) {
+			if (done_type == IS_SHOT_TIMEOUT &&
+				test_bit(HW_OPEN, &hw_ip->state) &&
+				test_bit(IS_ISCHAIN_POWER_ON, &head->device->state)) {
 				is_hardware_sfr_dump(hardware, hw_id, false);
 				ret = CALL_HW_OPS(hw_ip, notify_timeout, instance);
 				if (ret) {
