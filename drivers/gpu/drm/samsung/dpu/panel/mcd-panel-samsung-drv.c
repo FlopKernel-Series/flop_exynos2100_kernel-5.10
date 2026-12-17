@@ -1023,11 +1023,65 @@ out:
 	return ret;
 }
 
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100)
+#define MCD_DRM_DISPON_TIMEOUT_MS	1000
+
+static void mcd_drm_panel_request_dispon(struct exynos_panel *ctx)
+{
+	struct mipi_dsi_device *dsi = to_mipi_dsi_device(ctx->dev);
+	struct exynos_drm_crtc *exynos_crtc = NULL;
+
+	if (dsi->host)
+		exynos_crtc = dsim_get_exynos_crtc(container_of(dsi->host,
+					struct dsim_device, dsi_host));
+
+	ctx->dispon_decon = exynos_crtc ? exynos_crtc->ctx : NULL;
+	if (ctx->dispon_decon)
+		WRITE_ONCE(ctx->dispon_frame,
+			   READ_ONCE(ctx->dispon_decon->frame_done_count));
+	smp_store_release(&ctx->dispon_pending, true);
+}
+
+static void mcd_drm_panel_cancel_dispon(struct exynos_panel *ctx)
+{
+	WRITE_ONCE(ctx->dispon_pending, false);
+	if (ctx->dispon_decon)
+		wake_up_interruptible_all(&ctx->dispon_decon->framedone_wait);
+	cancel_delayed_work_sync(&ctx->wqs[MCD_DRM_DRV_WQ_DISPON].dwork);
+}
+
+/*
+ * The power-on commit may carry no planes, so the CRTC state cannot tell
+ * whether the panel GRAM already holds a frame. Wait until DECON has finished
+ * one since display on was requested. Returns false if the request is gone.
+ */
+static bool mcd_drm_panel_wait_first_frame(struct exynos_panel *ctx)
+{
+	struct decon_device *decon;
+
+	if (!smp_load_acquire(&ctx->dispon_pending))
+		return false;
+
+	decon = ctx->dispon_decon;
+	if (decon && !ctx->ddi_props.support_avoid_sandstorm &&
+	    !wait_event_interruptible_timeout(decon->framedone_wait,
+			!READ_ONCE(ctx->dispon_pending) ||
+			READ_ONCE(decon->frame_done_count) != READ_ONCE(ctx->dispon_frame),
+			msecs_to_jiffies(MCD_DRM_DISPON_TIMEOUT_MS)))
+		panel_warn(ctx, "no frame before display on\n");
+
+	return xchg(&ctx->dispon_pending, false);
+}
+#endif
+
 static int mcd_drm_panel_display_on(struct exynos_panel *ctx)
 {
 	if (!ctx)
 		return -ENODEV;
 
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100)
+	mcd_drm_panel_request_dispon(ctx);
+#endif
 	queue_delayed_work(ctx->wqs[MCD_DRM_DRV_WQ_DISPON].wq,
 			&ctx->wqs[MCD_DRM_DRV_WQ_DISPON].dwork, msecs_to_jiffies(0));
 	panel_info(ctx, "MCD_DRM_DRV_WQ_DISPON queued\n");
@@ -1050,6 +1104,9 @@ static int mcd_drm_panel_disable(struct drm_panel *panel)
 		return -ENODEV;
 
 	panel_info(ctx, "+\n");
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100)
+	mcd_drm_panel_cancel_dispon(ctx);
+#endif
 	ret = call_mcd_panel_func(ctx->mcd_panel_dev, sleep_in);
 	if (ret < 0) {
 		panel_err(ctx, "failed to sleep in(ret:%d)\n", ret);
@@ -2021,8 +2078,15 @@ void wq_framedone_handler_dispon(struct work_struct *data)
 	int ret;
 
 	panel_info(ctx, "+\n");
+#if IS_ENABLED(CONFIG_SOC_EXYNOS2100)
+	if (!mcd_drm_panel_wait_first_frame(ctx)) {
+		panel_info(ctx, "- cancelled\n");
+		return;
+	}
+#else
 	if (!ctx->ddi_props.support_avoid_sandstorm)
 		wq_framedone_handler(data);
+#endif
 
 	ret = call_mcd_panel_func(ctx->mcd_panel_dev, display_on);
 	if (ret < 0)
