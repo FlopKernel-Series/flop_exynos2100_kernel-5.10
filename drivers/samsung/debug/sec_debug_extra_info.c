@@ -759,7 +759,23 @@ void secdbg_exin_get_extra_info_T(char *ptr)
 }
 EXPORT_SYMBOL(secdbg_exin_get_extra_info_T);
 
-static void __init sec_debug_extra_info_buffer_init(void)
+/*
+ * The bootloader supplies the buffer address. On some boots it lies outside
+ * the mapped sec_debug_next region, where any access is a fatal fault.
+ */
+static bool __init sec_debug_extra_info_buffer_valid(unsigned long item_size)
+{
+	unsigned long start, end;
+
+	start = (unsigned long)secdbg_base_get_ncva(secdbg_base_get_buf_base(SDN_MAP_EXTRA_INFO));
+	end = secdbg_base_get_end_addr();
+
+	/* the main slots are followed by a backup copy of the same size */
+	return start >= (unsigned long)(sh_buf + 1) && start < end &&
+		end - start >= item_size * 2;
+}
+
+static bool __init sec_debug_extra_info_buffer_init(void)
 {
 	unsigned long tmp_addr;
 	struct sec_debug_sb_index tmp_idx;
@@ -812,6 +828,9 @@ static void __init sec_debug_extra_info_buffer_init(void)
 #endif
 	}
 
+	if (!sec_debug_extra_info_buffer_valid(item_size))
+		return false;
+
 	/* backup shared buffer contents */
 	sec_debug_extra_info_copy_shared_buffer(flag_valid);
 
@@ -822,6 +841,8 @@ static void __init sec_debug_extra_info_buffer_init(void)
 	slot_end_addr = (void *)secdbg_base_get_ncva(sh_buf->sec_debug_sbidx[SLOT_END].paddr +
 				((phys_addr_t)(sh_buf->sec_debug_sbidx[SLOT_END].size) *
 				 (phys_addr_t)(sh_buf->sec_debug_sbidx[SLOT_END].nr)));
+
+	return true;
 }
 
 static void __init sec_debug_set_extra_info_id(void)
@@ -1579,7 +1600,12 @@ static int __init secdbg_extra_info_init(void)
 		pr_err("%s: No extra info buffer\n", __func__);
 		return -EFAULT;
 	}
-	sec_debug_extra_info_buffer_init();
+
+	/* other modules link against this one, so stay loaded but inactive */
+	if (!sec_debug_extra_info_buffer_init()) {
+		pr_err("%s: buffer is outside the reserved region, disabled\n", __func__);
+		return 0;
+	}
 
 	sh_buf->magic[0] = SEC_DEBUG_SHARED_MAGIC0;
 	sh_buf->magic[1] = SEC_DEBUG_SHARED_MAGIC1;
