@@ -368,14 +368,22 @@ exynos_panel_get_mode(struct exynos_panel *ctx,
 			const struct drm_display_mode *mode)
 {
 	int i;
-	const struct exynos_panel_mode *pmode;
+	const struct exynos_panel_mode *pmode, *same_timing = NULL;
 
 	for (i = 0; i < (int)ctx->desc->num_modes; i++) {
 		pmode = &ctx->desc->modes[i];
 
-		if (drm_mode_equal(&pmode->mode, mode))
+		if (!drm_mode_equal(&pmode->mode, mode))
+			continue;
+
+		if (!strcmp(pmode->mode.name, mode->name))
 			return pmode;
+		if (!same_timing)
+			same_timing = pmode;
 	}
+
+	if (same_timing)
+		return same_timing;
 
 	for (i = 0; i < (int)ctx->desc->num_lp_modes; i++) {
 		pmode = &ctx->desc->lp_modes[i];
