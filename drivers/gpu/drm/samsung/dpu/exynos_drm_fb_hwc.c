@@ -94,7 +94,7 @@ struct exynos_fb_hwc_dev {
 	bool presented_once;
 	bool fp_mask;
 	bool has_pending_mode;
-	bool pending_prefer_phs;
+	u32 pending_vrr_state;
 	u32 pending_req_w;
 	u32 pending_req_h;
 	u32 pending_req_fps;
@@ -1483,7 +1483,7 @@ static int hwc_get_edid(struct exynos_fb_hwc_dev *hdev, unsigned long arg)
 static struct drm_display_mode *hwc_match_mode(struct drm_connector *conn,
 					       const struct drm_display_mode *cur,
 					       u32 req_w, u32 req_h, u32 req_fps,
-					       bool prefer_phs);
+					       u32 vrr_state);
 
 static bool hwc_panel_supports_doze(const struct exynos_panel *panel)
 {
@@ -1638,7 +1638,7 @@ retry:
 					target = &hdev->saved_normal_mode;
 				else
 					target = hwc_match_mode(conn, &crtc_state->mode,
-								0, 0, 0, false);
+								0, 0, 0, 0);
 				if (target && !drm_mode_equal(target, &crtc_state->mode)) {
 					ret = drm_atomic_set_mode_for_crtc(crtc_state, target);
 					if (ret)
@@ -1658,7 +1658,7 @@ retry:
 					pref = &dp->cur_mode;
 			}
 #endif
-			m = hwc_match_mode(conn, pref, 0, 0, 0, false);
+			m = hwc_match_mode(conn, pref, 0, 0, 0, 0);
 
 			if (m) {
 				ret = drm_atomic_set_mode_for_crtc(crtc_state, m);
@@ -2118,20 +2118,41 @@ static int hwc_apply_plane_state(struct drm_atomic_state *state,
 	return 0;
 }
 
+static int hwc_vrr_mode_rank(const struct drm_display_mode *m,
+			     const struct drm_display_mode *cur, u32 vrr_state)
+{
+	u32 state;
+
+	if (m->vscan > 1 || strstr(m->name, "phs"))
+		state = DPU30_WIN_STATE_VRR_PASSIVEMODE;
+	else if (strstr(m->name, "ns"))
+		state = DPU30_WIN_STATE_VRR_NORMALMODE;
+	else
+		state = DPU30_WIN_STATE_VRR_HSMODE;
+
+	if (state == vrr_state)
+		return 3;
+	if (state == DPU30_WIN_STATE_VRR_PASSIVEMODE)
+		return 0;
+	if (!vrr_state)
+		return strcmp(m->name, cur->name) ? 3 : 4;
+
+	return state == DPU30_WIN_STATE_VRR_HSMODE ? 2 : 1;
+}
+
 static struct drm_display_mode *hwc_match_mode(struct drm_connector *conn,
 					       const struct drm_display_mode *cur,
 					       u32 req_w, u32 req_h, u32 req_fps,
-					       bool prefer_phs)
+					       u32 vrr_state)
 {
 	struct drm_display_mode *m, *best = NULL;
 	u32 target_w = req_w ? req_w : cur->hdisplay;
 	u32 target_h = req_h ? req_h : cur->vdisplay;
 	u32 target_fps = req_fps ? req_fps : drm_mode_vrefresh(cur);
+	int rank, best_rank = -1;
 
 	mutex_lock(&conn->dev->mode_config.mutex);
 	list_for_each_entry(m, &conn->modes, head) {
-		bool is_phs = (m->vscan > 1) || !!strstr(m->name, "phs");
-
 		if (!target_w || !target_h) {
 			if (!best || (m->type & DRM_MODE_TYPE_PREFERRED))
 				best = m;
@@ -2140,12 +2161,11 @@ static struct drm_display_mode *hwc_match_mode(struct drm_connector *conn,
 		if (m->hdisplay != target_w || m->vdisplay != target_h)
 			continue;
 		if (drm_mode_vrefresh(m) == target_fps) {
-			if (prefer_phs == is_phs) {
+			rank = hwc_vrr_mode_rank(m, cur, vrr_state);
+			if (rank > best_rank) {
 				best = m;
-				break;
+				best_rank = rank;
 			}
-			if (!best || drm_mode_vrefresh(best) != target_fps)
-				best = m;
 		}
 		if (!best)
 			best = m;
@@ -2364,7 +2384,7 @@ static int hwc_submit_prepared_commit(struct exynos_fb_hwc_dev *hdev,
 				      struct dpu30_win_config_data *wb_data,
 				      u32 req_w, u32 req_h, u32 req_fps,
 				      bool fp_mask, bool need_modeset,
-				      bool prefer_phs, bool modeset_only,
+				      u32 vrr_state, bool modeset_only,
 				      struct dma_fence *out_fence,
 				      struct sync_file **wb_file_out,
 				      bool allow_busy_wait)
@@ -2430,7 +2450,7 @@ retry:
 			if (do_modeset) {
 				struct drm_display_mode *m =
 					hwc_match_mode(conn, &crtc_state->mode,
-						       req_w, req_h, req_fps, prefer_phs);
+						       req_w, req_h, req_fps, vrr_state);
 
 				if (m && !drm_mode_equal(m, &crtc_state->mode)) {
 					ret = drm_atomic_set_mode_for_crtc(crtc_state, m);
@@ -2634,7 +2654,7 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 	bool fp_mask = false;
 	bool need_modeset = false;
 	bool fps_changed;
-	bool prefer_phs = false;
+	u32 vrr_state = 0;
 	bool modeset_only = false;
 	bool has_active_win = false;
 	bool has_partial = false;
@@ -2661,8 +2681,7 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 			}
 			if (cfg->plane_alpha > 0 && !req_fps)
 				req_fps = cfg->plane_alpha;
-			if (cfg->state == DPU30_WIN_STATE_VRR_PASSIVEMODE)
-				prefer_phs = true;
+			vrr_state = cfg->state;
 			need_modeset = true;
 		} else if (cfg->state == DPU30_WIN_STATE_FINGERPRINT) {
 			fp_mask = true;
@@ -2704,7 +2723,7 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 			hdev->pending_req_w = req_w;
 			hdev->pending_req_h = req_h;
 			hdev->pending_req_fps = req_fps;
-			hdev->pending_prefer_phs = prefer_phs;
+			hdev->pending_vrr_state = vrr_state;
 			hdev->has_pending_mode = true;
 		}
 		return hwc_finish_off_state_config(data, fences, has_active_win, has_wb);
@@ -2714,7 +2733,7 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 		req_w = hdev->pending_req_w;
 		req_h = hdev->pending_req_h;
 		req_fps = hdev->pending_req_fps;
-		prefer_phs = hdev->pending_prefer_phs;
+		vrr_state = hdev->pending_vrr_state;
 		need_modeset = true;
 	}
 
@@ -2838,7 +2857,7 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 					 &partial_clip, has_partial,
 					 has_wb ? data : NULL,
 					 req_w, req_h, req_fps,
-					 fp_mask, need_modeset, prefer_phs,
+					 fp_mask, need_modeset, vrr_state,
 					 modeset_only, out_fence, &fences->writeback,
 					 !can_defer);
 
@@ -2852,7 +2871,7 @@ static int hwc_commit_win_config(struct exynos_fb_hwc_dev *hdev,
 		ret = hwc_submit_prepared_commit(hdev, wins, used_dpp_mask,
 						 &partial_clip, has_partial,
 						 NULL, req_w, req_h, req_fps,
-						 fp_mask, need_modeset, prefer_phs,
+						 fp_mask, need_modeset, vrr_state,
 						 modeset_only, out_fence, NULL,
 						 true);
 	}
