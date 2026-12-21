@@ -356,7 +356,7 @@ static int qbt2000_enable_wuhb(struct qbt2000_drvdata *drvdata)
 					drvdata->fd_gpio.last_gpio_state, gpio);
 
 				__pm_wakeup_event(drvdata->fp_signal_lock,
-						msecs_to_jiffies(QBT2000_WAKELOCK_HOLD_TIME));
+						QBT2000_WAKELOCK_HOLD_TIME);
 				schedule_work(&drvdata->fd_gpio.work);
 			}
 		}
@@ -831,7 +831,7 @@ static irqreturn_t qbt2000_wuhb_irq_handler(int irq, void *dev_id)
 
 	drvdata->wuhb_count++;
 	__pm_wakeup_event(drvdata->fp_signal_lock,
-			msecs_to_jiffies(QBT2000_WAKELOCK_HOLD_TIME));
+			QBT2000_WAKELOCK_HOLD_TIME);
 
 	schedule_work(&drvdata->fd_gpio.work);
 
@@ -853,7 +853,7 @@ static irqreturn_t qbt2000_ipc_irq_handler(int irq, void *dev_id)
 	struct fw_event_desc fw_ev_des;
 
 	__pm_wakeup_event(drvdata->fp_signal_lock,
-			msecs_to_jiffies(QBT2000_WAKELOCK_HOLD_TIME));
+			QBT2000_WAKELOCK_HOLD_TIME);
 	mutex_lock(&drvdata->mutex);
 
 	if (irq != drvdata->fw_ipc.irq) {
