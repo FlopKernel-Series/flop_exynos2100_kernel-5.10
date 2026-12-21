@@ -401,11 +401,17 @@ static ssize_t bbd_control(
 	} else if (strstr(buf, ESW_CTRL_NOTREADY)) {
 		struct circ_buf *circ = &bbd->priv[BBD_MINOR_SENSOR].read_buf;
 
+		if (bbd->patch_wake_lock)
+			__pm_relax(bbd->patch_wake_lock);
+
 		circ->head = circ->tail = 0;
 		if (bbd->ssp_cb && bbd->ssp_cb->on_mcu_ready)
 			bbd->ssp_cb->on_mcu_ready(bbd->ssp_priv, false);
 	} else if (strstr(buf, ESW_CTRL_CRASHED)) {
 		struct circ_buf *circ = &bbd->priv[BBD_MINOR_SENSOR].read_buf;
+
+		if (bbd->patch_wake_lock)
+			__pm_relax(bbd->patch_wake_lock);
 
 		circ->head = circ->tail = 0;
 
@@ -420,7 +426,7 @@ static ssize_t bbd_control(
 #endif
 	} else if (strstr(buf, BBD_CTRL_SSI_PATCH_BEGIN)) {
 		if (bbd->patch_wake_lock)
-			__pm_stay_awake(bbd->patch_wake_lock);
+			__pm_wakeup_event(bbd->patch_wake_lock, 30000);
 	} else if (strstr(buf, BBD_CTRL_SSI_PATCH_END)) {
 		if (bbd->patch_wake_lock)
 			__pm_relax(bbd->patch_wake_lock);
@@ -448,6 +454,8 @@ static ssize_t bbd_control(
 		bbd->ssi_dbg_rng = false;
 #ifdef CONFIG_LHD_KILLER
 	} else if (strstr(buf, BBD_CTRL_PASSTHRU_ON)) {
+		if (bbd->patch_wake_lock)
+			__pm_wakeup_event(bbd->patch_wake_lock, 30000);
 		if (current == bbd->lk.lhd) {
 			pr_info("PatchTimer Start\n");
 			bbd_enable_lk(bbd);
@@ -455,6 +463,8 @@ static ssize_t bbd_control(
 		if (bbd->ssp_cb && bbd->ssp_cb->on_control)
 			bbd->ssp_cb->on_control(bbd->ssp_priv, SSP_OIS_NOTIFY_RESET);
 	} else if (strstr(buf, BBD_CTRL_PASSTHRU_OFF)) {
+		if (bbd->patch_wake_lock)
+			__pm_relax(bbd->patch_wake_lock);
 		if (current == bbd->lk.lhd) {
 			pr_info("Patch Done Timer Off\n");
 			bbd_disable_lk(bbd);
