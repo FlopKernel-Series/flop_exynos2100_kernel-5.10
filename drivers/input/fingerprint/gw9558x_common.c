@@ -175,7 +175,7 @@ static long gw9558_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		}
 		pr_info("GF_IOC_ENABLE_SPI_CLK : %d, fromUser : %d\n",
 				gf_dev->clk_setting->spi_speed, onoff);
-		spi_clk_enable(gf_dev->clk_setting);
+		retval = spi_clk_enable(gf_dev->clk_setting);
 		break;
 
 	case GF_IOC_DISABLE_SPI_CLK:

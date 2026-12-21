@@ -59,32 +59,45 @@ EXPORT_SYMBOL(spi_clk_unregister);
 
 int spi_clk_enable(struct spi_clk_setting *clk_setting)
 {
-	int rc = 0;
-
 #ifdef ENABLE_SENSORS_FPRINT_SECURE
-	if (!clk_setting->enabled_clk) {
-		clk_prepare_enable(clk_setting->fp_spi_pclk);
-		clk_prepare_enable(clk_setting->fp_spi_sclk);
+	int rc;
 
-		if (clk_get_rate(clk_setting->fp_spi_sclk) != (clk_setting->spi_speed * 4)) {
-			rc = clk_set_rate(clk_setting->fp_spi_sclk, clk_setting->spi_speed * 4);
-			if (rc < 0)
-				pr_err("SPI clk set failed: %d\n", rc);
-			else
-				pr_debug("Set SPI clock rate: %u(%lu)\n",
-					clk_setting->spi_speed, clk_get_rate(clk_setting->fp_spi_sclk) / 4);
-		} else {
-			pr_debug("Set SPI clock rate: %u(%lu)\n",
-					clk_setting->spi_speed, clk_get_rate(clk_setting->fp_spi_sclk) / 4);
-		}
+	if (clk_setting->enabled_clk)
+		return 0;
 
-		pr_debug("ENABLE_SPI_CLOCK %d\n", clk_setting->spi_speed);
-		__pm_stay_awake(clk_setting->spi_wake_lock);
-		clk_setting->enabled_clk = true;
+	__pm_stay_awake(clk_setting->spi_wake_lock);
+
+	rc = clk_prepare_enable(clk_setting->fp_spi_pclk);
+	if (rc)
+		goto relax;
+
+	rc = clk_prepare_enable(clk_setting->fp_spi_sclk);
+	if (rc)
+		goto disable_pclk;
+
+	if (clk_get_rate(clk_setting->fp_spi_sclk) != clk_setting->spi_speed * 4) {
+		rc = clk_set_rate(clk_setting->fp_spi_sclk, clk_setting->spi_speed * 4);
+		if (rc)
+			goto disable_sclk;
 	}
-#endif
 
+	pr_debug("Set SPI clock rate: %u(%lu)\n",
+		clk_setting->spi_speed, clk_get_rate(clk_setting->fp_spi_sclk) / 4);
+	pr_debug("ENABLE_SPI_CLOCK %d\n", clk_setting->spi_speed);
+	clk_setting->enabled_clk = true;
+	return 0;
+
+disable_sclk:
+	clk_disable_unprepare(clk_setting->fp_spi_sclk);
+disable_pclk:
+	clk_disable_unprepare(clk_setting->fp_spi_pclk);
+relax:
+	__pm_relax(clk_setting->spi_wake_lock);
+	pr_err("Failed to enable SPI clocks: %d\n", rc);
 	return rc;
+#else
+	return 0;
+#endif
 }
 EXPORT_SYMBOL(spi_clk_enable);
 
@@ -92,8 +105,8 @@ int spi_clk_disable(struct spi_clk_setting *clk_setting)
 {
 #ifdef ENABLE_SENSORS_FPRINT_SECURE
 	if (clk_setting->enabled_clk) {
-		clk_disable_unprepare(clk_setting->fp_spi_pclk);
 		clk_disable_unprepare(clk_setting->fp_spi_sclk);
+		clk_disable_unprepare(clk_setting->fp_spi_pclk);
 
 		__pm_relax(clk_setting->spi_wake_lock);
 		clk_setting->enabled_clk = false;
