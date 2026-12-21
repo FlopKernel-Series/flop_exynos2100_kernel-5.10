@@ -1309,6 +1309,21 @@ static int hwc_set_color_mode_with_intent(struct exynos_fb_hwc_dev *hdev,
 	return hwc_apply_crtc_color_mode(hdev, info.color_mode, info.render_intent);
 }
 
+static int hwc_set_color_transform(struct exynos_fb_hwc_dev *hdev,
+				   unsigned long arg)
+{
+	struct dpu30_color_transform_info transform;
+
+	if (copy_from_user(&transform, (void __user *)arg, sizeof(transform)))
+		return -EFAULT;
+
+	if (!IS_ENABLED(CONFIG_SOC_EXYNOS2100))
+		return -EOPNOTSUPP;
+
+	return exynos_dqe_set_color_transform(hdev->decon->crtc->dqe,
+					      &transform);
+}
+
 static int hwc_get_readback_attr(unsigned long arg)
 {
 	struct dpu30_readback_attribute attr = {
@@ -3077,7 +3092,7 @@ int exynos_drm_fb_hwc_ioctl(struct fb_info *info, unsigned int cmd,
 		ret = hwc_set_color_mode_with_intent(hdev, arg);
 		break;
 	case EXYNOS_SET_COLOR_TRANSFORM:
-		ret = 0;
+		ret = hwc_set_color_transform(hdev, arg);
 		break;
 	case EXYNOS_GET_READBACK_ATTRIBUTE:
 		ret = hwc_get_readback_attr(arg);

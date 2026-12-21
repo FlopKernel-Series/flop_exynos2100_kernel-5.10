@@ -22,6 +22,7 @@
 #include <exynos_drm_decon.h>
 #include <exynos_drm_crtc.h>
 #include <exynos_drm_dsim.h>
+#include <exynos_drm_dpu30_uapi.h>
 
 static int dpu_dqe_log_level = 6;
 module_param(dpu_dqe_log_level, int, 0600);
@@ -1585,6 +1586,26 @@ static void dqe_set_gamma_matrix(struct exynos_dqe *dqe,
 	dqe->ctx.gamma_matrix[7] = GAMMA_MATRIX_OFFSET_2(gamma_mat_lut[15]);
 
 	dqe_ctrl_onoff(&dqe->ctx.gamma_matrix_on, gamma_matrix[0] ? DQE_CTRL_ON : DQE_CTRL_OFF, clrForced);
+}
+
+int exynos_dqe_set_color_transform(struct exynos_dqe *dqe,
+			const struct dpu30_color_transform_info *transform)
+{
+	struct dqe_ctx_int *lut;
+
+	if (!dqe || !dqe->initialized || !dqe_lut || !dqe->ctx.gamma_matrix)
+		return -EOPNOTSUPP;
+
+	mutex_lock(&dqe->lock);
+	lut = &dqe_lut[DQE_MODE_MAIN];
+	lut->gamma_matrix[0] = 1;
+	memcpy(&lut->gamma_matrix[1], transform->matrix,
+	       sizeof(transform->matrix));
+	dqe_set_gamma_matrix(dqe, lut, true);
+	dqe_reset_update_cnt(dqe, DQE_RESET_GLOBAL, DQE_RESET_OPT);
+	mutex_unlock(&dqe->lock);
+
+	return 0;
 }
 
 static void dqe_set_gamma_lut(struct exynos_dqe *dqe,

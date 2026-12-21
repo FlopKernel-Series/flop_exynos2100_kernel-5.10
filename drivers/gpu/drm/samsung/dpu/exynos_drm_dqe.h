@@ -18,6 +18,7 @@
 #include <dqe_cal.h>
 
 struct exynos_dqe;
+struct dpu30_color_transform_info;
 
 struct exynos_dqe_funcs {
 	void (*dump)(struct exynos_dqe *dqe);
@@ -113,6 +114,8 @@ void exynos_dqe_prepare(struct exynos_dqe *dqe,
 			struct drm_crtc_state *crtc_state);
 void exynos_dqe_update(struct exynos_dqe *dqe,
 			struct drm_crtc_state *crtc_state);
+int exynos_dqe_set_color_transform(struct exynos_dqe *dqe,
+			const struct dpu30_color_transform_info *transform);
 void exynos_dqe_enable(struct exynos_dqe *dqe);
 void exynos_dqe_disable(struct exynos_dqe *dqe);
 void exynos_dqe_suspend(struct exynos_dqe *dqe);
