@@ -296,7 +296,14 @@ void sync_sensor_state(struct ssp_data *data)
 			memcpy(&uBuf[0], &dMsDelay, 4);
 			memcpy(&uBuf[4], &data->batchLatencyBuf[uSensorCnt], 4);
 			uBuf[8] = data->batchOptBuf[uSensorCnt];
-			send_instruction(data, ADD_SENSOR, uSensorCnt, uBuf, 9);
+			iRet = send_instruction(data, ADD_SENSOR, uSensorCnt, uBuf, 9);
+			if (iRet == SUCCESS) {
+				data->aiCheckStatus[uSensorCnt] = RUNNING_SENSOR_STATE;
+			} else {
+				data->aiCheckStatus[uSensorCnt] = ADD_SENSOR_STATE;
+				pr_err("[SSP]: failed to restore sensor %u (%d)\n",
+					uSensorCnt, iRet);
+			}
 			udelay(10);
 		}
 		mutex_unlock(&data->enable_mutex);

@@ -361,6 +361,7 @@ int callback_bbd_on_mcu_reset(void *ssh_data, bool IsNoResp)
             data->IsNoRespCnt++;
 
 	data->resetting = true;
+	ssp_enable(data, false);
 	//data->uResetCnt++;
 
 	return 0;
@@ -387,7 +388,6 @@ void bbd_mcu_ready_work_func(struct work_struct *work)
 					struct ssp_data, work_bbd_mcu_ready);
 	int ret = 0;
 	int retries = 0;
-
 
 	if (data->vdd_mcu_1p8_name != NULL) {
 		//clean_pending_list(data);
@@ -424,7 +424,6 @@ retries:
 
 	/* recover previous state */
 	sync_sensor_state(data);
-	ssp_sensorhub_report_notice(data, MSG2SSP_AP_STATUS_RESET);
 
 	if (data->uLastAPState != 0)
 #ifdef CONFIG_PANEL_NOTIFY
@@ -436,6 +435,15 @@ retries:
 		ssp_send_cmd(data, data->uLastResumeState, 0);
 
 	data->resetting = false;
+
+	if (data->vdd_mcu_1p8_name) {
+		struct sensor_value sensor = {
+			.meta_data = { .what = -1, .sensor = -1 },
+		};
+
+		report_meta_data(data, 0, &sensor);
+	}
+	ssp_sensorhub_report_notice(data, MSG2SSP_AP_STATUS_RESET);
 }
 
 /**

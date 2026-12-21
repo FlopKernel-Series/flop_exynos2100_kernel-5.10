@@ -838,11 +838,11 @@ int parse_dataframe(struct ssp_data *data, char *pchRcvDataFrame, int iLength)
 			pr_err("[SSP]: MCU sensor init done\n");
 			complete(&data->hub_data->mcu_init_done);
 
-			// push meta_data for singnaling mcu_ready to HAL
-			sensorsdata.meta_data.what = -1;
-			sensorsdata.meta_data.sensor = -1;
-
-			report_meta_data(data, 0, &sensorsdata);
+			if (!data->vdd_mcu_1p8_name) {
+				sensorsdata.meta_data.what = -1;
+				sensorsdata.meta_data.sensor = -1;
+				report_meta_data(data, 0, &sensorsdata);
+			}
 
 			break;
 // HIFI batch
