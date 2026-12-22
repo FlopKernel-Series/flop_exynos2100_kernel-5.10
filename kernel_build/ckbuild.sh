@@ -155,7 +155,7 @@ for arg in "$@"; do
         DO_FINASU=1
     fi
     if [[ "$arg" == *c* ]]; then
-        log_info "clean argument passed, output directory will be wiped"
+        log_info "clean argument passed, previous build output will be cleaned"
         DO_CLEAN=1
     fi
     if [[ "$arg" == *R* ]]; then
@@ -271,9 +271,20 @@ prep_build() {
 }
 
 clean() {
-    make O="$OUTDIR" clean >/dev/null 2>&1 || true
-    make O="$OUTDIR" mrproper >/dev/null 2>&1 || true
-    rm -rf "$MOD_OUTDIR" "$TMPDIR"
+    local target rc
+
+    for target in clean mrproper; do
+        log_info "Running make $target"
+        if make O="$OUTDIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 "$target"; then
+            continue
+        else
+            rc=$?
+            log_err "make $target failed with status $rc -- aborting build"
+            exit "$rc"
+        fi
+    done
+
+    rm -rf -- "$MOD_OUTDIR" "$TMPDIR"
 }
 
 # Do a clean build?
