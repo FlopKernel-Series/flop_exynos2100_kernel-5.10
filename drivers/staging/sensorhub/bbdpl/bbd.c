@@ -620,6 +620,7 @@ static ssize_t bbd_common_write(struct file *filp,
 		pr_err("failed to copy from user.\n");
 		return -EFAULT;
 	}
+	bbd->priv[minor].write_buf[size] = '\0';
 
 #ifdef DEBUG_1HZ_STAT
 	bbd_update_stat(bbd, STAT_TX_LHD, size);
