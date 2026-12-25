@@ -1134,17 +1134,20 @@ static int bcm_spi_suspend(struct device *dev)
 
 	atomic_set(&priv->suspending, 1);
 
+	if (pm_suspend_target_state == PM_SUSPEND_MEM) {
+		bcm477x_bye(priv);
+		if (priv->irq_wakeup_enabled) {
+			disable_irq_wake(spi->irq);
+			priv->irq_wakeup_enabled = false;
+		}
+	}
+
 	/* Disable irq */
 	spin_lock_irqsave(&priv->irq_lock, flags);
 	if (atomic_xchg(&priv->irq_enabled, 0))
 		disable_irq_nosync(spi->irq);
 
 	spin_unlock_irqrestore(&priv->irq_lock, flags);
-
-	if (priv->irq_wakeup_enabled) {
-		disable_irq_wake(spi->irq);
-		priv->irq_wakeup_enabled = false;
-	}
 
 	if (priv->serial_wq)
 		flush_workqueue(priv->serial_wq);
