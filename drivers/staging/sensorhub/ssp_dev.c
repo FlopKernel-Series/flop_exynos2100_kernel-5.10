@@ -1277,6 +1277,7 @@ static int ssp_suspend(struct device *dev)
 
 	func_dbg();
 
+	gpio_set_value(data->pin_ap_sleep, 0);
 	pr_err("[SSP]: status of suspend notifier: %d",
 		gpio_get_value(data->pin_ap_sleep));
 	gpio_set_value(data->pin_ap_sleep, 1);
