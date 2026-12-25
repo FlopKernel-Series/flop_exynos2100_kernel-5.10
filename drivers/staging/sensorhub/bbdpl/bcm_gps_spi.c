@@ -363,8 +363,10 @@ static int bcm_spi_release(struct inode *inode, struct file *filp)
 
 	spin_unlock_irqrestore(&priv->irq_lock, flags);
 
-	if (priv->irq_wakeup_enabled)
+	if (priv->irq_wakeup_enabled) {
 		disable_irq_wake(priv->spi->irq);
+		priv->irq_wakeup_enabled = false;
+	}
 
 	dev_info(&priv->spi->dev, "%s--\n", __func__);
 	return 0;
@@ -1155,12 +1157,18 @@ static int bcm_spi_resume(struct device *dev)
 
 	atomic_set(&priv->suspending, 0);
 
-	/* Enable irq */
-	spin_lock_irqsave(&priv->irq_lock, flags);
-	if (!atomic_xchg(&priv->irq_enabled, 1))
-		enable_irq(spi->irq);
+	if (priv->busy) {
+		/* Enable irq */
+		spin_lock_irqsave(&priv->irq_lock, flags);
+		if (!atomic_xchg(&priv->irq_enabled, 1))
+			enable_irq(spi->irq);
 
-	spin_unlock_irqrestore(&priv->irq_lock, flags);
+		spin_unlock_irqrestore(&priv->irq_lock, flags);
+
+		if (CIRC_CNT(priv->write_buf.head, priv->write_buf.tail,
+				BCM_SPI_WRITE_BUF_SIZE) && priv->serial_wq)
+			queue_work(priv->serial_wq, &priv->rxtx_work);
+	}
 
 	priv->ssi_pm_semaphore--;
 	return 0;
