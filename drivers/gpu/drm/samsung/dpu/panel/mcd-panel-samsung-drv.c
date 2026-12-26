@@ -1281,7 +1281,7 @@ static void mcd_drm_panel_mode_set(struct exynos_panel *ctx,
 {
 	bool exit_lp = (ctx->current_mode && ctx->current_mode->exynos_mode.is_lp_mode) ||
 		       (!ctx->desc->num_lp_modes && (flags & SEAMLESS_MODESET_LP));
-	int ret;
+	int ret, retry = 3;
 
 	panel_info(ctx, "+\n");
 
@@ -1290,7 +1290,9 @@ static void mcd_drm_panel_mode_set(struct exynos_panel *ctx,
 
 	if (exit_lp) {
 		panel_info(ctx, "exit lp mode\n");
-		ret = call_mcd_panel_func(ctx->mcd_panel_dev, sleep_out);
+		do {
+			ret = call_mcd_panel_func(ctx->mcd_panel_dev, sleep_out);
+		} while (ret == -EAGAIN && retry-- > 0);
 		if (ret < 0) {
 			panel_err(ctx, "failed to sleep_out(ret:%d)\n", ret);
 			return;
