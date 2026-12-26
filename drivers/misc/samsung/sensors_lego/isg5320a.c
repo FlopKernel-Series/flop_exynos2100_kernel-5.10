@@ -582,7 +582,6 @@ static void isg5320a_enter_unknown_mode(struct isg5320a_data *data, int type)
 	}
 }
 
-#if defined(CONFIG_SEC_FACTORY) || defined(CONFIG_TEST_FOR_GRIP)
 static const struct isg5320a_reg_data *isg5320a_get_setup_reg(size_t *size)
 {
 	if (sec_get_current_device() == SEC_O1S) {
@@ -593,7 +592,6 @@ static const struct isg5320a_reg_data *isg5320a_get_setup_reg(size_t *size)
 	*size = ARRAY_SIZE(setup_reg_r9s);
 	return setup_reg_r9s;
 }
-#endif
 
 static void isg5320a_initialize(struct isg5320a_data *data)
 {
@@ -1962,11 +1960,14 @@ static int isg5320a_parse_dt(struct isg5320a_data *data, struct device *dev)
 
 		ret = of_property_read_u8_array(node, "isg5320a,set_reg", data->setup_reg, data->reg_size * 2);
 		if (ret < 0) {
-			GRIP_ERR("set_reg fail\n");
-			data->setup_reg_exist = false;
-		} else {
-			data->setup_reg_exist = true;
+			const struct isg5320a_reg_data *setup_reg;
+			size_t size;
+
+			setup_reg = isg5320a_get_setup_reg(&size);
+			memcpy(data->setup_reg, setup_reg, size * sizeof(*setup_reg));
+			data->reg_size = size;
 		}
+		data->setup_reg_exist = true;
 	}
 #if IS_ENABLED(CONFIG_SENSORS_ISG5320A_SUB)
 	if (data->ic_num == SUB_GRIP) {
