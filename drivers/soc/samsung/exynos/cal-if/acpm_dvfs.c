@@ -166,7 +166,7 @@ int exynos_acpm_set_volt_margin(unsigned int id, int volt)
 
 static void acpm_noti_mif_callback(unsigned int *cmd, unsigned int size)
 {
-	pr_info("%s : req %d KHz\n", __func__, cmd[1]);
+	pr_debug("%s : req %d KHz\n", __func__, cmd[1]);
 	exynos_pm_qos_update_request(&mif_request_from_acpm, cmd[1]);
 }
 
