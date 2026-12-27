@@ -425,6 +425,7 @@ void mfc_put_iovmm(struct mfc_ctx *ctx, struct dpb_table *dpb, int num_planes, i
 
 		dpb[index].fd[i] = -1;
 		dpb[index].addr[i] = 0;
+		dpb[index].sgt[i] = NULL;
 		dpb[index].attach[i] = NULL;
 		dpb[index].dmabufs[i] = NULL;
 	}
